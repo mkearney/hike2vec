@@ -3,7 +3,7 @@
 Crawlers (iMessage, Slack, X, Discord) read static <meta> tags and never run the app, so every publish rewrites
 them: site.py puts the summary in the description and Open Graph tags, and this module draws
 docs/<league>/share.png (league, date, the headline, the top five) and docs/share.png. Fonts are bundled
-(hike2vec/fonts, Inter, SIL OFL) so local runs and CI draw the same image.
+(hike2vec/fonts: Inter, and JetBrains Mono for the logo; SIL OFL) so local runs and CI draw the same image.
 
 The site's address comes from HIKE2VEC_SITE_URL (default: https://hike2vec.com, the custom domain in docs/CNAME).
 """
@@ -20,7 +20,7 @@ SITE_URL = os.environ.get("HIKE2VEC_SITE_URL", "https://hike2vec.com").rstrip("/
 W, H = 1200, 630
 FONTS = Path(__file__).resolve().parent / "fonts"
 C = {"bg": "#f6f6f4", "surface": "#fcfcfb", "line": "#e3e2de", "text": "#111111", "text2": "#52514e",
-     "text3": "#8e8d86", "accent": "#2a78d6", "ball": "#9c4f26"}
+     "text3": "#8e8d86", "accent": "#2a78d6"}
 NAMES = {"nfl": "NFL", "cfb": "College football"}
 TITLE = {"nfl": "Super Bowl", "cfb": "national title"}
 
@@ -95,16 +95,11 @@ def _font(weight: str, size: int):
 
 def _card(S: dict, title: str, sub: str, path: Path):
     from PIL import Image, ImageDraw
-    from .brand import draw_mark
+    from .brand import draw_logo
     img = Image.new("RGBA", (W, H), C["bg"])
     d = ImageDraw.Draw(img)
     x0 = 72
-    mw = draw_mark(img, x0, 64, 44, cut=C["bg"])
-    f_word = _font("ExtraBold", 44)
-    d.text((x0 + mw + 14, 60), "hike", font=f_word, fill=C["text"])
-    wx = x0 + mw + 14 + d.textlength("hike", font=f_word)
-    d.text((wx, 60), "2", font=f_word, fill=C["ball"])
-    d.text((wx + d.textlength("2", font=f_word), 60), "vec", font=f_word, fill=C["text"])
+    draw_logo(img, x0, 62, 48, ink=C["text"], cut=C["bg"])
     d.text((x0, 170), title, font=_font("ExtraBold", 64), fill=C["text"])
     d.text((x0, 252), sub, font=_font("Medium", 30), fill=C["text2"])
     if S.get("headline"):
