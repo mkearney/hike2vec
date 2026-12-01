@@ -506,10 +506,29 @@ CARDS = [
      "features": "Dropbacks, designed runs, targets, and the EPA of each.",
      "perf": perf_none("Not evaluated: a measure of production, not a forecast."),
      "eval": None,
-     "limits": "Linemen and defenders get box-score lines only, and passers and receivers share credit.",
+     "limits": "Offensive linemen get box-score lines only (defenders have their own card), and passers and receivers share credit.",
      "inputs": ["ep"],
      "trained": ("data", "refit with every update"),
      "changes": [NEW_NFL, NEW_CFB]},
+
+    {"id": "defender_epa", "group": "players", "leagues": ALL, "name": "Defender EPA",
+     "purpose": "Which defenders make the most valuable plays, in EPA per game and points per game above replacement.",
+     "approach": ("The play text names who made each play: sackers, interceptors, forced fumbles, QB hits, and tacklers. "
+                  "Each play is worth what this offense usually gets on that kind of play (league average plus its "
+                  "adjusted EPA per play) minus what it got, split among the defenders named. Tackles count only on "
+                  "failed plays, at a quarter of their share. Pass breakups come from the box score at the average value "
+                  "of an incompletion. Value is EPA per game, shrunk toward a below-average regular (6 games of prior "
+                  "weight); Impact is points per game above a replacement-level player in the same position group."),
+     "data": "ESPN play-by-play and box scores. NFL since 2009; college since 2025, the first season its play text names tacklers again.",
+     "features": "Sacks, interceptions, forced fumbles, QB hits, stops, and pass breakups, each with the EPA of its play.",
+     "perf": perf_none("Not a forecast. Summed over a team's defenders, last season's values predict this season's team "
+                       "defense better than box-score counts do (research/defense.md)."),
+     "eval": None,
+     "limits": ("Public play-by-play doesn't show coverage or blocking, so cornerbacks who are rarely targeted and "
+                "linemen who draw double teams are undersold, and the tackle weight was chosen on the same NFL seasons."),
+     "inputs": ["ep", "adjusted"],
+     "trained": ("data", "refit with every update"),
+     "changes": [("new", "2026-12-01", ALL, "First release.")]},
 
     # ------------------------------------------------------------- playoffs
     {"id": "playoffs", "group": "post", "leagues": NFL, "name": "Playoff odds",

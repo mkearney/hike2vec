@@ -126,13 +126,41 @@ flags, quarterback-versus-pass-defense interaction terms, and completion percent
 from nflverse. None moved the backtest by more than 0.0003. Preseason games help a little in the first four weeks
 (about 0.001 there) but not enough to fetch and parse a second set of games.
 
+Tried for defense and left out (December 2026): offense and defense ratings as separate inputs, defenders listed
+Out or Doubtful on the final injury report (2013 to 2025, from nflverse, weighted by their snap shares), defenders
+who missed the previous game, and the share of last season's defensive production that returned. Knowing which
+defenders actually sat out would gain 0.0012 log loss, about a point per full-time defender, but nothing knowable
+before kickoff gets more than 0.0001 of it. `research/defense.md` has the details, and the college side.
+
 ## Players
 
 EPA is credited the usual public way (`players.py`): dropbacks to the passer, designed runs to the ball carrier,
 targets to the receiver. Passers and targets are parsed from ESPN's play text and matched to box-score names
 (about 99 percent of passes and runs since 2009; 2008's text has no names). Value is EPA per play above the league
-average, shrunk toward a typical backup; Impact is points per game above that backup. Linemen and defenders get
+average, shrunk toward a typical backup; Impact is points per game above that backup. Offensive linemen get
 box-score lines only, because public play-by-play doesn't credit them.
+
+Defenders get EPA for the plays the text says they made (`defenders.py`). NFL play text names tacklers in
+parentheses, sackers, interceptors, forced fumbles, and QB hits in brackets. Matched to box-score names, the text
+accounts for 95 percent of the box score's sacks, 94 percent of its interceptions, and 88 percent of its tackles
+(the box also counts tackles on kicks). It names only about 3 percent of pass breakups, so those come from the box
+score instead, each worth the average incompletion. A play is worth what this offense usually gets on that kind of
+play (the league average plus its adjusted EPA per play) minus what it got, split among the defenders named. Tackles
+count only on plays that failed, at a quarter of their share. Value is EPA per game, shrunk toward a below-average
+regular; Impact is points per game above a replacement-level player in the same group (line, linebackers, backs).
+
+Does it measure defense? Summed over who plays for a team, last season's values explain 5.3 percent of the variance
+in a team's defensive EPA and points allowed this season, on top of last season's team defense. A box-score
+composite (tackles, sacks, tackles for loss, hits, breakups, interceptions) explains 3.5 percent and sacks alone 3.8.
+Full tackle credit drops the EPA version to 3.9; the quarter weight was chosen on these same seasons. The numbers are
+also less stable year to year than raw counts (r = 0.49 against 0.64), because they depend on which plays a
+defender happens to finish. Public data shows nothing about coverage or blocking, so a cornerback nobody throws at
+and a tackle who eats double teams both look quiet.
+
+College play text named tacklers in only about 60 percent of games before 2014, not at all from 2014 through 2024,
+and in most games again from 2025 (in the stats-crew style: "(#36 T.Durojaiye; #7 M.Bailey)"). College values start
+in 2025, and only games whose text names at least ten of the defense's tacklers count. The opponent adjustment
+matters more here: sacks against an FCS offense are worth less than sacks against Texas.
 
 ## Playoff odds
 
@@ -357,7 +385,7 @@ setting is what makes the domain work; the file just records it. Link previews a
 
 ## Model cards and versions
 
-The Method page has one card per model: 14 on the NFL site and 17 on the college site. A card shows the model's version, what it's for, its out-of-sample
+The Method page has one card per model: 15 on the NFL site and 18 on the college site. A card shows the model's version, what it's for, its out-of-sample
 results with the test period and sample size, how it works, and its main limitation. The text and change logs live in
 `hike2vec/model_cards.py`. The numbers don't: they're read from the stored backtests in `artifacts/<league>/` every time
 the site is built (`python -m hike2vec site` writes `docs/<league>/data/models.json`). A model with no out-of-sample test
@@ -385,7 +413,7 @@ hike2vec/            python package
   qb.py              starters and point-in-time quarterback values
   features.py        point-in-time modelling table
   model.py           linear model, matchup network, rating baselines, backtest, blend
-  players.py         player EPA by role, season and career tables
+  players.py         player EPA by role, season and career tables;  defenders.py: defender EPA from the play text
   playoffs.py        NFL season simulation, seeding, tiebreakers, bracket
   prospects.py       college: NFL draft board and NFL-regular model;  draft.py: drafts, bios, defense, recruits
   cfp.py             college: FBS season simulation, conference title games, CFP selection and bracket
@@ -394,8 +422,10 @@ hike2vec/            python package
   live.py            new-final check for the live workflow
   model_cards.py     the Method page's model cards: text, change logs and versions, numbers from artifacts/
 artifacts/<league>/  fitted models, backtest, style model and names, runs.json (last training and backtest dates)
-history/<league>/    closing lines and pre-kickoff forecasts kept across runs; college also bios, drafts, defensive
-                     season stats and recruiting classes (one file per year), and NFL careers
+history/<league>/    closing lines and pre-kickoff forecasts kept across runs; every team's roster as ESPN listed it,
+                     with the first and last day each player was seen (rosters/<season>.parquet, from the daily
+                     run); college also bios, drafts, defensive season stats and recruiting classes (one file per
+                     year), and NFL careers
 docs/                static site: index.html (choose a league), assets/ (shared app), nfl/, cfb/
 scripts/site_data.sh publish and fetch the site data (site-data branch)
 scripts/prune_cache.sh delete older data caches in the workflows (keeps the two newest per league)
