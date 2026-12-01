@@ -398,7 +398,8 @@
     rec: { label: "Receivers", min: (p) => (p.tgt_n || 0) >= 15, sort: "tgt_imp", pos: ["WR", "TE"], cols: [
       ["tgt_n", "Targets", 0], ["tgt_val", "Value", 3, true, "EPA per target above average, shrunk"], ["tgt_imp", "Impact", 2, true, "Points per game above a typical backup"],
       ["rec", "Rec", 0], ["rec_yds", "Yds", 0], ["rec_td", "TD", 0], ["tgt_epa", "EPA", 1, true]] },
-    def: { label: "Defense", min: (p) => (p.def_g || 0) >= 3, sort: "def_imp", def: true, cols: [
+    // defender values arrive with the data refresh; until then (or for a player without them) the old box-score bar holds
+    def: { label: "Defense", min: (p) => isNum(p.def_g) ? p.def_g >= 3 : (p.tackles || 0) >= 10 || (p.sacks || 0) >= 1 || (p.ints || 0) >= 1, sort: "def_imp", def: true, cols: [
       ["def_val", "Value", 2, true, "EPA credited per game (sacks, interceptions, forced fumbles, breakups, QB hits, and a quarter credit for stops), shrunk toward a below-average regular"],
       ["def_imp", "Impact", 2, true, "Points per game above a replacement-level defender at his position group"], ["def_epa", "EPA", 1, true, "Total EPA credited"],
       ["tackles", "Tkl", 0], ["sacks", "Sacks", 1], ["tfl", "TFL", 0], ["qb_hits", "QB hits", 0], ["ints", "Int", 0], ["pd", "PD", 0], ["def_td", "TD", 0]] },
@@ -408,6 +409,8 @@
   const DGRP = { DL: ["DE", "DT", "NT", "DL", "EDGE"], LB: ["LB", "OLB", "ILB", "MLB"], DB: ["CB", "S", "SS", "FS", "DB", "SAF", "NB"] };
   async function viewPlayers(_, params) {
     const d = await get("players.json");
+    PV.def.sort = d.players.some((p) => isNum(p.def_imp)) ? "def_imp" : "sacks";
+    if (PF.view === "def" && !isNum(d.players.find((p) => isNum(p[PF.sort]))?.[PF.sort])) PF.sort = PV.def.sort;
     if (params.get("team")) PF.team = params.get("team");
     app.innerHTML = `
       <div class="page-head"><div><h1>Players</h1>

@@ -82,6 +82,13 @@ for (const lg of leagues) {
         const rows = await page.locator("#app table tbody tr").count();
         if (rows < Math.min(5, ratings.teams.length)) throw new Error(`ratings table has ${rows} rows`);
       }
+      if (v === "players") {   // every tab lists someone, so new page code can't go out ahead of its data unnoticed
+        for (const tab of ["qb", "rb", "rec", "def", "k"]) {
+          await page.click(`#app [data-v="${tab}"]`);
+          const rows = await page.locator("#ptbl tbody tr").count();
+          if (!rows) throw new Error(`players tab ${tab} is empty`);
+        }
+      }
       if (v === "method") {
         const cards = await page.locator("#app .mc").count();
         if (cards < 5) throw new Error(`method page has ${cards} model cards`);
