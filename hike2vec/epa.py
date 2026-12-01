@@ -91,6 +91,8 @@ def fit(p: pd.DataFrame):
                                           random_state=0)
     model.fit(X, y)
     EP_PATH.write_bytes(pickle.dumps(model))
+    from .model_cards import stamp
+    stamp("ep")  # the Method page's "last trained" date
     return model
 
 

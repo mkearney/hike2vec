@@ -166,6 +166,8 @@ def fit(z: pd.DataFrame, first_season: int = 2009) -> dict:
                       "noise": fa.noise_variance_.tolist(), "score_mu": mu.tolist(), "score_sd": sd.tolist(),
                       "sign": sgn.tolist(), "centroids": km.cluster_centers_.round(4).tolist()}
     (STYLE_DIR / "style_model.json").write_text(json.dumps(model, indent=1))
+    from .model_cards import stamp
+    stamp("style")
     return model
 
 

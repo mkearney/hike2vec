@@ -381,6 +381,8 @@ def write():
     if not (a / "icon-512.png").exists():
         brand.icons(a)
     write_crawl_files(summaries, write_team_pages())
+    from . import model_cards
+    model_cards.write_all()  # docs/<league>/data/models.json: the Method page's model cards
 
 
 def write_crawl_files(summaries: dict, teams: dict[str, list[str]] | None = None):
