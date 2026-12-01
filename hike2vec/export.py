@@ -7,7 +7,7 @@ import json
 import numpy as np
 import pandas as pd
 
-from . import cfp, espn, model, players, playoffs, qb, style
+from . import cfp, defenders, espn, model, players, playoffs, qb, style
 from .config import ARTIFACTS, COLLEGE, ESPN_SLUG, HIST, SITE_DATA, regular_weeks
 from .features import CUR
 from .pipeline import (FORECASTS, blend_predict, log, margin_matrices, pair_table, slug, team_meta,
@@ -646,6 +646,15 @@ def _players(st, key, TM) -> pd.DataFrame:
                   np.where(tab["fga"].fillna(0) > 0, "K", np.where(tab["punts"].fillna(0) > 0, "P", "DEF")))))
     tab["pos"] = tab["pos"].fillna(pd.Series(fb, index=tab.index))
     tab["team"] = tab["team_id"].map(key)
+    # defenders: EPA credited from the play text (defenders.py), this season, every team he played for
+    dv = defenders.build(st["P"], box, offense=st.get("finals"))
+    cur = dv[dv["season"] == S].groupby("athlete_id")[["def_epa", "g"]].sum() if len(dv) else pd.DataFrame(columns=["def_epa", "g"])
+    off_pos = {"QB", "RB", "FB", "WR", "TE", "K", "PK", "P", "LS", "OT", "G", "C", "OL", "T", "OG"}   # their tackles are on kicks
+    is_def = ~tab["pos"].isin(off_pos)
+    tab["def_g"] = tab["athlete_id"].map(cur["g"]).where(is_def)
+    tab["def_epa"] = tab["athlete_id"].map(cur["def_epa"]).where(is_def)
+    tab["def_val"] = defenders.rate(tab["def_epa"], tab["def_g"], dv.attrs.get("prior", 0.0)) if len(dv) else np.nan
+    tab["def_imp"] = defenders.impact(tab["def_val"], tab["pos"], tab["def_g"].fillna(0)) if len(dv) else np.nan
     out = []
     for r in tab.itertuples():
         if r.team is None or (pd.isna(r.db_n) and pd.isna(r.tackles)):
@@ -667,13 +676,24 @@ def _players(st, key, TM) -> pd.DataFrame:
                 d[f"{role}_epa"] = _r(getattr(r, f"{role}_epa"), 2)
                 d[f"{role}_val"] = _r(getattr(r, f"{role}_val"), 3)
                 d[f"{role}_imp"] = _r(getattr(r, f"{role}_imp"), 2)
+        if r.def_g and not pd.isna(r.def_g) and r.def_g > 0:
+            d["def_g"] = int(r.def_g)
+            d["def_epa"] = _r(r.def_epa, 1)
+            d["def_val"] = _r(r.def_val, 2)
+            d["def_imp"] = _r(r.def_imp, 2)
         out.append(d)
     write("players.json", {"season": S, "players": out})
     # careers: one file per team for the players on its roster now
     car = players.career_table(box, rep)
+    if len(dv):
+        car = car.merge(dv[["athlete_id", "season", "team_id", "def_epa", "g"]].rename(columns={"g": "def_g"}),
+                        on=["athlete_id", "season", "team_id"], how="left")
     car["team"] = car["team_id"].map(key)
     nm = box.drop_duplicates("athlete_id", keep="last").set_index("athlete_id")["name"]
     by_athlete = {a: d.sort_values("season") for a, d in car.groupby("athlete_id")}
+    pos_of = tab.set_index("athlete_id")["pos"].to_dict()
+    if len(info):
+        pos_of.update(info["pos"].dropna().to_dict())
     known = set(car["athlete_id"]) | set(tab["athlete_id"])
     for t in TEAMS:
         ids = set(rost[rost["team_id"] == t]["id"]) if len(rost) else set(tab[tab["team_id"] == t]["athlete_id"])
@@ -695,6 +715,11 @@ def _players(st, key, TM) -> pd.DataFrame:
                         row[f"{role}_n"] = int(n)
                         row[f"{role}_epa"] = _r(getattr(x, f"epa_{role}"), 2)
                         row[f"{role}_rel"] = _r(getattr(x, f"epa_rel_{role}") / n, 3)
+                dg = getattr(x, "def_g", None)
+                if dg is not None and not pd.isna(dg) and dg > 0 and pos_of.get(aid) not in off_pos:
+                    row["def_g"] = int(dg)
+                    row["def_epa"] = _r(x.def_epa, 1)
+                    row["def_pg"] = _r(x.def_epa / dg, 2)
                 rr.append(row)
             i = info.loc[aid].to_dict() if len(info) and aid in info.index else {}
             res[aid] = {"name": i.get("name") or nm.get(aid), "pos": i.get("pos"), "jersey": i.get("jersey"), "age": i.get("age"),

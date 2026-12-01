@@ -116,6 +116,47 @@ def store_lines(G: pd.DataFrame, up: pd.DataFrame) -> pd.DataFrame:
     return allx
 
 
+ROSTERS = HIST / "rosters"
+
+
+def store_rosters(rost: list[dict], season: int, day: dt.date | None = None) -> pd.DataFrame:
+    """Every team's roster as ESPN lists it today, kept in history/<league>/rosters/<season>.parquet: one row per
+    team and player with the first and last day he was seen there. ESPN serves only today's rosters, so this is the
+    only way to know later who was on a team before a season started (returning production, transfers, opt-outs).
+    The daily refresh runs year-round, so the August rosters are in it."""
+    day = day or today()
+    path = ROSTERS / f"{season}.parquet"
+    cols = ["team_id", "athlete_id", "name", "pos", "jersey", "exp", "status", "first_seen", "last_seen", "days"]
+    old = pd.read_parquet(path) if path.exists() else pd.DataFrame(columns=cols)
+    if not rost:
+        return old
+    new = pd.DataFrame(rost).rename(columns={"id": "athlete_id"})
+    new = new[new["athlete_id"].notna() & (new["athlete_id"] != "None")].drop_duplicates(["team_id", "athlete_id"])
+    new = new.assign(team_id=new["team_id"].astype(str), athlete_id=new["athlete_id"].astype(str), first_seen=day,
+                     last_seen=day, days=1)
+    for c in ("name", "pos", "jersey", "exp", "status"):
+        new[c] = new[c].astype(str).where(new[c].notna(), None) if c in new else None
+    new = new[cols]
+    if len(old):
+        old = old.assign(first_seen=pd.to_datetime(old["first_seen"]).dt.date, last_seen=pd.to_datetime(old["last_seen"]).dt.date)
+        key = ["team_id", "athlete_id"]
+        both = old.merge(new[key + ["name", "pos", "jersey", "exp", "status"]], on=key, how="outer", suffixes=("", "_new"),
+                         indicator=True)
+        seen = both["_merge"] != "left_only"
+        fresh = both["_merge"] == "right_only"
+        for c in ("name", "pos", "jersey", "exp", "status"):   # keep the latest listing
+            both[c] = both[c + "_new"].where(seen, both[c])
+        counted = seen & (pd.to_datetime(both["last_seen"]).dt.date != day)
+        both["first_seen"] = both["first_seen"].where(~fresh, day)
+        both["last_seen"] = both["last_seen"].where(~seen, day)
+        both["days"] = np.where(fresh, 1, both["days"].fillna(0) + counted.astype(int)).astype(int)
+        new = both[cols]
+    ROSTERS.mkdir(parents=True, exist_ok=True)
+    new = new.sort_values(["team_id", "athlete_id"]).reset_index(drop=True)
+    new.to_parquet(path, index=False)
+    return new
+
+
 # ------------------------------------------------------------------ current state helpers
 def team_meta(G: pd.DataFrame, events: dict) -> dict:
     """Current names, abbreviations, colors and logos from the latest summaries. College: ``conf`` holds the level
@@ -377,6 +418,8 @@ def run(mode: str = "daily"):
     inj = espn.injuries() if mode != "publish" else []
     depth = espn.depth_qbs(teams_now, S_now) if mode != "publish" else {}
     rost = espn.rosters(teams_now) if mode != "publish" else []
+    if mode != "live" and mode != "publish":
+        store_rosters(rost, S_now)
     rosters: dict[str, set] = {}
     for r in rost:
         rosters.setdefault(r["team_id"], set()).add(r["id"])

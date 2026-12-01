@@ -398,24 +398,29 @@
     rec: { label: "Receivers", min: (p) => (p.tgt_n || 0) >= 15, sort: "tgt_imp", pos: ["WR", "TE"], cols: [
       ["tgt_n", "Targets", 0], ["tgt_val", "Value", 3, true, "EPA per target above average, shrunk"], ["tgt_imp", "Impact", 2, true, "Points per game above a typical backup"],
       ["rec", "Rec", 0], ["rec_yds", "Yds", 0], ["rec_td", "TD", 0], ["tgt_epa", "EPA", 1, true]] },
-    def: { label: "Defense", min: (p) => (p.tackles || 0) >= 10 || (p.sacks || 0) >= 1 || (p.ints || 0) >= 1, sort: "sacks", def: true, cols: [
+    def: { label: "Defense", min: (p) => (p.def_g || 0) >= 3, sort: "def_imp", def: true, cols: [
+      ["def_val", "Value", 2, true, "EPA credited per game (sacks, interceptions, forced fumbles, breakups, QB hits, and a quarter credit for stops), shrunk toward a below-average regular"],
+      ["def_imp", "Impact", 2, true, "Points per game above a replacement-level defender at his position group"], ["def_epa", "EPA", 1, true, "Total EPA credited"],
       ["tackles", "Tkl", 0], ["sacks", "Sacks", 1], ["tfl", "TFL", 0], ["qb_hits", "QB hits", 0], ["ints", "Int", 0], ["pd", "PD", 0], ["def_td", "TD", 0]] },
     k: { label: "Kickers", min: (p) => (p.fga || 0) + (p.xpa || 0) > 0, sort: "fgm", cols: [["fgm", "FGM", 0], ["fga", "FGA", 0], ["xpm", "XPM", 0], ["xpa", "XPA", 0]] },
   };
-  const PF = { view: "qb", sort: "db_imp", dir: -1, team: "", q: "", everyone: false };
+  const PF = { view: "qb", sort: "db_imp", dir: -1, team: "", q: "", everyone: false, grp: "" };
+  const DGRP = { DL: ["DE", "DT", "NT", "DL", "EDGE"], LB: ["LB", "OLB", "ILB", "MLB"], DB: ["CB", "S", "SS", "FS", "DB", "SAF", "NB"] };
   async function viewPlayers(_, params) {
     const d = await get("players.json");
     if (params.get("team")) PF.team = params.get("team");
     app.innerHTML = `
       <div class="page-head"><div><h1>Players</h1>
-        <p class="sub">${d.season} season. EPA is credited the usual public way: dropbacks (passes, sacks, scrambles) to the passer, designed runs to the ball carrier, targets to the receiver. <b>Value</b> is EPA per play above the league average, shrunk toward a typical backup until there's enough sample. <b>Impact</b> turns it into points per game above that backup. Linemen and defenders have no play-by-play credit in public data, so they get box-score lines.</p></div>${art("neural")}</div>
+        <p class="sub">${d.season} season. EPA is credited the usual public way: dropbacks (passes, sacks, scrambles) to the passer, designed runs to the ball carrier, targets to the receiver. <b>Value</b> is EPA per play above the league average, shrunk toward a typical backup until there's enough sample. <b>Impact</b> turns it into points per game above that backup. Defenders get credit for the plays the play-by-play says they made: sacks, interceptions, forced fumbles, pass breakups, QB hits, and a quarter credit for tackles that stop a play. Each is worth what the offense usually gets on that play minus what it got. Nothing in public data shows coverage or blocking, so cornerbacks who are rarely targeted and linemen who eat double teams are undersold.${CFB ? " College play text names tacklers only from 2025." : ""} Offensive linemen get box-score lines only.</p></div>${art("neural")}</div>
       <div class="controls">${seg("pview", Object.entries(PV).map(([k, v]) => [k, v.label]), PF.view)}
         <select id="pteam" aria-label="Team"><option value="">All teams</option>${Object.keys(TEAMS).sort().map((t) => `<option ${t === PF.team ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>
         <input type="search" id="pq" placeholder="Search players…" value="${esc(PF.q)}" style="width:200px" aria-label="Search players">
+        <select id="pgrp" aria-label="Position group" ${PF.view === "def" ? "" : "hidden"}><option value="">All defenders</option>${Object.entries({ DL: "Defensive line", LB: "Linebackers", DB: "Defensive backs" }).map(([k, v]) => `<option value="${k}" ${k === PF.grp ? "selected" : ""}>${v}</option>`).join("")}</select>
         <label class="small muted"><input type="checkbox" id="pall" ${PF.everyone ? "checked" : ""}> everyone</label></div>
       <div class="card flush tbl-wrap"><table id="ptbl"></table></div>
       <p class="note" id="pnote"></p>`;
-    onSeg("pview", (v) => { PF.view = v; PF.sort = PV[v].sort; PF.dir = -1; drawPlayers(d); });
+    onSeg("pview", (v) => { PF.view = v; PF.sort = PV[v].sort; PF.dir = -1; $("#pgrp").hidden = v !== "def"; drawPlayers(d); });
+    $("#pgrp").addEventListener("change", (e) => { PF.grp = e.target.value; drawPlayers(d); });
     $("#pteam").addEventListener("change", (e) => { PF.team = e.target.value; drawPlayers(d); });
     $("#pq").addEventListener("input", (e) => { PF.q = e.target.value; drawPlayers(d); });
     $("#pall").addEventListener("change", (e) => { PF.everyone = e.target.checked; drawPlayers(d); });
@@ -425,7 +430,8 @@
     const V = PV[PF.view], q = PF.q.toLowerCase();
     const isDef = (p) => !["QB", "RB", "FB", "WR", "TE", "K", "PK", "P", "OT", "G", "C", "OL", "T"].includes(p.pos);
     let rows = d.players.filter((p) => (!PF.team || p.team === PF.team) && (!q || p.name.toLowerCase().includes(q)) && (PF.everyone || V.min(p))
-      && (!V.pos || V.pos.includes(p.pos)) && (!V.def || isDef(p)) && (PF.view !== "k" || ["K", "PK"].includes(p.pos)));
+      && (!V.pos || V.pos.includes(p.pos)) && (!V.def || isDef(p)) && (PF.view !== "k" || ["K", "PK"].includes(p.pos))
+      && (PF.view !== "def" || !PF.grp || DGRP[PF.grp].includes(p.pos)));
     const cols = [{ k: "name", label: "Player", cls: "l", asc: true, fmt: (p) => playerLink(p) },
       { k: "team", label: "Team", cls: "l", asc: true, fmt: (p) => teamLink(p.team) }, { k: "pos", label: "Pos", cls: "faint", asc: true }, { k: "g", label: "G" }];
     V.cols.forEach(([k, label, dg, signed, title]) => {
@@ -452,14 +458,16 @@
         <tbody>${rows.map((r) => `<tr><td class="l">${r.season}</td><td class="l">${TEAMS[r.team] ? teamLink(r.team) : esc(r.team || "")}</td><td>${r.g}</td>${ks.map(([k, , dg]) => `<td class="num">${dg === "s" ? sgn(r[k], 3) : fmt(r[k], dg)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></div>`;
     };
     const tiles = cur ? ["db", "rush", "tgt"].filter((k) => cur[k + "_n"]).map((k) => `<div class="tile"><span class="k">${{ db: "Per dropback", rush: "Per run", tgt: "Per target" }[k]}</span><span class="v num">${sgn(cur[k + "_val"], 3)}</span><span class="r">${cur[k + "_n"]} plays · ${sgn(cur[k + "_imp"], 2)} pts/g</span></div>`).join("") : "";
+    const dtile = cur && isNum(cur.def_val) ? `<div class="tile"><span class="k">Defense, per game</span><span class="v num">${fmt(cur.def_val, 2)}</span><span class="r">${cur.def_g} games · ${sgn(cur.def_imp, 2)} pts/g vs replacement</span></div>` : "";
     app.innerHTML = `
       <div class="card"><div class="team-hero">${p.headshot ? `<img class="logo lg" style="border-radius:50%;object-fit:cover;background:var(--surface-2)" src="${esc(p.headshot)}" alt="" onerror="this.style.visibility='hidden'">` : logo(team, "lg")}
         <div class="meta"><h1>${esc(p.name)}</h1><div class="badges">${teamLink(d.team, team)}<span class="muted small">${bio}</span>${p.status && p.status !== "Active" ? `<span class="pill bad">${esc(p.status)}</span>` : ""}</div></div></div></div>
       ${tiles ? `<div class="section tiles">${tiles}</div><p class="note">${RATINGS.season} value: EPA per play above the league average, shrunk toward a typical backup.</p>` : ""}
+      ${dtile ? `<div class="section tiles">${dtile}</div><p class="note">${RATINGS.season} value: EPA credited per game for the plays he made (sacks, interceptions, forced fumbles, breakups, QB hits, a quarter credit for stops), shrunk toward a below-average regular. It can't see coverage or blocking.</p>` : ""}
       ${block("Passing", [["pass_cmp", "Cmp", 0], ["pass_att", "Att", 0], ["pass_yds", "Yds", 0], ["pass_td", "TD", 0], ["pass_int", "Int", 0], ["sacked", "Sk", 0], ["db_n", "Dropbacks", 0], ["db_rel", "EPA/db vs avg", "s", "EPA per dropback vs that season's league average (raw, not shrunk)"]])}
       ${block("Rushing", [["rush_att", "Att", 0], ["rush_yds", "Yds", 0], ["rush_td", "TD", 0], ["rush_rel", "EPA/run vs avg", "s"]])}
       ${block("Receiving", [["targets", "Tgt", 0], ["rec", "Rec", 0], ["rec_yds", "Yds", 0], ["rec_td", "TD", 0], ["tgt_rel", "EPA/tgt vs avg", "s"]])}
-      ${block("Defense", [["tackles", "Tkl", 0], ["sacks", "Sacks", 1], ["tfl", "TFL", 0], ["ints", "Int", 0], ["pd", "PD", 0]])}
+      ${block("Defense", [["tackles", "Tkl", 0], ["sacks", "Sacks", 1], ["tfl", "TFL", 0], ["ints", "Int", 0], ["pd", "PD", 0], ["def_epa", "EPA", 1, "EPA credited for the plays he made"], ["def_pg", "EPA/g", 2, "EPA credited per game, in games whose play text names the tacklers"]])}
       ${block("Kicking", [["fgm", "FGM", 0], ["fga", "FGA", 0]])}
       <p class="note">Box scores from ESPN since 2008; EPA from ESPN play-by-play (player names in play text from 2009).</p>`;
   }
