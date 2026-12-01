@@ -5,8 +5,7 @@ them: site.py puts the summary in the description and Open Graph tags, and this 
 docs/<league>/share.png (league, date, the headline, the top five) and docs/share.png. Fonts are bundled
 (hike2vec/fonts, Inter, SIL OFL) so local runs and CI draw the same image.
 
-The site's address comes from HIKE2VEC_SITE_URL (default: the GitHub Pages address). Set it, and add docs/CNAME,
-once the site has its own domain.
+The site's address comes from HIKE2VEC_SITE_URL (default: https://hike2vec.com, the custom domain in docs/CNAME).
 """
 from __future__ import annotations
 
@@ -17,7 +16,7 @@ from pathlib import Path
 
 from .config import SITE_ROOT
 
-SITE_URL = os.environ.get("HIKE2VEC_SITE_URL", "https://mkearney.github.io/hike2vec").rstrip("/")
+SITE_URL = os.environ.get("HIKE2VEC_SITE_URL", "https://hike2vec.com").rstrip("/")
 W, H = 1200, 630
 FONTS = Path(__file__).resolve().parent / "fonts"
 C = {"bg": "#f6f6f4", "surface": "#fcfcfb", "line": "#e3e2de", "text": "#111111", "text2": "#52514e",
