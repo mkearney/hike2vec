@@ -51,16 +51,32 @@ A team's offensive EPA correlates with its points at about 0.75 per game, in lin
   weight halves every four weeks, so the ratings follow a team's form.
 * **Elo** (K = 20, margin-of-victory multiplier, a third of the way back to average between seasons) and a **Kalman**
   rating that drifts a little each week and a lot between seasons.
-* **Quarterbacks** (`qb.py`): EPA per dropback above that season's league average, shrunk toward a prior (250
-  dropbacks of weight), with last season at 60 percent and the one before at 36 percent. The prior depends on where
-  he was drafted, from the NFL draft records the college side collects: −0.10 for a first-round pick, −0.20 for
-  rounds two and three, −0.30 for anyone else. Backups really are that bad, and this beat the old flat −0.08 by
-  0.004 log loss. The models see the starter's value and the gap to the team's recent starters.
+* **Quarterbacks** (`qb.py`): value per play above that season's league average, half from EPA and half from
+  ESPN's Total QBR. The EPA half counts dropbacks and designed runs, each against the league's average play of its
+  kind. QBR comes from the box score, weighted by the plays it covers and put on the EPA scale (about 76 QBR points
+  per 1.0 EPA per play). It credits the passer with things play-by-play can't see, like drops, throwaways, and
+  pressure. Each half is shrunk toward a prior (250 plays of weight), with last season at 60 percent and the one
+  before at 36 percent. The prior depends on where he was drafted, from the NFL draft records the college side
+  collects: −0.10 for a first-round pick, −0.20 for rounds two and three, −0.30 for anyone else. Backups really are
+  that bad, and this beat the old flat −0.08 by 0.004 log loss. The models see the starter's value and the gap to the
+  team's recent starters (the last 12 starts, each one before weighing 0.85 as much). In the backtest, counting
+  designed runs, adding QBR, and the longer baseline beat EPA on dropbacks alone by 0.0007 log loss, in 12 of 14
+  seasons. Most of the gain is in games where a team changed quarterbacks (about 0.003 there).
 * **Who starts** (for games not yet played): a quarterback ESPN's latest report says will start; then the regular
   back from injury (the depth chart's QB1, healthy, with more starts this season than the fill-in); then the latest
   starter if he's still on the roster and not listed out; then the depth chart; then whoever has thrown the most. A
   player who has been released or traded is never picked. That starter prices the next game and sets Power. The
   playoff simulation also gives an injured regular a chance of coming back each week (see Playoff odds).
+* **Questionable quarterbacks.** A starter listed Questionable on the final injury report started 61 percent of the
+  time in 2016–2025 (158 cases). A regular coming back from a missed game with that listing started 41 percent of the
+  time (69 cases). Those come from nflverse's injury reports matched to ESPN's starts, since ESPN keeps no injury
+  history. So when the pick is listed Questionable, his next game is priced 61/39 between him and the next
+  quarterback in line. When the regular coming back is listed Questionable, the fill-in stays the pick and the
+  regular gets 41 percent. Doubtful starters never started (0 of 47), so Doubtful still counts as out. On those 227
+  games, pricing both quarterbacks beat the old all-or-nothing call by about 0.009 log loss per game (95% CI −0.023
+  to 0.004; it's a small sample). The backtest below uses the quarterbacks who actually started, so it can't see
+  this. Each stored forecast now keeps the projected starters and their odds, so the calls can be graded as games
+  are played.
 * **Linear game model:** ridge regression of the home margin on the two teams' differences in net points and net EPA
   (this season and last, each also scaled by games played), Elo, Kalman, quarterbacks, rest, travel, and home field.
 * **Matchup network:** a small multilayer perceptron (two hidden layers, five seeds) on both teams' feature vectors.
@@ -78,28 +94,37 @@ seasons. Log loss, lower is better (a coin flip is 0.693):
 
 | Model | All games (3,829) | Playoffs (166) | Games with a closing line (3,095) |
 |---|---|---|---|
-| **hike2vec blend** | 0.6190 | 0.6016 | 0.6206 |
-| Linear game model | **0.6186** | 0.6011 | 0.6200 |
-| Matchup network | 0.6209 | **0.5995** | 0.6224 |
-| Kalman rating | 0.6318 | 0.6190 | 0.6315 |
+| **hike2vec blend** | 0.6182 | 0.6019 | 0.6197 |
+| Linear game model | **0.6177** | **0.6010** | 0.6191 |
+| Matchup network | 0.6203 | 0.6015 | 0.6217 |
+| Kalman rating | 0.6319 | 0.6191 | 0.6315 |
 | Elo | 0.6324 | 0.6188 | 0.6326 |
 | Adjusted points | 0.6368 | 0.6213 | 0.6365 |
 | Closing line (benchmark only) | – | – | **0.6173** |
 
-The linear model beats Elo by 0.014 (95% CI 0.009 to 0.020), and the blend picks the winner 65.3 percent of the
-time. The closing line is still ahead, by 0.003, but that's now inside the noise (95% CI −0.004 to 0.009). Before
-the November 2026 changes (recency-weighted ratings and training, draft-based quarterback priors) the gap was 0.007.
-The 2026 season was held out of all that tuning: on its first 167 games the new model scores 0.599 and picks 70
-percent, against 0.615 and 66 percent for the old one and 0.612 for the closing line. Lines come from ESPN's
+The linear model beats Elo by 0.015 (95% CI 0.009 to 0.021), and the blend picks the winner 65.0 percent of the
+time. The closing line is still ahead, by 0.0024, inside the noise (95% CI −0.004 to 0.009). The gap was 0.007 before
+the November 2026 changes (recency-weighted ratings and training, draft-based quarterback priors) and 0.003 before
+the December quarterback changes. The 2026 season was held out of all that tuning. On its first 179 games the model
+scores 0.595 and picks 73 percent, against 0.596 and 71 percent without the December changes and 0.609 for the
+closing line. Lines come from ESPN's
 pickcenter: a consensus line for 2012–2023 and DraftKings for part of 2025. ESPN has none for 2024, and the site now
 stores each line it sees before kickoff (`history/nfl/lines.parquet`) so the record fills in from here.
 
-Taking the quarterback out of the linear model costs 0.013 log loss (95% CI 0.009 to 0.017), the biggest single
-input after the team ratings.
+Taking the quarterback out of the linear model costs 0.014 log loss (95% CI 0.009 to 0.018), the biggest single
+input after the team ratings. There's more there than the model has captured. If it knew each starter's quality over
+the rest of his season in advance, it would gain 0.0055, about half of that from starters with under 300 dropbacks
+of track record. `research/quarterbacks.md` has the experiments behind the December changes.
 
 Tried and left out: pass/run/success-rate splits in the linear model, ratings from two seasons back, a garbage-time
 filter on EPA, a separate σ for the first four weeks, retuned Elo and Kalman settings, and the missing production
 of injured skill players. None beat the noise.
+
+Tried for quarterbacks and left out (December 2026): EPA adjusted for the opposing pass defense, counting
+interceptions, fumbles, or sacks at a discount, more weight on recent games within a season, rookie and second-year
+flags, quarterback-versus-pass-defense interaction terms, and completion percentage over expected and Next Gen Stats
+from nflverse. None moved the backtest by more than 0.0003. Preseason games help a little in the first four weeks
+(about 0.001 there) but not enough to fetch and parse a second set of games.
 
 ## Players
 
@@ -166,8 +191,11 @@ the blend, players, styles, and a season simulation. The differences come from t
 * **Travel.** Each team's home is the city where it played most of its home games that season, geocoded from an
   offline table of US cities (downloaded once), and neutral sites are geocoded the same way.
 * **Quarterbacks.** College has no league-wide injury report, so the projected starter is usually last week's,
-  then ESPN's depth chart where it has one. The quarterback matters less in the college model: dropping it costs
-  0.0019 log loss (95% CI 0.0012 to 0.0026), against 0.0094 in the NFL.
+  then ESPN's depth chart where it has one, and the Questionable odds don't apply. College text doesn't flag
+  scrambles, so every quarterback run counts toward his value, and ESPN has QBR for FBS games only, so FCS
+  quarterbacks are valued on EPA alone. Counting runs is most of why the December 2026 changes helped more here than
+  in the NFL. The quarterback matters less in the college model: dropping it costs 0.0035 log loss (95% CI 0.0024 to
+  0.0045), against 0.014 in the NFL.
 * **Styles.** College play text doesn't say shotgun, huddle, pass depth, run direction, or scramble, so college
   styles use pass rate over expected, pace, sacks, fourth-and-short aggressiveness, explosive plays, success rates,
   and third-down conversion rate. Names are in `artifacts/cfb/style/style_names.json` (Air it out, Ground and pound,
@@ -248,17 +276,19 @@ Season-ahead, 2012–2025, every game between two Division I teams, same rules a
 
 | Model | All games (20,425) | Bowls and CFP (608) | Games with a closing line (9,908) |
 |---|---|---|---|
-| **hike2vec blend** | **0.4986** | 0.6431 | 0.4903 |
-| Linear game model | 0.4990 | 0.6483 | 0.4909 |
-| Matchup network | 0.5002 | **0.6365** | 0.4923 |
+| **hike2vec blend** | **0.4970** | 0.6387 | 0.4884 |
+| Linear game model | 0.4975 | 0.6458 | 0.4891 |
+| Matchup network | 0.4985 | **0.6316** | 0.4903 |
 | Kalman rating | 0.5017 | 0.6437 | 0.4941 |
-| Elo | 0.5277 | 0.6501 | 0.5205 |
-| Adjusted points | 0.5301 | 0.6672 | 0.5243 |
+| Elo | 0.5277 | 0.6500 | 0.5205 |
+| Adjusted points | 0.5301 | 0.6671 | 0.5242 |
 | Closing line (benchmark only) | – | – | **0.4807** |
 
-The blend picks the winner 74.7 percent of the time and beats the linear model by a hair (0.0005, 95% CI 0.0001 to
-0.0009). The Kalman rating does much better in college than Elo, by 0.026. The closing line beats the blend by
-0.010, a bit more than in the NFL. σ is 15.4 points, and home field is worth about 3.4 points right now.
+The blend picks the winner 74.9 percent of the time and beats the linear model by a hair (0.0004, 95% CI 0.0000 to
+0.0010). The Kalman rating does much better in college than Elo, by 0.026. The closing line beats the blend by
+0.008, a bit more than in the NFL. It was 0.010 before the December 2026 quarterback changes, which improved the blend
+by 0.0016 (95% CI 0.0010 to 0.0022), in all 14 seasons. σ is 15.3 points, and home field is worth about 3.4 points
+right now.
 
 ## Usage
 

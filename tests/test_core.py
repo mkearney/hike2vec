@@ -70,6 +70,31 @@ def test_qb_shrinkage_and_decay():
     assert qb.PRIOR < v < 0.10
 
 
+def test_qb_value_blends_epa_and_qbr():
+    b = qb.QBBook(scale=75.0)
+    b.add("x", 2026, 500, 50.0, 500, 500 * 75.0 * 0.20)     # +0.10 EPA per play, QBR worth +0.20
+    v, n = b.value("x", 2026)
+    K, p = qb.K_SHRINK, qb.PRIOR
+    epa_v, qbr_v = (50.0 + K * p) / (500 + K), (500 * 0.20 + K * p) / (500 + K)
+    assert n == 500 and np.isclose(v, (1 - qb.W_QBR) * epa_v + qb.W_QBR * qbr_v)
+
+
+def test_qb_games_counts_designed_runs_and_box_score_qbr():
+    base = dict(season=2026, event_id="1", off="H", kneel=False, spike=False, no_play=False, scramble=False,
+                passer=None, rusher=None, passer_id=None, rusher_id=None)
+    plays = [dict(base, kind="pass", epa=0.5, passer_id="Q", passer="J.Allen") for _ in range(12)]
+    plays += [dict(base, kind="rush", epa=1.0, rusher_id="Q", rusher="J.Allen"),          # designed run: counts
+              dict(base, kind="rush", epa=-1.0, rusher_id="R", rusher="J.Cook"),          # a running back: doesn't
+              dict(base, kind="pass", epa=-0.5, passer_id="R", passer="J.Cook")]          # his one trick pass
+    games = pd.DataFrame({"event_id": ["1"], "date": ["2026-09-07T17:00Z"]})
+    box = pd.DataFrame({"event_id": ["1"], "athlete_id": ["Q"], "season": [2026], "qbr": [70.0], "pass_att": [12.0],
+                        "sacked": [0.0], "rush_att": [1.0]})
+    q = qb.qb_games(pd.DataFrame(plays), games, box).set_index("passer_id")
+    assert q.loc["Q", "db"] == 12 and q.loc["Q", "runs"] == 1 and q.loc["R", "runs"] == 0
+    assert np.isclose(q.loc["Q", "run_rel"], 1.0)                 # vs the league's average run (0.0 here)
+    assert q.loc["Q", "qbr_n"] == 13 and np.isclose(q.loc["Q", "qbr_rel"], 0.0)   # the only QBR is the average
+
+
 def test_linear_model_is_antisymmetric():
     rng = np.random.default_rng(0)
     n = 300
@@ -296,3 +321,56 @@ def test_injured_regular_coming_back_lifts_playoff_odds():
     assert out["back"] > 2 * out["out"]
     rd = playoffs.round_dates(done, rem)
     assert [(d - pd.Timestamp("2027-01-03T18:00Z")).days for d in rd] == [7, 14, 21, 35]
+
+
+def test_questionable_starter_gets_odds():
+    from hike2vec import pipeline
+    qg = pd.DataFrame({"season": [2026] * 2, "off": ["34"] * 2, "passer_id": ["S", "M"], "db": [400, 20],
+                       "name": ["C.Stroud", "D.Mills"]})
+    hist = {"34": [(2026, "S")] * 10}
+    depth = {"34": [{"id": "S", "rank": 1}, {"id": "M", "rank": 2}]}
+    inj = [{"team_id": "34", "id": "S", "pos": "QB", "status": "Questionable", "detail": "knee", "date": None}]
+    s = pipeline.project_starters(qb.QBBook(), hist, inj, qg, 2026, depth, ["34"], {"34": {"S", "M"}})["34"]
+    assert s["qb_id"] == "S" and s["alt_id"] == "M" and np.isclose(s["p_alt"], 1 - qb.P_START_QUESTIONABLE)
+    inj[0]["detail"] = "Stroud will start Sunday."              # named the starter: no second scenario
+    s = pipeline.project_starters(qb.QBBook(), hist, inj, qg, 2026, depth, ["34"], {"34": {"S", "M"}})["34"]
+    assert s["qb_id"] == "S" and "p_alt" not in s
+    # the regular coming back is Questionable: the fill-in stays the pick, the regular is the second scenario
+    hist = {"34": [(2026, "S")] * 9 + [(2026, "M")] * 2}
+    inj = [{"team_id": "34", "id": "S", "pos": "QB", "status": "Questionable", "detail": "knee", "date": None}]
+    s = pipeline.project_starters(qb.QBBook(), hist, inj, qg, 2026, depth, ["34"], {"34": {"S", "M"}})["34"]
+    assert s["qb_id"] == "M" and s["alt_id"] == "S" and np.isclose(s["p_alt"], qb.P_RETURN_QUESTIONABLE)
+
+
+def test_questionable_mix_prices_the_next_game_only():
+    from hike2vec import export
+
+    class QBOnly:            # margin = 10 x the gap in quarterback value
+        def predict(self, t):
+            return 10 * (t["a_qb_val"].to_numpy(float) - t["b_qb_val"].to_numpy(float))
+    M, meta = {"net": QBOnly(), "linear": QBOnly()}, {"w_net": 0.1}
+    t = pd.DataFrame({"date": ["2026-12-06", "2026-12-13"], "a_team": ["34", "34"], "b_team": ["2", "2"],
+                      "a_qb_val": [0.1, 0.1], "a_qb_delta": [0.0, 0.0], "b_qb_val": [0.0, 0.0], "b_qb_delta": [0.0, 0.0]})
+    t["pred"] = QBOnly().predict(t)
+    st = {"34": {"p_alt": 0.4, "alt_val": -0.2, "alt_delta": -0.3}}
+    m = export._mix_questionable(M, meta, t, st)
+    assert np.isclose(m["pred"].iloc[0], 0.6 * 1.0 + 0.4 * -2.0) and np.isclose(m["pred"].iloc[1], 1.0)
+    assert m["p_qb_a"].tolist() == [0.6, 1.0] and m["p_qb_b"].tolist() == [1.0, 1.0]
+
+
+def test_questionable_regular_return_odds_match_the_forecast():
+    from hike2vec import export
+    curve = np.array([0.0, 0.3, 0.5, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9])
+    G = pd.DataFrame({"season": [2026] * 3, "home_id": ["25"] * 3, "away_id": ["1", "2", "3"], "home_pts": [20] * 3,
+                      "date": ["2026-11-15T18:00Z", "2026-11-22T18:00Z", "2026-11-29T18:00Z"]})
+    up = pd.DataFrame({"season": [2026] * 2, "home_id": ["25", "4"], "away_id": ["5", "25"],
+                       "date": ["2026-12-06T18:00Z", "2026-12-13T18:00Z"]})
+    q = {"reg_id": "P", "reg_missed": 2, "alt_id": "P", "p_alt": qb.P_RETURN_QUESTIONABLE}
+    f = export._returns({"qb_return": curve, "starters": {"25": q}}, G, up, 2026, ["25"])["25"]
+    assert np.isclose(f("2026-12-06T18:00Z"), qb.P_RETURN_QUESTIONABLE)               # the next game
+    later = f("2026-12-13T18:00Z")
+    assert qb.P_RETURN_QUESTIONABLE < later < 1
+    # not Questionable: the curve alone
+    q2 = {"reg_id": "P", "reg_missed": 2}
+    f2 = export._returns({"qb_return": curve, "starters": {"25": q2}}, G, up, 2026, ["25"])["25"]
+    assert np.isclose(f2("2026-12-06T18:00Z"), qb.p_back(curve, 1, 2))     # first missed 11-22, two weeks on

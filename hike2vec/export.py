@@ -129,10 +129,13 @@ def publish(st: dict):
         t["pred"] = blend_predict(Mx, meta, t)
         t["total_pred"] = Mx["total"].predict(t)
         return t
-    upT = fc(M, upT)
+    upT = _mix_questionable(M, meta, fc(M, upT), st["starters"])
     doneT = fc(st["M_ahead"], doneT)
     if len(upT):
-        rows = upT[["event_id", "pred", "total_pred"]].assign(made=now.isoformat(), src="live")
+        # the projected starters go with each stored forecast, so "who starts" can be graded once games are played
+        rows = upT[["event_id", "pred", "total_pred", "a_qb_id", "b_qb_id", "p_qb_a", "p_qb_b"]].rename(
+            columns={"a_qb_id": "qb_home", "b_qb_id": "qb_away", "p_qb_a": "p_qb_home", "p_qb_b": "p_qb_away"}
+        ).assign(made=now.isoformat(), src="live")
         stored = store_forecasts(rows)
     else:
         stored = pd.read_parquet(FORECASTS) if FORECASTS.exists() else pd.DataFrame(columns=["event_id"])
@@ -161,6 +164,12 @@ def publish(st: dict):
              "pts_away": _r(pa, 1), "line": _r(r.home_line, 1), "total_line": _r(r.total_line, 1),
              "qb_home": full.get(r.a_qb_id) or names.get(r.a_qb_id), "qb_away": full.get(r.b_qb_id) or names.get(r.b_qb_id),
              "qb_home_delta": _r(r.a_qb_delta, 3), "qb_away_delta": _r(r.b_qb_delta, 3)}
+        for side, k in (("a", "home"), ("b", "away")):
+            pq = getattr(r, f"p_qb_{side}", 1.0)
+            if not done and pq == pq and pq < 1:
+                alt = st["starters"].get(getattr(r, f"{side}_team"), {})
+                d[f"qb_{k}_p"] = _r(pq, 3)
+                d[f"qb_{k}_alt"] = full.get(alt.get("alt_id")) or alt.get("alt_name")
         note = getattr(r, "note", None)
         if COLLEGE and isinstance(note, str) and note:
             d["note"] = note
@@ -283,6 +292,9 @@ def publish(st: dict):
                      "qb_val": _r(stq.get("qb_val"), 3), "qb_delta": _r(stq.get("qb_delta"), 3),
                      "qb_pts": _r(_qb_points(M, meta, states, t, stq, REF), 2),
                      "qb_changed": stq.get("changed"), "qb_usual": full.get(stq.get("usual_id")) or stq.get("usual_name"),
+                     **({"qb_p": _r(1 - stq["p_alt"], 3), "qb_status": stq.get("qb_status"),
+                         "qb_alt": full.get(stq["alt_id"]) or stq.get("alt_name"), "qb_alt_status": stq.get("alt_status")}
+                        if stq.get("p_alt") else {}),
                      "qb_usual_status": stq.get("usual_status"),
                      **({"qb_reg": full.get(stq["reg_id"]) or stq.get("reg_name"), "qb_reg_status": stq.get("reg_status"),
                          "qb_reg_next": _r(back_p[t]["next"], 3), "qb_reg_po": _r(back_p[t]["playoffs"], 3)}
@@ -365,6 +377,31 @@ def publish(st: dict):
 
 
 # ------------------------------------------------------------------ helpers
+def _mix_questionable(M, meta, t: pd.DataFrame, starters: dict) -> pd.DataFrame:
+    """Each team's next game, when the call on its starter hangs on a Questionable listing (``p_alt`` in
+    pipeline.project_starters): the margin is the average of the two quarterbacks' margins, weighted by their chances
+    to start. With both teams in that spot the two shifts add. ``p_qb_a`` / ``p_qb_b``: the shown starter's chance."""
+    t = t.copy()
+    t["p_qb_a"], t["p_qb_b"] = 1.0, 1.0
+    if not len(t):
+        return t
+    nxt: dict[str, tuple] = {}
+    for r in t.sort_values("date").itertuples():
+        for side in ("a", "b"):
+            nxt.setdefault(getattr(r, f"{side}_team"), (r.Index, side))
+    shift = pd.Series(0.0, index=t.index)
+    for team, (i, side) in nxt.items():
+        q = starters.get(team, {})
+        if not q.get("p_alt"):
+            continue
+        alt = t.loc[[i]].copy()
+        alt[f"{side}_qb_val"], alt[f"{side}_qb_delta"] = q["alt_val"], q["alt_delta"]
+        shift[i] += q["p_alt"] * (float(blend_predict(M, meta, alt)[0]) - t.at[i, "pred"])
+        t.at[i, f"p_qb_{side}"] = 1 - q["p_alt"]
+    t["pred"] = t["pred"] + shift
+    return t
+
+
 def _full_names(st) -> dict:
     """Athlete id -> full display name from box scores."""
     box = st.get("_box")
@@ -393,7 +430,8 @@ def _qb_points(M, meta, states, team, stq, ref) -> float:
 def _returns(st, G, up, S, teams) -> dict:
     """Team -> f(date): the chance its injured regular starter is back by then. Weeks count from his first missed
     game; he's known to be out through his latest missed game, through the next game when a report names the fill-in
-    as the starter, and for the season when a report calls it season-ending."""
+    as the starter, and for the season when a report calls it season-ending. Listed Questionable, he's back for the
+    next game with the same odds the game forecast uses (qb.P_RETURN_QUESTIONABLE), and the curve takes over after."""
     curve = st.get("qb_return")
     if curve is None:
         return {}
@@ -408,14 +446,22 @@ def _returns(st, G, up, S, teams) -> dict:
         first, last = dates.iloc[-m], dates.iloc[-1]
         k_out = round((last - first).days / 7)
         nxt = up[(up["season"] == S) & ((up["home_id"] == t) | (up["away_id"] == t))]
-        locked = pd.to_datetime(nxt["date"], utc=True).min() if q.get("named") and len(nxt) else None
+        nd = pd.to_datetime(nxt["date"], utc=True).min() if len(nxt) else None
+        locked = nd if q.get("named") else None
+        q_odds = q.get("p_alt") if (q.get("alt_id") == q["reg_id"] and nd is not None and locked is None) else None
 
-        def f(d, first=first, k_out=k_out, ir=bool(q.get("reg_ir")), locked=locked):
+        def f(d, first=first, k_out=k_out, ir=bool(q.get("reg_ir")), locked=locked, nd=nd, q_odds=q_odds):
             d = pd.Timestamp(d)
             d = d.tz_localize("UTC") if d.tzinfo is None else d
             if locked is not None and d <= locked:
                 return 0.0
-            return qb.p_back(curve, k_out, max(1, round((d - first).days / 7)), ir)
+            k = max(1, round((d - first).days / 7))
+            if q_odds is not None:
+                if d <= nd:                   # the team plays no game before its next one
+                    return float(q_odds)
+                k_nd = max(1, round((nd - first).days / 7))
+                return float(q_odds + (1 - q_odds) * qb.p_back(curve, max(k_out, k_nd), k, ir))
+            return qb.p_back(curve, k_out, k, ir)
         out[t] = f
     return out
 
