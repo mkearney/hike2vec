@@ -131,6 +131,9 @@ The same three changes, tested the same way on the college backtest (20,425 game
 | Baseline of 12 starts | −0.0002 | −0.0004 to 0.0000 | 9 of 14 |
 | All three (what shipped) | −0.0016 | −0.0022 to −0.0010 | 14 of 14 |
 
+Through the full pipeline the college blend goes from 0.4986 to 0.4970 log loss, better in all 14 seasons, and the
+gap to the closing line shrinks from 0.0096 to 0.0077.
+
 Runs matter far more in college. College quarterbacks run more, and college play text doesn't flag scrambles, so the
 old value left out every scramble as well as every designed run. ESPN has college QBR for FBS games only (55 percent of
 passers with 10 or more attempts), so FCS quarterbacks are valued on EPA alone. College has no league-wide injury

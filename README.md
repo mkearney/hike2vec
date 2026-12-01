@@ -191,8 +191,11 @@ the blend, players, styles, and a season simulation. The differences come from t
 * **Travel.** Each team's home is the city where it played most of its home games that season, geocoded from an
   offline table of US cities (downloaded once), and neutral sites are geocoded the same way.
 * **Quarterbacks.** College has no league-wide injury report, so the projected starter is usually last week's,
-  then ESPN's depth chart where it has one. The quarterback matters less in the college model: dropping it costs
-  0.0019 log loss (95% CI 0.0012 to 0.0026), against 0.0094 in the NFL.
+  then ESPN's depth chart where it has one, and the Questionable odds don't apply. College text doesn't flag
+  scrambles, so every quarterback run counts toward his value, and ESPN has QBR for FBS games only, so FCS
+  quarterbacks are valued on EPA alone. Counting runs is most of why the December 2026 changes helped more here than
+  in the NFL. The quarterback matters less in the college model: dropping it costs 0.0035 log loss (95% CI 0.0024 to
+  0.0045), against 0.014 in the NFL.
 * **Styles.** College play text doesn't say shotgun, huddle, pass depth, run direction, or scramble, so college
   styles use pass rate over expected, pace, sacks, fourth-and-short aggressiveness, explosive plays, success rates,
   and third-down conversion rate. Names are in `artifacts/cfb/style/style_names.json` (Air it out, Ground and pound,
@@ -273,17 +276,19 @@ Season-ahead, 2012–2025, every game between two Division I teams, same rules a
 
 | Model | All games (20,425) | Bowls and CFP (608) | Games with a closing line (9,908) |
 |---|---|---|---|
-| **hike2vec blend** | **0.4986** | 0.6431 | 0.4903 |
-| Linear game model | 0.4990 | 0.6483 | 0.4909 |
-| Matchup network | 0.5002 | **0.6365** | 0.4923 |
+| **hike2vec blend** | **0.4970** | 0.6387 | 0.4884 |
+| Linear game model | 0.4975 | 0.6458 | 0.4891 |
+| Matchup network | 0.4985 | **0.6316** | 0.4903 |
 | Kalman rating | 0.5017 | 0.6437 | 0.4941 |
-| Elo | 0.5277 | 0.6501 | 0.5205 |
-| Adjusted points | 0.5301 | 0.6672 | 0.5243 |
+| Elo | 0.5277 | 0.6500 | 0.5205 |
+| Adjusted points | 0.5301 | 0.6671 | 0.5242 |
 | Closing line (benchmark only) | – | – | **0.4807** |
 
-The blend picks the winner 74.7 percent of the time and beats the linear model by a hair (0.0005, 95% CI 0.0001 to
-0.0009). The Kalman rating does much better in college than Elo, by 0.026. The closing line beats the blend by
-0.010, a bit more than in the NFL. σ is 15.4 points, and home field is worth about 3.4 points right now.
+The blend picks the winner 74.9 percent of the time and beats the linear model by a hair (0.0004, 95% CI 0.0000 to
+0.0010). The Kalman rating does much better in college than Elo, by 0.026. The closing line beats the blend by
+0.008, a bit more than in the NFL. It was 0.010 before the December 2026 quarterback changes, which improved the blend
+by 0.0016 (95% CI 0.0010 to 0.0022), in all 14 seasons. σ is 15.3 points, and home field is worth about 3.4 points
+right now.
 
 ## Usage
 
