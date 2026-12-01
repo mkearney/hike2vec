@@ -942,54 +942,69 @@
   }
 
   // ================================================================ METHOD
-  async function viewMethod() {
-    const [bt, meta] = await Promise.all([get("backtest.json"), get("meta.json")]);
-    const btTable = (sub, title, note) => {
+  // One compact card per model (docs/<league>/data/models.json, built by hike2vec/model_cards.py at every deploy).
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const day = (iso) => { if (!iso) return ""; const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number); return `${MONTHS[m - 1]} ${d}, ${y}`; };
+  const PERF_KIND = { oos: "Out-of-sample results", partial: "Partial test", insample: "In-sample only", none: "No out-of-sample test" };
+
+  function modelCard(m) {
+    const p = m.perf || {}, ev = m.eval, tr = m.trained || {};
+    const row = (k, v) => (v ? `<dt>${k}</dt><dd>${v}</dd>` : "");
+    const tested = ev ? `<b>${esc([ev.period, ev.n].filter(Boolean).join(" · "))}</b><br>${esc(ev.method)}${ev.run ? `, run ${day(ev.run)}` : ""}`
+      : `<span class="faint">Not separately evaluated.</span>`;
+    const st = m.stale ? `<p class="mc-stale">Run before ${m.stale.name ? `${esc(m.stale.name)} ` : ""}v${esc(m.stale.v)} (${day(m.stale.date)}).</p>` : "";
+    return `<article class="card mc" id="model-${esc(m.id)}">
+      <header class="mc-head"><h3>${esc(m.name)}</h3><span class="mc-ver" title="Methodology version (released ${day(m.released)})">v${esc(m.version)}</span></header>
+      <p class="mc-purpose">${esc(m.purpose)}</p>
+      <div class="mc-perf ${esc(p.kind || "none")}">
+        <div class="mc-kind">${PERF_KIND[p.kind] || PERF_KIND.none}</div>
+        ${(p.tiles || []).length ? `<div class="mc-tiles">${p.tiles.map((t) => `<div title="${esc(t.h || "")}"><b>${esc(t.v)}</b><span>${esc(t.k)}</span></div>`).join("")}</div>` : ""}
+        ${p.text ? `<p class="mc-note">${esc(p.text)}</p>` : ""}${(p.notes || []).map((n) => `<p class="mc-note">${esc(n)}</p>`).join("")}${st}
+      </div>
+      <dl class="mc-dl">${row("Tested", tested)}${row("Approach", esc(m.approach))}${row("Data", esc(m.data))}${row("Features", esc(m.features))}${row("Limits", esc(m.limits))}</dl>
+      <footer class="mc-foot">
+        <span>${tr.date ? `${esc(tr.label || "Last trained")}: <b>${day(tr.date)}</b>${tr.cadence ? ` · ${esc(tr.cadence)}` : ""}` : esc((tr.cadence || "").replace(/^./, (x) => x.toUpperCase()))}</span>
+        <details class="mc-log"><summary>Version history (${(m.changelog || []).length})</summary>
+          <ol>${(m.changelog || []).map((c) => `<li><b>v${esc(c.v)}</b> <span class="faint">${day(c.date)}</span> ${esc(c.note)}</li>`).join("")}</ol></details>
+      </footer>
+    </article>`;
+  }
+
+  function backtestTables(bt) {
+    if (!bt || !bt.subsets) return "";
+    const lab = Object.fromEntries((bt.models || []).map((m) => [m.key, m.label]));
+    const table = (sub, title, note) => {
       const S = bt.subsets[sub];
       if (!S) return "";
-      const keys = bt.models.map((m) => m.key).filter((k) => S[k]);
-      const best = Math.min(...keys.map((k) => S[k].log_loss));
-      return `<h3 style="margin-top:18px">${title}</h3><div class="card flush tbl-wrap"><table><thead><tr><th class="l nosort">Model</th><th class="nosort">Games</th><th class="nosort">Log loss</th><th class="nosort">Brier</th><th class="nosort">Accuracy</th><th class="nosort">RMSE</th><th class="nosort hide-sm" title="Log loss minus the linear model's, with a 95% bootstrap interval">vs linear</th></tr></thead><tbody>
-        ${keys.map((k) => { const m = S[k], lab = bt.models.find((x) => x.key === k).label, v = m.vs_ref; return `<tr><td class="l">${k === "blend" ? `<b>${esc(lab)}</b>` : esc(lab)}</td><td>${m.n.toLocaleString()}</td><td class="${m.log_loss === best ? "best" : ""}">${fmt(m.log_loss, 4)}</td><td>${fmt(m.brier, 4)}</td><td>${pct(m.accuracy, 1)}</td><td>${fmt(m.rmse, 2)}</td><td class="hide-sm faint small">${v ? `${sgn(v.delta, 4)} (${sgn(v.lo, 4)} to ${sgn(v.hi, 4)})` : ""}</td></tr>`; }).join("")}</tbody></table></div>${note ? `<p class="note">${note}</p>` : ""}`;
+      const keys = (bt.models || []).map((m) => m.key).filter((k) => S[k]);
+      const best = Math.min(...keys.filter((k) => k !== "line").map((k) => S[k].log_loss));
+      return `<h3 class="mc-bt-h">${title}</h3><div class="tbl-wrap"><table><thead><tr><th class="l nosort">Model</th><th class="nosort">Games</th><th class="nosort">Log loss ↓</th><th class="nosort">Brier ↓</th><th class="nosort">Picked ↑</th><th class="nosort">RMSE ↓</th><th class="nosort hide-sm" title="Log loss minus the linear model's, with a 95% bootstrap interval">vs linear</th></tr></thead><tbody>
+        ${keys.map((k) => { const m = S[k], v = m.vs_ref; return `<tr><td class="l">${k === "line" ? `<i>${esc(lab[k])}</i>` : esc(lab[k])}${k === bt.final ? ` <span class="pill acc">live</span>` : ""}</td><td>${m.n.toLocaleString()}</td><td class="${m.log_loss === best ? "best" : ""}">${fmt(m.log_loss, 4)}</td><td>${fmt(m.brier, 4)}</td><td>${pct(m.accuracy, 1)}</td><td>${fmt(m.rmse, 2)}</td><td class="hide-sm faint small">${v ? `${sgn(v.delta, 4)} (${sgn(v.lo, 4)} to ${sgn(v.hi, 4)})` : ""}</td></tr>`; }).join("")}</tbody></table></div>${note ? `<p class="note">${note}</p>` : ""}`;
     };
-    const seasons = bt.by_season.map((r) => `<tr><td class="l">${r.season}</td><td>${r.n}</td>${["elo", "points", "kalman", "linear", "net", "blend"].map((k) => `<td>${fmt(r[k], 4)}</td>`).join("")}<td class="faint">${fmt(r.w_net, 1)}</td></tr>`).join("");
+    const cols = ["elo", "points", "kalman", "linear", "net", "blend"];
+    const seasons = (bt.by_season || []).map((r) => `<tr><td class="l">${r.season}</td><td>${r.n}</td>${cols.map((k) => `<td>${fmt(r[k], 4)}</td>`).join("")}<td class="faint">${fmt(r.w_net, 1)}</td></tr>`).join("");
     const prov = Object.entries(bt.line_providers || {}).map(([s, p]) => `${s}: ${p}`).join(", ");
-    app.innerHTML = `<div class="prose">
-      <div class="page-head"><div><h1>Method</h1><p class="sub">How hike2vec rates teams, forecasts games, values players, and prices the playoffs, and how well it does on seasons it never saw.</p></div>${art("vector")}</div>
-      <h2>Data</h2>
-      ${CFB ? `<p>Everything comes from ESPN's public API: every game between two Division I teams, FBS or FCS, since ${meta.first_season} (${meta.n_games.toLocaleString()} games), with box scores, play-by-play (down, distance, field position, clock, score, and the play text), rosters, and depth charts where ESPN has them. Games against teams outside Division I are left out. Each season's level and conference come from ESPN's standings, so realignment is handled season by season. FBS play-by-play is nearly complete from 2008; FCS play-by-play fills in over the next few seasons, and games without it still count for points-based ratings.</p>`
-        : `<p>Everything comes from ESPN's public API: every regular-season and playoff game since ${meta.first_season} (${meta.n_games.toLocaleString()} games), with box scores, play-by-play (down, distance, field position, clock, score, and the play text), the closing line where ESPN has one, rosters, depth charts, and the injury report. Preseason games and the Pro Bowl are skipped. Teams are keyed by nickname, and relocated teams (Rams, Chargers, Raiders) keep their history.</p>`}
-      <h2>Expected points</h2>
-      <p>Every play is scored in expected points (EP): the average value of the next score in the same half, from the offense's view, given the down, distance, field position, and time left. A gradient-boosted model learns it from every play since 2008${CFB ? " (college gets its own model; overtime, which is untimed possessions from the 25, is left out)" : ""}. A first-and-10 at your own 25 is worth about one point; first-and-goal at the 2 is worth about six. EPA, expected points added, is the change in EP across a play, or the points scored on it minus the EP before it. A 5-yard gain on 3rd-and-4 is worth far more than the same gain on 3rd-and-12, and EPA knows the difference.</p>
-      <p>Offense and defense rates count passes (dropbacks, including sacks and scrambles) and designed runs, minus kneel-downs, spikes, and plays wiped out by penalties. ESPN's running score has blips in older games, so each side's score is cleaned (scores never go down) before points are assigned to plays.</p>
-      <h2>Ratings</h2>
-      <p>Each week, weighted ridge regressions solve for every team's offense and defense from that season's games so far, adjusted for opponent and home field: points per game, EPA per play, pass and run EPA, and success rate. The same fit at the end of each season becomes the prior for the next one.${CFB ? "" : " A game's weight halves every four weeks, so the ratings follow a team's form."} Two simpler ratings run alongside: Elo (the classic football version, with a margin-of-victory multiplier and a third of the way back to average between seasons) and a dynamic Kalman rating that drifts a little each week and a lot between seasons.${CFB ? " In college both start each team from the average of its level and regress toward it between seasons: an FBS team toward an average FBS team, an FCS team toward about 25 points worse." : ""}</p>
-      <h2>Quarterbacks</h2>
-      <p>A quarterback's value is his EPA per dropback above that season's league average, shrunk toward a prior until he has a few hundred dropbacks.${CFB ? " The prior is below average, since most passers without a track record are backups." : " The prior depends on where he was drafted: −0.10 for a first-round pick, −0.20 for rounds two and three, −0.30 for anyone else. Backups really are that much worse than starters."} Last season counts 60 percent, the one before 36 percent. Before each game the model sees the starter's value and how it compares with the team's recent starters, because a team's ratings were built with its usual quarterback. For games not yet played, the starter is the one ESPN's latest report says will start; failing that, the regular back from injury (the depth chart's QB1, healthy, with more starts this season than the fill-in), then the latest starter if he's still on the roster and not listed out, then the depth chart. A player who has been released or traded is never picked.${CFB ? " College has no league-wide injury report, so most of the time that's simply last week's starter." : ""} Leaving the quarterback out of the game model costs ${bt.ablation ? fmt(bt.ablation.delta, 4) : "about 0.008"} in log loss, the biggest single input after the ratings themselves.</p>
-      <h2>Game model</h2>
-      <p>The <b>linear model</b> is a ridge regression of the home margin on the differences between the two teams: net points and net EPA, this season and last, each also scaled by games played (so the model learns when to stop trusting last year), Elo, the Kalman rating, the quarterbacks, rest, travel, and home field. The <b>matchup network</b> is a small neural network (two hidden layers, an ensemble of five) on both teams' full feature vectors. Both are trained on every game in both orientations and are antisymmetric: swap the teams and the forecast flips.${CFB ? "" : " Both learn more from recent seasons: a game counts 0.8 as much for every season it is older."} The live forecast blends them (${Math.round(meta.w_net * 100)} percent network). A win probability is Φ(margin / σ), with σ = ${fmt(meta.sigma)} points from out-of-sample errors. Home field is worth about ${fmt(meta.hfa)} points right now.</p>
-      <p><b>Power</b> is each team's average predicted margin against every ${CFB ? "FBS team" : "other team"} on a neutral field, using its expected starting quarterback. Off and Def on the ratings page are the adjusted points scored and allowed per game, which is easier to read but isn't what the forecasts use.</p>
-      <h2>Backtest</h2>
-      <p>Season-ahead, ${bt.seasons[0]}–${bt.seasons[1]}: for each test season every model is trained only on earlier seasons, then predicts every game from features as of the week before. The blend weight and σ for each season also come only from earlier seasons. Log loss, lower is better (a coin flip scores 0.693):</p>
-      ${btTable("all", "All games")}
-      ${btTable("playoffs", CFB ? "Bowl and playoff games" : "Playoff games", "Few games, so the differences here are mostly noise.")}
-      ${btTable("lines", "Games with a closing line", `The line is a benchmark only, never a model input. Providers: ${esc(prov) || "–"}. ESPN's older lines are a consensus; newer ones are DraftKings.`)}
-      ${CFB && !bt.subsets.lines ? `<p class="note">ESPN keeps no betting lines for past college games, so there's no market benchmark yet. The site stores each line it sees before kickoff, and the comparison will fill in from here.</p>` : ""}
-      <p>A sharp market still beats the model, as it should: lines see injuries, weather, and news the model doesn't. The model's job is to be the best honest public-data forecast, and to be checked against the market rather than tuned to it.</p>
-      <h3 style="margin-top:18px">By season (log loss)</h3><div class="card flush tbl-wrap"><table><thead><tr><th class="l nosort">Season</th><th class="nosort">Games</th><th class="nosort">Elo</th><th class="nosort">Adj. pts</th><th class="nosort">Kalman</th><th class="nosort">Linear</th><th class="nosort">Net</th><th class="nosort">Blend</th><th class="nosort">Net weight</th></tr></thead><tbody>${seasons}</tbody></table></div>
-      <h2>Players</h2>
-      ${CFB ? `<p>College play text names players in full ("Rocco Becht pass complete to Dominic Overby for 6 yds"), and those names are matched to box scores. College text doesn't flag scrambles, so a quarterback's scrambles count as runs.</p>` : ""}
-      <p>EPA is credited the usual public way: dropbacks to the passer, designed runs to the ball carrier, targets to the receiver (so passer and receiver overlap on completions). Each rate is shrunk toward a typical backup's rate and stated per play above the league average; Impact turns it into points per game above that backup. Offensive linemen and defenders don't appear in public play-by-play credit, so they get box-score lines only. This is a measure of production in context, not a full player rating.</p>
-      <h2>Playoff odds</h2>
-      ${CFB ? `<p>The rest of the FBS season is played 10,000 times. Each game is priced by the game model; each simulated season also shifts every team's strength by a random amount from the Kalman rating's uncertainty, so an overrated team is overrated in all of its games at once. Conference title games use the participants ESPN has already set; otherwise the top two teams by conference record meet (ties go to head-to-head, then overall record, then the stronger team). Then comes a stand-in for the selection committee: a resume score of Power minus a fixed number of points per loss, with the penalty fit each day to the committee's latest top 25. The five best-scored conference champions are in, the next seven fill the field, seeding is straight by score, and the top four seeds get byes. First-round games are on the higher seed's campus; everything after is neutral. Once ESPN lists the real bracket, it's used as is. The committee weighs things this score can't see (head-to-head, who you beat, the eye test), so treat the bubble with some suspicion. FCS teams are rated, but their playoff isn't simulated.</p>`
-        : `<p>The rest of the regular season is played 10,000 times. Each game is priced by the game model; each simulated season also shifts every team's strength by a random amount from the Kalman rating's uncertainty, so an overrated team is overrated in all of its games at once (the per-game spread shrinks to keep the total calibrated). Seeding follows the NFL format: four division winners, then wild cards (three since 2020, two before). Ties go to head-to-head, then division or conference record, then a coin flip; the official tiebreakers have more steps that rarely matter, and once the regular season ends the official seeds are used. The higher seed hosts until the neutral-site Super Bowl. When a team's regular quarterback is hurt, each simulated season draws a date for his return from how fast above-average starters have come back since 2008 (a third the next week, about 70 percent within four weeks, at least four games on injured reserve); every game after that date, playoffs included, is played with him.</p>`}
-      ${CFB ? `<h2>NFL draft prospects</h2><p>Two more models run on college players: a draft model (the chance each player is drafted next spring, and where he'd go if he is) and an NFL model (the chance he becomes an NFL regular). Both are checked on drafts and careers they never saw, against ESPN's own pre-draft board. Details and backtests are on the <a href="#/prospects">Prospects</a> page.</p>` : ""}
-      <h2>Team styles</h2>
-      ${CFB ? `<p>Tendencies per team-season: pass rate over expected in neutral situations (from a per-season model of pass probability by down, distance, field position, time, and score), pace, sacks, fourth-and-short aggressiveness, explosive plays, success rates, and third-down conversion rate; on defense, what opponents do against it. College play-by-play doesn't record shotgun, huddles, pass depth, run direction, or scrambles, so those NFL tendencies are left out. Rates are shrunk toward the season mean by play count and z-scored within the season across Division I. A varimax factor analysis gives three dimensions per side, k-means gives five archetypes, and the names are written by hand.</p>`
-        : `<p>Tendencies per team-season: pass rate over expected in neutral situations (from a per-season model of pass probability by down, distance, field position, time, and score), deep-pass share, shotgun and no-huddle rates, pace, edge runs, scrambles, sacks, fourth-and-short aggressiveness, explosive plays, and success rates; on defense, what opponents do against it. Rates are shrunk toward the season mean by play count and z-scored within the season. A varimax factor analysis gives three dimensions per side, k-means gives five archetypes, and the names are written by hand.</p>`}
-      <h2>Code</h2>
-      <p>Open source: <a href="https://github.com/mkearney/hike2vec">github.com/mkearney/hike2vec</a>. Updated ${esc(meta.updated)}.</p>
-    </div>`;
+    return `<details class="card mc-bt"><summary>Full backtest tables: every rating and model, seasons ${bt.seasons[0]}–${bt.seasons[1]}</summary>
+      <p class="note">Season-ahead: each season predicted by models trained only on earlier seasons, from features as of the week before. The closing line is a benchmark, never an input.</p>
+      ${table("all", "All games")}${table("playoffs", CFB ? "Bowl and playoff games" : "Playoff games", "Few games, so the differences here are mostly noise.")}
+      ${table("lines", "Games with a closing line", prov ? `Line providers: ${esc(prov)}. ESPN's older lines are a consensus; newer ones are DraftKings.` : "")}
+      ${seasons ? `<h3 class="mc-bt-h">By season (log loss)</h3><div class="tbl-wrap"><table><thead><tr><th class="l nosort">Season</th><th class="nosort">Games</th><th class="nosort">Elo</th><th class="nosort">Adj. pts</th><th class="nosort">Kalman</th><th class="nosort">Linear</th><th class="nosort">Net</th><th class="nosort">Blend</th><th class="nosort">Net weight</th></tr></thead><tbody>${seasons}</tbody></table></div>` : ""}
+    </details>`;
+  }
+
+  async function viewMethod() {
+    const [mc, bt] = await Promise.all([get("models.json", true), get("backtest.json", true)]);
+    const groups = mc && mc.models ? mc.groups.map((g, i) => `<section class="mc-group"><h2>${esc(g)}</h2>
+        <div class="mc-grid">${mc.models.filter((m) => m.group === g).map(modelCard).join("")}</div>${i === 0 ? backtestTables(bt) : ""}</section>`).join("")
+      : `<div class="card"><p class="muted">The model cards for this league haven't been published yet.</p></div>`;
+    const src = CFB ? "ESPN's public API: every game between two Division I teams, FBS or FCS, since 2008, with box scores, play-by-play, rosters, depth charts, college bios, and NFL drafts."
+      : "ESPN's public API: every regular-season and playoff game since 2008, with box scores, play-by-play, closing lines (a benchmark only), rosters, depth charts, and the injury report.";
+    app.innerHTML = `<div class="page-head"><div><h1>Method</h1><p class="sub">Every model behind this site, one card each: what it does, how it was tested, and how it did on games it never saw.</p></div>${art("vector")}</div>
+      ${mc ? `<p class="mc-intro">${esc(mc.versioning)}</p>${mc.testing ? `<p class="mc-intro">${esc(mc.testing)}</p>` : ""}` : ""}
+      ${groups}
+      <section class="mc-group mc-about"><h2>Data and updates</h2>
+        <p>All free and public: ${src} Every forecast uses only what was known before kickoff.</p>
+        <p>Ratings and forecasts update within minutes of each final. A full rebuild runs every morning, and the models retrain and rerun their backtests once a month. The code is <a href="https://github.com/mkearney/hike2vec">open source</a>.</p></section>`;
   }
 
   route();

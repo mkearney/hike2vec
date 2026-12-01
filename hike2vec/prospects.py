@@ -587,6 +587,8 @@ def run_backtest(T) -> dict:
     gd, gs = backtest(T)
     S = summarize(gd, gs)
     BT_PATH.write_text(json.dumps(_clean(S), indent=1))
+    from .model_cards import stamp
+    stamp("prospects_backtest")
     return S
 
 
@@ -660,6 +662,8 @@ def train(T):
     dm = DraftModel("hgb").fit(draft_rows(T))
     sm = SuccessModel("glm").fit(success_rows(T))
     MODEL_PATH.write_bytes(pickle.dumps({"draft": dm, "success": sm}))
+    from .model_cards import stamp
+    stamp("prospects")
     return dm, sm
 
 

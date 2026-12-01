@@ -25,7 +25,8 @@ below; everything else here applies to both leagues unless it says otherwise.
   browser and the margin broken into its parts.
 * **Games:** this week's win probabilities and predicted scores next to the betting line, and this season's results
   next to the forecast made before kickoff.
-* **Styles and Method:** what each style dimension means, how every model works, and the backtests.
+* **Styles and Method:** what each style dimension means, and a model card for every model: its version, how it
+  was tested, and how it did on games it never saw.
 
 ## Expected points
 
@@ -322,6 +323,24 @@ Enable Pages once: **Settings → Pages → Source → GitHub Actions**. The sit
 setting is what makes the domain work; the file just records it. Link previews and the sitemap use `HIKE2VEC_SITE_URL`
 (default `https://hike2vec.com`).
 
+## Model cards and versions
+
+The Method page has one card per model: 14 on the NFL site and 17 on the college site. A card shows the model's version, what it's for, its out-of-sample
+results with the test period and sample size, how it works, and its main limitation. The text and change logs live in
+`hike2vec/model_cards.py`. The numbers don't: they're read from the stored backtests in `artifacts/<league>/` every time
+the site is built (`python -m hike2vec site` writes `docs/<league>/data/models.json`). A model with no out-of-sample test
+says so.
+
+Versions are MAJOR.MINOR.PATCH and come from each card's change log. Major is a new method or architecture, minor is
+a real improvement to features, training, or modeling, and patch is a bug fix. Retraining on new data doesn't change a
+version. The last training run is shown separately, from `artifacts/<league>/runs.json`, which the training and
+backtest steps update. If a model, or anything it's built on, changes after its backtest, the card says the results
+predate that version until the monthly retrain reruns them.
+
+To change a model, add a line to its change log (bump, date, leagues, and what changed) and fix the card's text if the
+method changed. `tests/test_model_cards.py` checks that every card is complete and that its numbers match the
+backtests.
+
 ## Layout
 
 ```
@@ -341,7 +360,8 @@ hike2vec/            python package
   style.py           team tendencies, factor model, archetypes
   pipeline.py        end to end;  export.py: site JSON;  site.py, share.py, brand.py: page shells and images
   live.py            new-final check for the live workflow
-artifacts/<league>/  fitted models, backtest, style model and names
+  model_cards.py     the Method page's model cards: text, change logs and versions, numbers from artifacts/
+artifacts/<league>/  fitted models, backtest, style model and names, runs.json (last training and backtest dates)
 history/<league>/    closing lines and pre-kickoff forecasts kept across runs; college also bios, drafts, defensive
                      season stats and recruiting classes (one file per year), and NFL careers
 docs/                static site: index.html (choose a league), assets/ (shared app), nfl/, cfb/

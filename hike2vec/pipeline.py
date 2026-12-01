@@ -19,7 +19,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import epa, espn, features, model, parse, players, playoffs, qb, ratings, style
+from . import epa, espn, features, model, model_cards, parse, players, playoffs, qb, ratings, style
 from .config import (ARTIFACTS, COLLEGE, FIRST_SEASON, FIRST_TRAIN_SEASON, HIST, PROC, current_season, regular_weeks,
                      today)
 
@@ -392,6 +392,7 @@ def run(mode: str = "daily"):
         summ = model.summarize(bt, model.sigma_line(bt))
         (ARTIFACTS / "backtest.json").write_text(json.dumps(summ, indent=1, default=str))
         (ARTIFACTS / "ablation.json").write_text(json.dumps(model.ablation(bt), indent=1))
+        model_cards.stamp("game_backtest")
         meta = {**(meta or {}), **bmeta}
     if M is None or mode in ("train", "backtest", "all"):
         log("  training live models")
@@ -401,6 +402,7 @@ def run(mode: str = "daily"):
         _, bm = model.add_blend(bt)
         meta = {**bm, "n_train": int(len(done)), "trained": str(today())}
         model.save_live(M, meta)
+        model_cards.stamp("game_models")
     # season-ahead model for this season's finished games (forecasts made without those games)
     ahead_path = ARTIFACTS / f"ahead_{S_now}.pkl"
     if ahead_path.exists() and mode not in ("train", "backtest", "all"):
