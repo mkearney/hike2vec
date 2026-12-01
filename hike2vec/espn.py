@@ -279,7 +279,8 @@ def rosters(team_ids: list[str]) -> list[dict]:
 
     def one(tid):
         try:
-            d = get_json(f"{ESPN_BASE}/teams/{tid}/roster")
+            # without a limit ESPN stops at 100 players, which cuts off most college rosters (110 to 130)
+            d = get_json(f"{ESPN_BASE}/teams/{tid}/roster?limit=200")
         except Exception as e:
             print(f"  roster {tid}: {e}")
             return []
