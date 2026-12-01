@@ -317,9 +317,10 @@ Playwright).
 * `.github/workflows/smoke.yml`: opens both leagues in Chromium and walks the main views (`tests/smoke/smoke.mjs`),
   when the app changes and after each daily refresh.
 
-Enable Pages once: **Settings → Pages → Source → GitHub Actions**. Link previews and the sitemap use
-`HIKE2VEC_SITE_URL` (default `https://mkearney.github.io/hike2vec`); set it and add `docs/CNAME` if the site gets its
-own domain.
+Enable Pages once: **Settings → Pages → Source → GitHub Actions**. The site lives at `hike2vec.com`: set it under
+**Settings → Pages → Custom domain** and check **Enforce HTTPS**. A deploy from Actions ignores `docs/CNAME`, so the
+setting is what makes the domain work; the file just records it. Link previews and the sitemap use `HIKE2VEC_SITE_URL`
+(default `https://hike2vec.com`).
 
 ## Layout
 
