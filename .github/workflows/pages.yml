@@ -39,6 +39,11 @@ jobs:
         with:
           python-version: "3.13"
       - name: Page shells, share images, team pages and crawl files for the data being deployed
+        # Cloudflare Web Analytics beacon in every page head (deploy only, so local builds and smoke runs aren't counted).
+        # The token is public by design: it ships in the page source.
+        env:
+          HIKE2VEC_ANALYTICS: >-
+            <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "697188c82ce5423e98bbcc55d6308709"}'></script><!-- End Cloudflare Web Analytics -->
         run: |
           pip install "$(grep -i '^pillow' requirements.txt)"
           python -m hike2vec site
