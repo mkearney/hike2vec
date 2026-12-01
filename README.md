@@ -282,6 +282,8 @@ A fresh NFL data cache downloads every game since 2008 (about 5,000 compact summ
 college cache (about 28,000 games) takes 15 to 20. After that only the current season is fetched. A full refresh
 takes about a minute for the NFL and a few minutes for college. Requests identify themselves
 (`hike2vec-research/1.0`).
+Every run saves the data cache under a new key, and `scripts/prune_cache.sh` then deletes all but the two newest
+copies, so old ones don't fill the repository's 10 GB cache limit and push out a league's only copy.
 
 **Site data lives on its own branch.** Everything under `docs/<league>/data/` changes with every final, so it isn't
 committed to `main` (a college Saturday added about 30 MB of history). It lives on the `site-data` branch, which always
@@ -366,5 +368,6 @@ history/<league>/    closing lines and pre-kickoff forecasts kept across runs; c
                      season stats and recruiting classes (one file per year), and NFL careers
 docs/                static site: index.html (choose a league), assets/ (shared app), nfl/, cfb/
 scripts/site_data.sh publish and fetch the site data (site-data branch)
+scripts/prune_cache.sh delete older data caches in the workflows (keeps the two newest per league)
 tests/smoke/         browser smoke test of both leagues' views
 ```
