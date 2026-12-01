@@ -1,12 +1,21 @@
-"""Quarterbacks: who started each game, and how good each passer was before it.
+"""Quarterbacks: who started each game, how good each passer was before it, and who starts the next one.
 
-A quarterback's value is his EPA per dropback (passes, sacks and scrambles) above that season's league average,
-shrunk toward a below-average prior (most quarterbacks without a track record are backups or rookies). Past seasons
-count less: last season at 60 percent, the one before at 36 percent. The starter is the passer with the most
-dropbacks in the game; before a game that hasn't happened, he comes from the latest starter and the injury report.
+A quarterback's value is EPA per play above that season's league average, shrunk toward a below-average prior (most
+quarterbacks without a track record are backups or rookies). It blends two measures, half each:
+
+* EPA on his dropbacks (passes, sacks and scrambles) and on his designed runs, each measured against the league's
+  average play of its kind. College text doesn't flag scrambles, so there every quarterback run counts as a run.
+* ESPN's Total QBR from the box score, weighted by the plays it covers and put on the EPA scale (about 76 QBR points
+  per 1.0 EPA per play, fit from player-seasons). QBR credits the passer with what charting sees and play-by-play
+  doesn't: drops, throwaways, pressure, yards after the catch. ESPN has college QBR for FBS games only.
+
+Past seasons count less: last season at 60 percent, the one before at 36 percent. The starter is the passer with the
+most dropbacks in the game; before a game that hasn't happened, he comes from the latest starter and the injury
+report. A starter listed Questionable doesn't always play, so the next game is priced with both quarterbacks, weighted
+by how often such starters have played (``P_START_QUESTIONABLE``, ``P_RETURN_QUESTIONABLE``).
 
 The game models get ``qb_delta``: the starter's value minus the average value of the team's recent starters, in
-EPA per dropback. A team's ratings are built from games its usual quarterback played, so the delta is what
+EPA per play. A team's ratings are built from games its usual quarterback played, so the delta is what
 changes when someone else takes the snaps.
 """
 from __future__ import annotations
@@ -22,13 +31,28 @@ from .epa import offense_plays
 DECAY = 0.6
 from .config import COLLEGE, ROOT
 
-K_SHRINK = 250.0       # dropbacks of prior weight
-# EPA per dropback vs league average for a quarterback without a track record. NFL: set by where he was drafted
+K_SHRINK = 250.0       # plays of prior weight
+# EPA per play vs league average for a quarterback without a track record. NFL: set by where he was drafted
 # (ESPN's draft records on the college side, 2009 on): first round -0.10, rounds two and three -0.20, anyone else
 # (later picks, undrafted, unknown) -0.30. Backups really are that much worse, and in the backtest these priors beat
 # the old flat -0.08 by 0.004 log loss. College: the flat -0.08.
 PRIOR = -0.08 if COLLEGE else -0.30
 DRAFT_PRIOR = ((32, -0.10), (100, -0.20))
+# Share of the value that comes from Total QBR (the rest from EPA), and QBR points per 1.0 EPA per play when the data
+# are too thin to fit it (qbr_scale). In the NFL backtest the half-and-half blend beat EPA alone by 0.0005 log loss,
+# most of it in games where a team changed quarterbacks. ESPN has college QBR for FBS games only, so an FCS
+# quarterback's value is EPA alone. Designed runs count toward the EPA half (RUNS): worth 0.0003 in the NFL and
+# 0.0016 in college, better in all 14 college seasons.
+W_QBR = 0.5
+RUNS = True
+QBR_SCALE = 75.0
+# How often a quarterback listed Questionable on the final injury report started, 2016-2025 (nflverse's injury
+# reports matched to ESPN's starts): 61 percent of starters who started the team's previous game (158 cases) and 41
+# percent of regulars coming back from a missed game (69 cases). Starters listed Doubtful never started (0 of 47), so
+# Doubtful counts as out. ESPN keeps no injury history, so these are fixed numbers.
+P_START_QUESTIONABLE = 0.61
+P_RETURN_QUESTIONABLE = 0.41
+MIN_QB_DROPBACKS = 10    # runs count for players with at least this many dropbacks (not a running back's trick pass)
 
 
 def draft_priors() -> dict[str, float]:
@@ -52,57 +76,112 @@ def draft_priors() -> dict[str, float]:
     for i, pk in zip(nid, d["overall"]):
         out[str(i)] = next((v for k, v in DRAFT_PRIOR if pk <= k), PRIOR)
     return out
-BASELINE_GAMES = 8
-BASE_DECAY = 0.8
+# the recent-starter baseline: the team's last 12 starts, each one before weighing 0.85 as much (8 and 0.8 before
+# December 2026; the longer memory was a little better in the backtest, in both leagues)
+BASELINE_GAMES = 12
+BASE_DECAY = 0.85
 
 
-def qb_games(plays: pd.DataFrame, games: pd.DataFrame) -> pd.DataFrame:
-    """One row per passer per game: dropbacks and EPA relative to the season's league average per dropback."""
+def qb_games(plays: pd.DataFrame, games: pd.DataFrame, box: pd.DataFrame | None = None) -> pd.DataFrame:
+    """One row per quarterback per game: dropbacks and designed runs with their EPA relative to the season's league
+    average for each, and, from the box scores, ESPN's Total QBR (``qbr_rel``: QBR above the season's average times
+    the plays it covers, ``qbr_n``)."""
     o = offense_plays(plays)
     d = o[(o["kind"] == "pass") & o["passer_id"].notna()]
     lg = d.groupby("season")["epa"].mean()
-    q = d.groupby(["season", "event_id", "off", "passer_id"]).agg(db=("epa", "size"), epa=("epa", "sum"),
-                                                                 name=("passer", "first")).reset_index()
+    keys = ["season", "event_id", "off", "passer_id"]
+    q = d.groupby(keys).agg(db=("epa", "size"), epa=("epa", "sum"), name=("passer", "first")).reset_index()
     q["epa_rel"] = q["epa"] - q["db"] * q["season"].map(lg)
+    # designed runs by quarterbacks (scrambles are already dropbacks; college text doesn't flag them, so there they
+    # count as runs)
+    career = d.groupby("passer_id").size()
+    qbs = set(career[career >= MIN_QB_DROPBACKS].index)
+    r = o[(o["kind"] == "rush") & o["rusher_id"].isin(qbs if RUNS else set())]
+    if "scramble" in r:
+        r = r[~r["scramble"].fillna(False).astype(bool)]
+    lr = o[o["kind"] == "rush"].groupby("season")["epa"].mean()
+    rr = (r.groupby(["season", "event_id", "off", "rusher_id"]).agg(runs=("epa", "size"), run_epa=("epa", "sum"),
+                                                                     rname=("rusher", "first"))
+          .reset_index().rename(columns={"rusher_id": "passer_id"}))
+    rr["run_rel"] = rr["run_epa"] - rr["runs"] * rr["season"].map(lr)
+    q = q.merge(rr[keys + ["runs", "run_rel", "rname"]], on=keys, how="outer")
+    q["name"] = q["name"].fillna(q.pop("rname"))
+    for c in ("db", "epa", "epa_rel", "runs", "run_rel"):
+        q[c] = q[c].fillna(0.0)
+    q["db"] = q["db"].astype(int)
+    q["qbr_n"], q["qbr_rel"] = 0.0, 0.0
+    if box is not None and len(box) and "qbr" in box:
+        b = box[box["qbr"].notna()].copy()
+        col = lambda c: b[c].fillna(0) if c in b else 0.0  # noqa: E731  (college box scores have no sacks taken)
+        b["n"] = col("pass_att") + col("sacked") + col("rush_att")
+        b = b[(col("pass_att") + col("sacked") > 0) & (b["n"] > 0)]
+        if len(b):
+            lgq = (b["qbr"] * b["n"]).groupby(b["season"]).sum() / b["n"].groupby(b["season"]).sum()
+            b["rel"] = b["n"] * (b["qbr"] - b["season"].map(lgq))
+            b = b.assign(event_id=b["event_id"].astype(str), passer_id=b["athlete_id"].astype(str))
+            b = b.groupby(["event_id", "passer_id"])[["n", "rel"]].sum()
+            idx = list(zip(q["event_id"].astype(str), q["passer_id"].astype(str)))
+            q["qbr_n"] = b["n"].reindex(idx).fillna(0.0).to_numpy()
+            q["qbr_rel"] = b["rel"].reindex(idx).fillna(0.0).to_numpy()
     q = q.merge(games[["event_id", "date"]], on="event_id")
     return q.sort_values(["date", "event_id"]).reset_index(drop=True)
 
 
-class QBBook:
-    """Running per-season totals for every passer, so a value can be read at any point in time."""
+def qbr_scale(qg: pd.DataFrame) -> float:
+    """QBR points per 1.0 EPA per play: player-seasons with 200 or more plays of each, least squares through zero."""
+    if not len(qg) or "qbr_n" not in qg:
+        return QBR_SCALE
+    s = qg.groupby(["passer_id", "season"])[["db", "runs", "epa_rel", "run_rel", "qbr_n", "qbr_rel"]].sum()
+    n = s["db"] + s["runs"]
+    s, n = s[(n >= 200) & (s["qbr_n"] >= 200)], n[(n >= 200) & (s["qbr_n"] >= 200)]
+    if len(s) < 20:
+        return QBR_SCALE
+    x, y = (s["epa_rel"] + s["run_rel"]) / n, s["qbr_rel"] / s["qbr_n"]
+    return float((x * y).sum() / (x * x).sum())
 
-    def __init__(self, priors: dict | None = None):
+
+class QBBook:
+    """Running per-season totals for every quarterback, so a value can be read at any point in time."""
+
+    def __init__(self, priors: dict | None = None, scale: float = QBR_SCALE):
+        # pid -> season -> [plays, EPA above average, QBR plays, QBR above average x plays]
         self.tot: dict[str, dict[int, list[float]]] = defaultdict(dict)
         self.priors = priors or {}
+        self.scale = scale
 
     def prior(self, pid) -> float:
         return self.priors.get(pid, PRIOR)
 
-    def add(self, pid: str, season: int, db: float, epa_rel: float):
-        t = self.tot[pid].setdefault(season, [0.0, 0.0])
-        t[0] += db
+    def add(self, pid: str, season: int, plays: float, epa_rel: float, qbr_n: float = 0.0, qbr_rel: float = 0.0):
+        t = self.tot[pid].setdefault(season, [0.0, 0.0, 0.0, 0.0])
+        t[0] += plays
         t[1] += epa_rel
+        t[2] += qbr_n
+        t[3] += qbr_rel
 
     def value(self, pid: str | None, season: int) -> tuple[float, float]:
-        """(shrunk EPA/dropback vs average, effective dropbacks)"""
+        """(shrunk EPA per play vs average, blended with QBR on the same scale; effective plays)"""
         prior = self.prior(pid)
         if pid is None or pid not in self.tot:
             return prior, 0.0
-        n = e = 0.0
-        for s, (db, ep) in self.tot[pid].items():
+        n = e = nq = eq = 0.0
+        for s, (a, b, c, d) in self.tot[pid].items():
             if s > season:
                 continue
             w = DECAY ** (season - s)
-            n += w * db
-            e += w * ep
-        return (e + K_SHRINK * prior) / (n + K_SHRINK), n
+            n, e, nq, eq = n + w * a, e + w * b, nq + w * c, eq + w * d
+        v = (e + K_SHRINK * prior) / (n + K_SHRINK)
+        if nq > 0 and W_QBR:
+            vq = (eq / self.scale + K_SHRINK * prior) / (nq + K_SHRINK)
+            v = (1 - W_QBR) * v + W_QBR * vq
+        return v, n
 
 
 def pregame(qg: pd.DataFrame, games: pd.DataFrame, priors: dict | None = None) -> tuple[pd.DataFrame, QBBook, dict]:
     """For every team-game: the starter, his pre-game value, the recent-starter baseline and qb_delta.
     Also returns the book (values as of now) and each team's recent starter history."""
-    book = QBBook(priors)
-    starters = qg.sort_values("db", ascending=False).drop_duplicates(["event_id", "off"])
+    book = QBBook(priors, qbr_scale(qg))
+    starters = qg[qg["db"] > 0].sort_values("db", ascending=False).drop_duplicates(["event_id", "off"])
     st = {(r.event_id, r.off): r.passer_id for r in starters.itertuples()}
     by_game = {k: v for k, v in qg.groupby("event_id")}
     hist: dict[str, list[tuple[int, str]]] = defaultdict(list)   # team -> [(season, starter)]
@@ -122,7 +201,7 @@ def pregame(qg: pd.DataFrame, games: pd.DataFrame, priors: dict | None = None) -
             rows.append({"event_id": r.event_id, "team": team, "qb_id": pid, "qb_val": v, "qb_n": n,
                          "qb_base": base, "qb_delta": v - base if pid else 0.0})
         for x in by_game.get(r.event_id, pd.DataFrame()).itertuples():
-            book.add(x.passer_id, r.season, x.db, x.epa_rel)
+            book.add(x.passer_id, r.season, x.db + x.runs, x.epa_rel + x.run_rel, x.qbr_n, x.qbr_rel)
         for team in (r.home_id, r.away_id):
             pid = st.get((r.event_id, team))
             if pid:

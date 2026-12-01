@@ -62,11 +62,15 @@ def test_stale_results_name_the_newer_version(tmp_path):
     a.mkdir(parents=True)
     (a / "backtest.json").write_text(json.dumps({"seasons": [2012, 2025], "subsets": {"all": {
         k: {"n": 10, "log_loss": 0.6, "brier": 0.2, "accuracy": 0.6, "rmse": 13.0} for k in ("blend", "net", "linear")}}}))
+    (a / "ablation.json").write_text(json.dumps({"n": 10, "with_qb": 0.6, "without_qb": 0.61, "lo": 0.0, "hi": 0.02}))
     (a / "runs.json").write_text(json.dumps({"game_backtest": "2026-11-26"}))
     b = {m["id"]: m for m in MC.build("nfl", tmp_path)["models"]}
-    assert b["linear"]["stale"] == {"name": None, "v": "1.1.0", "date": "2026-11-27"}  # changed the day after
-    assert b["blend"]["stale"]["date"] == "2026-11-27"                                # through its inputs
+    assert b["qb"]["stale"] == {"name": None, "v": "1.3.0", "date": "2026-12-01"}     # changed after the backtest
+    assert b["linear"]["stale"] == {"name": "Quarterback value", "v": "1.3.0", "date": "2026-12-01"}  # through an input
+    assert b["blend"]["stale"]["date"] == "2026-12-01"
     (a / "runs.json").write_text(json.dumps({"game_backtest": "2026-11-27"}))
+    assert {m["id"]: m for m in MC.build("nfl", tmp_path)["models"]}["linear"]["stale"]["date"] == "2026-12-01"
+    (a / "runs.json").write_text(json.dumps({"game_backtest": "2026-12-01"}))
     assert "stale" not in {m["id"]: m for m in MC.build("nfl", tmp_path)["models"]}["linear"]
 
 
@@ -90,7 +94,10 @@ def test_quoted_settings_match_the_code():
     k = ratings.KAL
     assert f"weekly drift {k['week_sd']:g} points, {round(100 * k['carry'])}% carried" in cards["kalman"]["approach"]
     assert f"home edge {k['hfa']:.1f}" in cards["kalman"]["approach"]
-    assert f"worth {qb.K_SHRINK:g} dropbacks" in cards["qb"]["approach"]
+    assert f"worth {qb.K_SHRINK:g} plays" in cards["qb"]["approach"]
+    assert f"Questionable starts {round(100 * qb.P_START_QUESTIONABLE)}%" in cards["qb"]["approach"]
+    assert f"with that listing {round(100 * qb.P_RETURN_QUESTIONABLE)}%" in cards["qb"]["approach"]
+    assert qb.W_QBR == 0.5 and "Half EPA per play" in cards["qb"]["approach"]
     assert round(100 * qb.DECAY) == 60 and "60%" in cards["qb"]["approach"]
     r = players.ROLE
     assert f"{r['db'][0]:g} dropbacks, {r['rush'][0]:g} rushes, {r['tgt'][0]:g} targets" in cards["player_epa"]["approach"]

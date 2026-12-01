@@ -453,22 +453,38 @@ CARDS = [
 
     # ------------------------------------------------------------- players
     {"id": "qb", "group": "players", "leagues": ALL, "name": "Quarterback value",
-     "purpose": "Each passer's EPA per dropback above league average before every game, and the projected starter's gap to the usual one.",
-     "approach": {"nfl": ("Shrunk toward a prior worth 250 dropbacks, set by draft slot: −0.10 first round, −0.20 rounds 2–3, "
-                          "−0.30 otherwise. Last season counts 60%, the one before 36%."),
-                  "cfb": "Shrunk toward a flat −0.08 prior worth 250 dropbacks. Last season counts 60%, the one before 36%."},
-     "data": {"nfl": "ESPN play-by-play since 2008, NFL draft records, the injury report, depth charts.",
-              "cfb": "ESPN play-by-play since 2008, matched to box scores; depth charts where ESPN has them."},
-     "features": "Dropbacks (passes, sacks, scrambles), EPA per dropback, draft slot, who started.",
+     "purpose": ("Each passer's value per play above league average before every game, the projected starter's gap to "
+                 "the usual one, and, when the call hangs on a Questionable listing, each quarterback's chance to start."),
+     "approach": {"nfl": ("Half EPA per play (dropbacks and designed runs), half ESPN's Total QBR on the same scale, each "
+                          "shrunk toward a prior worth 250 plays, set by draft slot: −0.10 first round, −0.20 rounds 2–3, "
+                          "−0.30 otherwise. Last season counts 60%, the one before 36%. A starter listed Questionable "
+                          "starts 61% of the time, a regular coming back with that listing 41%."),
+                  "cfb": ("Half EPA per play (dropbacks and quarterback runs), half ESPN's Total QBR on the same scale "
+                          "where ESPN has it, each shrunk toward a flat −0.08 prior worth 250 plays. Last season counts "
+                          "60%, the one before 36%.")},
+     "data": {"nfl": ("ESPN play-by-play and box scores (Total QBR) since 2008, NFL draft records, the injury report, "
+                      "depth charts. The Questionable odds come from nflverse's injury reports, 2016–2025."),
+              "cfb": ("ESPN play-by-play and box scores since 2008 (Total QBR for FBS games); depth charts where ESPN "
+                      "has them.")},
+     "features": {"nfl": ("Dropbacks (passes, sacks, scrambles), designed runs, EPA, Total QBR, draft slot, who started, "
+                          "injury-report status."),
+                  "cfb": "Dropbacks (passes and sacks), quarterback runs, EPA, Total QBR, who started."},
      "perf": perf_qb,
      "eval": eval_qb,
-     "limits": {"nfl": "Credits dropbacks only: designed quarterback runs don't count.",
-                "cfb": "College text doesn't flag scrambles, so they count as runs, not dropbacks."},
+     "limits": {"nfl": ("QBR is ESPN's own model, and its opponent adjustment may use opponents' full seasons, so older "
+                        "box scores can carry a little hindsight. The Questionable odds are fixed, not read from "
+                        "practice reports."),
+                "cfb": ("College text doesn't flag scrambles, so they count as runs, not dropbacks. ESPN has no QBR "
+                        "for FCS games, so those quarterbacks are valued on EPA alone.")},
      "inputs": ["ep"],
      "trained": ("data", "refit with every update"),
      "changes": [NEW_NFL, NEW_CFB,
                  ("minor", "2026-11-27", NFL, "Prior by draft slot (was a flat −0.08)."),
-                 ("patch", "2026-11-27", NFL, "A quarterback no longer on the roster is never the projected starter.")]},
+                 ("patch", "2026-11-27", NFL, "A quarterback no longer on the roster is never the projected starter."),
+                 ("minor", "2026-12-01", ALL, "Quarterback runs count, half the value comes from Total QBR, and the "
+                                              "baseline covers the last 12 starts."),
+                 ("minor", "2026-12-01", NFL, "A starter listed Questionable gets his historical chance to start, and "
+                                              "the next game is priced with both quarterbacks.")]},
 
     {"id": "qb_return", "group": "players", "leagues": NFL, "name": "Quarterback return odds",
      "purpose": "The chance an injured regular starter is back by a given week, for playoff odds.",

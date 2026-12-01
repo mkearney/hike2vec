@@ -169,7 +169,13 @@ def project_starters(book: qb.QBBook, hist: dict, injuries: list[dict], qg: pd.D
     In order: a quarterback ESPN's latest report says will start; the regular back from injury (the depth chart's QB1,
     healthy, with more starts this season than the fill-in); the latest starter, if he's still on the roster and not
     listed out; the depth chart; whoever has thrown the most this season. With rosters (team -> athlete ids) a
-    player no longer on the team is never picked, so a release or trade can't leave a stale starter."""
+    player no longer on the team is never picked, so a release or trade can't leave a stale starter.
+
+    A Questionable listing leaves the next game's starter uncertain. If the pick is listed Questionable (and no
+    report names him the starter), he starts with probability qb.P_START_QUESTIONABLE and the next quarterback in line
+    otherwise. If the regular coming back is listed Questionable, the fill-in stays the pick and the regular starts
+    with probability qb.P_RETURN_QUESTIONABLE. Either way ``alt_id``, ``alt_val``, ``alt_delta`` and ``p_alt`` (the
+    other quarterback's chance to start) describe the second scenario."""
     out_ids = {i["id"] for i in injuries if i.get("status") in INJ_OUT}
     status = {i["id"]: i.get("status") for i in injuries}
     names = qg.groupby("passer_id")["name"].last().to_dict()
@@ -185,16 +191,21 @@ def project_starters(book: qb.QBBook, hist: dict, injuries: list[dict], qg: pd.D
                  and (not i.get("date") or now - pd.Timestamp(i["date"]) < pd.Timedelta(days=8))]
         cand = named[:1]
         # the regular back from injury: the depth chart's QB1, if he has started more games this season than the
-        # latest starter and isn't listed out or questionable, gets the job back from the fill-in
+        # latest starter and isn't listed out, gets the job back from the fill-in. Listed Questionable, he's the second
+        # scenario instead: regulars in that spot have started 41 percent of the time.
         d1 = (depth.get(team) or [{}])[0].get("id")
         starts = pd.Series([p for s_, p in h if s_ == season]).value_counts()
+        returning = None
         if (d1 and h and d1 != h[-1][1] and starts.get(d1, 0) > starts.get(h[-1][1], 0)
-                and d1 not in out_ids and status.get(d1) not in ("Questionable",) and on_team(d1)):
-            cand.append(d1)
+                and d1 not in out_ids and on_team(d1)):
+            if status.get(d1) == "Questionable":
+                returning = d1
+            else:
+                cand.append(d1)
         if h:
             cand.append(h[-1][1])
         cand += [a["id"] for a in depth.get(team, [])]
-        cur = qg[(qg["season"] == season) & (qg["off"] == team)].groupby("passer_id")["db"].sum().sort_values(ascending=False)
+        cur = qg[(qg["season"] == season) & (qg["off"] == team) & (qg["db"] > 0)].groupby("passer_id")["db"].sum().sort_values(ascending=False)
         cand += list(cur.index)
         last = h[-1][1] if h else None
         ok = [c for c in cand if c not in out_ids and on_team(c)]
@@ -205,7 +216,17 @@ def project_starters(book: qb.QBBook, hist: dict, injuries: list[dict], qg: pd.D
         res[team] = {"qb_id": pick, "qb_name": names.get(pick), "qb_val": v, "qb_n": n, "qb_base": base,
                      "qb_delta": v - base if pick else 0.0, "usual_id": last, "usual_name": names.get(last),
                      "usual_status": "no longer on the roster" if gone else (status.get(last) if last else None),
-                     "changed": bool(pick and last and pick != last)}
+                     "changed": bool(pick and last and pick != last), "qb_status": status.get(pick)}
+        alt, p_alt = None, 0.0
+        if returning and pick and returning != pick:
+            alt, p_alt = returning, qb.P_RETURN_QUESTIONABLE
+        elif pick and status.get(pick) == "Questionable" and not (named and named[0] == pick):
+            alt = next((c for c in ok if c != pick), None)
+            p_alt = 1 - qb.P_START_QUESTIONABLE if alt else 0.0
+        if alt:
+            av, _ = book.value(alt, season)
+            res[team].update({"alt_id": alt, "alt_name": names.get(alt), "alt_val": av, "alt_delta": av - base,
+                              "alt_status": status.get(alt), "p_alt": p_alt})
         # the regular starter, if he's hurt and someone else is expected to start: the season simulation gives him a
         # chance of coming back each week (qb.p_back). A healthy regular who isn't starting was benched: no comeback.
         reg, missed = _regular_out(h, season)
@@ -330,7 +351,7 @@ def run(mode: str = "daily"):
     snaps, finals = ratings.snapshots(tg)
     elo_pre, elo_R = ratings.elo(G, prior)
     kal_pre, kal = ratings.kalman(G, prior=prior)
-    qg = qb.qb_games(P, G)
+    qg = qb.qb_games(P, G, parse.load("players", seasons))
     qbp, book, hist = qb.pregame(qg, G, qb.draft_priors())
     # how fast injured regular starters come back (NFL; college has no league-wide injury report)
     qb_return = None if COLLEGE else qb.return_curve(qb.absences(qbp, G))

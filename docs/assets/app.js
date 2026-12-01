@@ -351,7 +351,7 @@
       CFB ? stat("CFP", t.conf === "FBS" ? pct(t.p_playoffs) : "–", t.conf === "FBS" ? `title game ${pct(t.p_sb)} · win ${pct(t.p_champ, 1)}` : "FCS teams aren't eligible")
         : stat("Playoffs", pct(t.p_playoffs), `Super Bowl ${pct(t.p_sb)} · win ${pct(t.p_champ, 1)}`),
     ].join("");
-    const qbNote = t.qb ? `<div class="notice"><b>Quarterback:</b> ${esc(t.qb)} is the expected starter${t.qb_changed && t.qb_usual ? ` (${esc(t.qb_usual)} ${/^no longer/.test(t.qb_usual_status || "") ? "is no longer on the roster" : t.qb_usual_status && t.qb_usual_status !== "Active" ? `is listed ${esc(t.qb_usual_status)}` : "started the last game"})` : ""}. His value is ${sgn(t.qb_val, 3)} EPA per dropback vs an average starter${Math.abs(t.qb_pts || 0) >= 0.3 ? `, ${sgn(t.qb_pts)} points per game vs the team's recent starters` : ""}.${t.qb_reg ? ` ${esc(t.qb_reg)} (listed ${esc(t.qb_reg_status || "injured")}) has a ${pct(t.qb_reg_next)} chance to be back for the next game and ${pct(t.qb_reg_po)} by the playoffs, going by how fast injured starters have come back since 2008. The playoff odds play out both.` : ""}</div>` : "";
+    const qbNote = t.qb ? `<div class="notice"><b>Quarterback:</b> ${esc(t.qb)} is the expected starter${t.qb_changed && t.qb_usual ? ` (${esc(t.qb_usual)} ${/^no longer/.test(t.qb_usual_status || "") ? "is no longer on the roster" : t.qb_usual_status && t.qb_usual_status !== "Active" ? `is listed ${esc(t.qb_usual_status)}` : "started the last game"})` : ""}.${isNum(t.qb_p) && t.qb_alt ? ` ${t.qb_status === "Questionable" ? `He's listed Questionable, and starters listed Questionable have started ${pct(t.qb_p)} of the time since 2016` : `${esc(t.qb_alt)} is listed Questionable, and regulars coming back with that listing have started ${pct(1 - t.qb_p)} of the time since 2016`}, so the next game is priced with ${esc(t.qb)} at ${pct(t.qb_p)} and ${esc(t.qb_alt)} at ${pct(1 - t.qb_p)}.` : ""} His value is ${sgn(t.qb_val, 3)} EPA per dropback vs an average starter${Math.abs(t.qb_pts || 0) >= 0.3 ? `, ${sgn(t.qb_pts)} points per game vs the team's recent starters` : ""}.${t.qb_reg ? ` ${esc(t.qb_reg)} (listed ${esc(t.qb_reg_status || "injured")}) has a ${pct(t.qb_reg_next)} chance to be back for the next game and ${pct(t.qb_reg_po)} by the playoffs, going by how fast injured starters have come back since 2008. The playoff odds play out both.` : ""}</div>` : "";
     const sched = d.schedule.map((g) => gameLine(g, name)).join("");
     const pl = d.players.filter((p) => (p.db_n || 0) + (p.rush_n || 0) + (p.tgt_n || 0) >= 10).slice(0, 14).map((p) => {
       const best = ["db", "rush", "tgt"].filter((k) => p[k + "_n"]).sort((a, b) => (p[b + "_imp"] ?? -9) - (p[a + "_imp"] ?? -9))[0];
@@ -822,10 +822,11 @@
     const gameCard = (g) => {
       const fav = g.p_home >= 0.5 ? g.home : g.away;
       const fin = !!g.final, won = fin ? (g.home_pts > g.away_pts ? g.home : g.away_pts > g.home_pts ? g.away : null) : null;
-      const tr = (t, p, pts, qb) => {
+      const tr = (t, p, pts, qb, qp, alt) => {
         const cls = fin ? (won === t ? "won" : won ? "lost" : "") : (t === fav ? "fav" : "");
         const rk = poll(t);
-        return `<div class="g-team ${cls}">${logo(TEAMS[t])}<a href="#/team/${slugify(t)}">${rk ? `<span class="g-rk" title="${pollName}">${rk}</span>` : ""}${esc(TEAMS[t] ? TEAMS[t].name : t)}</a><span class="small faint">${won === t ? `<span class="win-check" title="Winner">✓</span> ` : ""}${esc(qb || "")}</span><b>${isNum(pts) ? pts : pct(p)}</b></div>`;
+        const odds = !fin && isNum(qp) ? ` <span title="The call hangs on a Questionable listing. ${esc(alt || "The next quarterback")} otherwise.">· ${pct(qp)} to start</span>` : "";
+        return `<div class="g-team ${cls}">${logo(TEAMS[t])}<a href="#/team/${slugify(t)}">${rk ? `<span class="g-rk" title="${pollName}">${rk}</span>` : ""}${esc(TEAMS[t] ? TEAMS[t].name : t)}</a><span class="small faint">${won === t ? `<span class="win-check" title="Winner">✓</span> ` : ""}${esc(qb || "")}${odds}</span><b>${isNum(pts) ? pts : pct(p)}</b></div>`;
       };
       const line = isNum(g.line) ? `<span class="pill" title="${esc(g.book || "Closing line")}">line ${g.line === 0 ? "PK" : (g.line < 0 ? `${esc(g.home)} ` : `${esc(g.away)} `) + "−" + Math.abs(g.line)}</span>` : "";
       const pw = won === g.home ? g.p_home : 1 - g.p_home, hit = won && pw > 0.5;
@@ -835,7 +836,7 @@
       const pw2 = CFB && TEAMS[g.away] && TEAMS[g.home] ? ` · <span class="faint nowrap" title="Power rank among ${RATINGS.teams.length} Division I teams">Power #${TEAMS[g.away].rank} v #${TEAMS[g.home].rank}</span>` : "";
       const big = nRanked(g) === 2;
       return `<div class="game${fin ? " final" : ""}${big ? " featured" : ""}"><div class="g-meta"><span class="small faint ellip" title="${esc(g.note || "")}">${g.note ? `${esc(g.note.replace(/ Presented by.*| presented by.*/, ""))} · ` : ""}${dateFmt(g.date)} · <span class="g-time">${timeFmt(g.date)}</span>${g.neutral ? ` · ${esc(g.city || "neutral")}` : ""}</span>${fin ? `<span class="pill final-pill">Final${g.ot ? "/OT" : ""}</span>` : line}</div>
-        ${tr(g.away, 1 - g.p_home, g.away_pts, g.qb_away)}${tr(g.home, g.p_home, g.home_pts, g.qb_home)}
+        ${tr(g.away, 1 - g.p_home, g.away_pts, g.qb_away, g.qb_away_p, g.qb_away_alt)}${tr(g.home, g.p_home, g.home_pts, g.qb_home, g.qb_home_p, g.qb_home_alt)}
         <div class="prob"><i style="width:${(1 - g.p_home) * 100}%"></i><i style="width:${g.p_home * 100}%"></i></div>
         <div class="g-foot">${foot.replace(/<\/span>$/, `${pw2}</span>`)}<a class="small" href="#/matchup?a=${encodeURIComponent(g.home)}&b=${encodeURIComponent(g.away)}&site=${g.neutral ? "n" : "a"}&po=${g.stype === 3 ? 1 : 0}">Lab →</a></div></div>`;
     };
