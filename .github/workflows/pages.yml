@@ -2,7 +2,8 @@ name: pages
 
 # Deploys docs/ to GitHub Pages: the app from main and each league's published data from the site-data branch
 # (scripts/site_data.sh). Page shells, share images, team pages and crawl files are built here from that data.
-# Needs Settings -> Pages -> Source: "GitHub Actions".
+# Needs Settings -> Pages -> Source: "GitHub Actions", and Custom domain: hike2vec.com (a deploy from Actions
+# ignores docs/CNAME, so the setting is what counts).
 # The daily, live and retrain workflows call this after they publish (a push made by a workflow doesn't start other
 # workflows). It also runs on pushes to main or site-data that change docs/ (site-data pushes made by hand).
 
