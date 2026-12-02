@@ -6,7 +6,8 @@
   descriptive tags (shotgun, no huddle, deep or short, run direction).
 * ``players_<S>.parquet``: one row per player per game from ESPN's box score.
 
-Completed seasons are parsed once and reused; the current season is re-parsed each run (a few seconds).
+Completed seasons are parsed once and reused; the current season is re-parsed each run (a few seconds). Raising
+PARSE_VERSION re-parses every season once, for a fix that changes already-parsed tables.
 """
 from __future__ import annotations
 
@@ -19,6 +20,9 @@ import pandas as pd
 from .config import COLLEGE, PROC, RAW, current_season
 from .espn import round_of
 from .http import read_gz
+
+# Raise when a parsing fix changes tables already on disk. 2: home-team punt spots (fix_punt_spots).
+PARSE_VERSION = 2
 
 PASS_T = {"24", "3", "67", "7", "26", "36", "80", "51"}
 RUSH_T = {"5", "68"}
@@ -307,7 +311,43 @@ def parse_game(js: dict, rosters: dict[str, Roster]) -> tuple[dict, pd.DataFrame
             "text": text,
         })
     plays = pd.DataFrame(rows)
+    if len(plays):
+        plays = fix_punt_spots(plays, h["id"])
     return game, plays, box
+
+
+def fix_punt_spots(plays: pd.DataFrame, home_id: str) -> pd.DataFrame:
+    """Put the home team's punts back where they started.
+
+    Since late in the 2024 NFL season, ESPN measures the start of the home team's punts from the wrong end of the
+    field: a punt from the punter's own 37 is listed as starting at the opponent's 37. That made a failed third down
+    before a punt look nearly free. Each home punt is checked against where the play before it ended (same offense,
+    yard line minus yards gained). When most of a game's home punts sit at the mirror image of that spot, all of
+    them are flipped. Games without the problem are left alone.
+    """
+    low = plays["text"].fillna("").str.lower()
+    down = pd.to_numeric(plays["down"], errors="coerce")
+    yl = pd.to_numeric(plays["yl100"], errors="coerce")
+    has = down.between(1, 4) & yl.notna() & plays["off"].notna()
+    punt = has & (plays["off"] == home_id) & low.str.contains(r" punts |punt is blocked|blocked punt", regex=True)
+    if not punt.any():
+        return plays
+    s = plays[has]
+    exp = (yl[has] - pd.to_numeric(s["yds"], errors="coerce")).shift().reindex(plays.index)
+    same = (s["off"] == s["off"].shift()).reindex(plays.index, fill_value=False)
+    vote = punt & same & exp.notna() & ((exp - 50).abs() > 2)
+    mirrored = vote & ((yl - (100 - exp)).abs() <= 1)
+    straight = vote & ((yl - exp).abs() <= 1)
+    if mirrored.sum() > straight.sum():
+        plays = plays.copy()
+        plays.loc[punt, "yl100"] = 100 - yl[punt]
+    return plays
+
+
+def up_to_date(season: int) -> bool:
+    """True when the season's tables were parsed by the current parser."""
+    stamp = PROC / f"plays_{season}.version"
+    return stamp.exists() and stamp.read_text().strip() == str(PARSE_VERSION)
 
 
 def parse_season(season: int, events: list[dict] | None = None, force: bool = False) -> bool:
@@ -317,7 +357,8 @@ def parse_season(season: int, events: list[dict] | None = None, force: bool = Fa
     files = sorted(sdir.glob("*.json.gz"))
     if not files:
         return False
-    if out.exists() and not force and season < current_season():
+    stamp = PROC / f"plays_{season}.version"
+    if out.exists() and up_to_date(season) and not force and season < current_season():
         newest = max(f.stat().st_mtime for f in files)
         if out.stat().st_mtime > newest:
             return False
@@ -361,6 +402,7 @@ def parse_season(season: int, events: list[dict] | None = None, force: bool = Fa
     games.to_parquet(PROC / f"games_{season}.parquet", index=False)
     box.to_parquet(PROC / f"players_{season}.parquet", index=False)
     plays.to_parquet(out, index=False)
+    stamp.write_text(str(PARSE_VERSION))
     return True
 
 

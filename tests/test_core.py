@@ -374,3 +374,20 @@ def test_questionable_regular_return_odds_match_the_forecast():
     q2 = {"reg_id": "P", "reg_missed": 2}
     f2 = export._returns({"qb_return": curve, "starters": {"25": q2}}, G, up, 2026, ["25"])["25"]
     assert np.isclose(f2("2026-12-06T18:00Z"), qb.p_back(curve, 1, 2))     # first missed 11-22, two weeks on
+
+
+def test_home_punt_spots_flipped_back():
+    """ESPN lists home punts from the wrong end of the field in some games; those are mirrored back, others kept."""
+    def game(home_punt_yl):
+        return pd.DataFrame({
+            "down": [3, 4, 3, 4, 3, 4],
+            "togo": [8, 8, 6, 6, 5, 5],
+            "yl100": [70, home_punt_yl[0], 60, 62, 75, home_punt_yl[1]],
+            "yds": [3, 0, -2, 0, 1, 0],
+            "off": ["H", "H", "A", "A", "H", "H"],
+            "text": ["pass", "X punts 45 yards", "pass", "Y punts 50 yards", "rush", "X punts 40 yards"],
+        })
+    bad = parse.fix_punt_spots(game((33, 26)), "H")
+    assert bad["yl100"].tolist() == [70, 67, 60, 62, 75, 74]    # home punts flipped, away punt untouched
+    good = parse.fix_punt_spots(game((67, 74)), "H")
+    assert good["yl100"].tolist() == [70, 67, 60, 62, 75, 74]   # already right: left alone

@@ -52,6 +52,8 @@ def refresh(seasons: range, offline: bool = False) -> dict[int, list[dict]]:
             events[s] = [e for e in events[s] if e["home_id"] in m and e["away_id"] in m or
                          (e["stype"] == 3 or "championship" in str(e.get("note") or "").lower()) and not e["completed"]]
         if offline:
+            if not parse.up_to_date(s):   # a parser fix since the last parse: re-parse from the cached summaries
+                parse.parse_season(s, events[s])
             continue
         n = espn.fetch_summaries([e for e in events[s] if not COLLEGE or (e["home_id"] in MEMBERS[s] and e["away_id"] in MEMBERS[s])])
         if n:
@@ -383,7 +385,7 @@ def run(mode: str = "daily"):
     P = parse.load("plays", seasons)
     P = epa.prepare(P, G)
     ep_model = epa.load_model()
-    if ep_model is None or mode in ("train", "backtest", "all"):
+    if ep_model is None or epa.stale() or mode in ("train", "backtest", "all"):
         log("  fitting expected points")
         ep_model = epa.fit(P)
     P = epa.add_epa(P, ep_model)

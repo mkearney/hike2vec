@@ -17,6 +17,7 @@ import pandas as pd
 from .config import ARTIFACTS, COLLEGE
 
 EP_PATH = ARTIFACTS / "ep_model.pkl"
+EP_VERSION = ARTIFACTS / "ep_model.version"   # the parser version the model was fit on (parse.PARSE_VERSION)
 SCRIM = ("pass", "rush")
 
 
@@ -91,6 +92,8 @@ def fit(p: pd.DataFrame):
                                           random_state=0)
     model.fit(X, y)
     EP_PATH.write_bytes(pickle.dumps(model))
+    from .parse import PARSE_VERSION
+    EP_VERSION.write_text(f"{PARSE_VERSION}\n")
     from .model_cards import stamp
     stamp("ep")  # the Method page's "last trained" date
     return model
@@ -98,6 +101,12 @@ def fit(p: pd.DataFrame):
 
 def load_model():
     return pickle.loads(EP_PATH.read_bytes()) if EP_PATH.exists() else None
+
+
+def stale() -> bool:
+    """True when the EP model was fit on plays from an older parser (see parse.PARSE_VERSION)."""
+    from .parse import PARSE_VERSION
+    return not EP_VERSION.exists() or EP_VERSION.read_text().strip() != str(PARSE_VERSION)
 
 
 def add_epa(p: pd.DataFrame, model) -> pd.DataFrame:
