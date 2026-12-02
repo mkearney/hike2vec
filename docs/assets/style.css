@@ -51,6 +51,7 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }   /* stop iOS inflating text in wide table cells */
 body {
   background: var(--bg); color: var(--text); font: 14.5px/1.5 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased; font-feature-settings: "tnum" 1, "cv11" 1;
@@ -176,6 +177,15 @@ tbody tr:last-child td { border-bottom: 0; }
 tbody tr:hover td { background: var(--surface-2); }
 th.l, td.l { text-align: left; }
 td.wrap { white-space: normal; }
+/* prospect detail row: pinned to the visible width of a horizontally scrolling table */
+tr.xdetail > td { padding: 0 !important; white-space: normal; text-align: left; background: var(--surface-2); }
+tbody tr.xdetail:hover td { background: var(--surface-2); }
+.xd { position: sticky; left: 0; box-sizing: border-box; width: var(--xw, 100%); max-width: 100%; padding: 14px; }
+.xd .odds-row { grid-template-columns: 76px minmax(0, 1fr) 44px; font-size: 13px; }
+.xd .tbl-wrap { background: var(--surface); border: 1px solid var(--border); }
+.xd table { font-size: 13px; }
+.xd td.l { white-space: normal; }
+.xd .pbar { background: var(--surface-3); }
 .rk { color: var(--text-3); font-size: 10.5px; margin-left: 3px; display: inline-block; min-width: 18px; text-align: left; }
 .heat { border-radius: 6px; padding: 2px 6px; display: inline-block; min-width: 44px; text-align: right; }
 .mv { font-size: 10.5px; margin-left: 4px; font-weight: 600; }

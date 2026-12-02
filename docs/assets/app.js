@@ -620,10 +620,11 @@
       return `<tr class="xrow" data-id="${esc(p.id)}" style="cursor:pointer" title="Click for details"><td class="rankcol">${p.board}</td>
         <td class="l"><b>${esc(p.name)}</b> <span class="faint small">${XOPEN.has(p.id) ? "▾" : "▸"}</span>${p.eligible === false ? ` <span class="pill" title="Players can't be drafted until three years after high school">eligible ${p.elig_draft || "later"}</span>` : ""}<div class="small faint">${esc([p.bio_pos || p.pos, p.cls, p.ht, p.wt ? p.wt + " lbs" : null].filter(Boolean).join(" · "))}</div></td>
         <td class="l">${TEAMS[p.team] ? teamLink(p.team) : esc(p.team || "")}</td>${cells}</tr>`
-        + (XOPEN.has(p.id) ? `<tr class="xdetail"><td colspan="${ncol}" class="l" style="white-space:normal;background:var(--surface-2)">${prospectDetail(p)}</td></tr>` : "");
+        + (XOPEN.has(p.id) ? `<tr class="xdetail"><td colspan="${ncol}"><div class="xd">${prospectDetail(p)}</div></td></tr>` : "");
     }).join("");
     const tbl = $("#xtbl");
     tbl.innerHTML = head + `<tbody>${body || `<tr><td class="l faint" colspan="${ncol}">No prospects match.</td></tr>`}</tbody>`;
+    sizeDetail();
     $$("tr.xrow", tbl).forEach((tr) => tr.addEventListener("click", (e) => {
       if (e.target.closest("a")) return;
       const id = tr.dataset.id;
@@ -641,6 +642,9 @@
       $("#xm2").addEventListener("click", () => { XF.limit = n; drawProspects(P); });
     }
   }
+  // the detail row spans the whole (wide) table; pin it to the visible width of the scroll box
+  function sizeDetail() { const t = $("#xtbl"); if (t && t.parentElement) t.style.setProperty("--xw", t.parentElement.clientWidth + "px"); }
+  window.addEventListener("resize", sizeDetail);
   function prospectDetail(p) {
     const tiers = [["Top 10", p.p10], ["1st round", p.p32], ["Top 100", p.p100], ["Drafted", p.p300]];
     const comps = (p.comps || []).map((c) => `<tr><td class="l">${esc(c.name)} <span class="faint small">${esc(c.team)} · ${c.season}</span></td><td class="num">#${c.pick}</td><td class="num">${isNum(c.nfl_g) ? c.nfl_g : `<span class="faint">–</span>`}</td></tr>`).join("");
