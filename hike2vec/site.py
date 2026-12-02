@@ -125,9 +125,9 @@ THEME_BTN = ('<button class="icon-btn" id="theme" title="Toggle theme" aria-labe
              '<path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button>')
 LEAGUES = {
     "nfl": {"name": "NFL", "full": "the NFL",
-            "blurb": "Ratings, quarterbacks, players, forecasts and playoff odds."},
+            "blurb": "Ratings, quarterbacks, players, forecasts, and playoff odds."},
     "cfb": {"name": "College", "full": "Division I college football",
-            "blurb": "Every FBS and FCS team: ratings, quarterbacks, players, forecasts and College Football Playoff odds."},
+            "blurb": "Every FBS and FCS team: ratings, quarterbacks, players, forecasts, and College Football Playoff odds."},
 }
 PRO_LEAGUES = ("nfl",)
 COLLEGE_LEAGUES = ("cfb",)
@@ -158,8 +158,8 @@ def league_page(league: str, S: dict | None = None) -> str:
     from .share import summary
     L = LEAGUES[league]
     S = S or summary(league)
-    title = (f"{L['name']} power ratings, forecasts and playoff odds · hike2vec" if league in PRO_LEAGUES else
-             "College football power ratings, forecasts and CFP odds · hike2vec")
+    title = (f"{L['name']} power ratings, forecasts, and playoff odds · hike2vec" if league in PRO_LEAGUES else
+             "College football power ratings, forecasts, and CFP odds · hike2vec")
     has_img = (SITE_ROOT / league / "share.png").exists()
     alt = (f"hike2vec {L['name'] if league in PRO_LEAGUES else 'college football'} power ratings" + (f", updated {S['updated']}" if S.get("updated") else "")
            + (f". {S['headline']}." if S.get("headline") else "")
@@ -266,7 +266,7 @@ def chooser_page(summaries: dict | None = None) -> str:
     <section class="choose-hero">
       {brand.mark("hero-mark")}
       <h1>Football ratings and forecasts</h1>
-      <p class="sub">Every NFL team and every Division I college team gets a new rating soon after each of its games ends. Every play since 2008 is scored in expected points, and the same models forecast games, value quarterbacks and skill players, and play out the rest of the season for playoff odds. Each forecast uses only what was known before kickoff, and the models are graded on seasons they never saw. The site is free and has no ads, and all of the code is open source <a href="https://github.com/mkearney/hike2vec">on GitHub</a>.</p>
+      <p class="sub">Every NFL and Division I college team gets a new rating a few minutes after each game ends. Every play since 2008 is scored in expected points. The same models forecast games, value players, and play out the rest of the season for playoff odds. Forecasts use only what was known before kickoff, and the models are graded on seasons they never saw. The site is free and has no ads, and all of the code is open source <a href="https://github.com/mkearney/hike2vec">on GitHub</a>.</p>
     </section>
     <section class="choices">{cards}
     </section>

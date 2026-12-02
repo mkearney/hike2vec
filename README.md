@@ -27,8 +27,9 @@ experiments that didn't make the cut.
 
 ## How it does
 
-Season-ahead backtest, 2012 to 2025: each season is predicted by models trained only on earlier seasons. Log loss on
-games with a closing line, lower is better (a coin flip is 0.693):
+Season-ahead backtest, 2012 to 2025, on games with a closing line. Each season is predicted by models trained only
+on earlier seasons. Log loss scores each win probability, and confident misses cost the most. Lower is better, and a
+coin flip scores 0.693.
 
 | | NFL (3,095 games) | College (9,908 games) |
 |---|---|---|
@@ -41,12 +42,11 @@ percent of the time in the NFL and 75 percent in college.
 
 ## Data
 
-All of it is public:
-
-- ESPN's API: schedules, play-by-play, box scores, rosters, depth charts, injury reports, standings, Total QBR,
-  closing lines, NFL drafts, recruiting classes, and the prospect big board (a benchmark, never an input).
-- nflverse injury reports, 2016 to 2025: how often a quarterback listed Questionable actually started.
-- [US Cities Database](https://github.com/kelvins/US-Cities-Database): coordinates for travel distance.
+Almost all of it comes from ESPN's public API: schedules, play-by-play, box scores, rosters, depth charts, injury
+reports, standings, Total QBR, closing lines, NFL drafts, and recruiting classes. ESPN's prospect big board is a
+benchmark, never an input. nflverse injury reports (2016 to 2025) show how often a quarterback listed Questionable
+actually started. The [US Cities Database](https://github.com/kelvins/US-Cities-Database) gives coordinates for
+travel distance.
 
 Requests identify themselves as `hike2vec-research/1.0`.
 
