@@ -382,7 +382,7 @@
         <div class="card flush"><div style="padding:16px 20px 6px"><h2>Seasons</h2><p class="note" style="margin-top:-4px">Net = adjusted points per game (offense minus defense) at the end of each season.</p></div>
           <div class="tbl-wrap"><table><thead><tr><th class="l nosort">Season</th><th class="nosort">W-L</th><th class="nosort">Net</th><th class="nosort hide-sm">EPA net</th><th class="l nosort">Postseason</th></tr></thead><tbody>${hist}</tbody></table></div></div>
       </div>
-      ${inj ? `<div class="section card"><h2>${CFB ? "Availability report" : "Injury report"}</h2><ul class="clean arrow">${inj}</ul><p class="note">From ESPN. Only the quarterback's status changes the forecast.</p></div>` : ""}`;
+      ${inj ? `<div class="section card"><h2>${CFB ? "Availability report" : "Injury report"}</h2><ul class="clean arrow">${inj}</ul><p class="note">Only the quarterback's status changes the forecast.</p></div>` : ""}`;
     lineChart($("#hist"), d.power.map(([w, p]) => ({ x: w <= REG_WEEKS ? `Wk ${w}` : "Now", y: p })), color, "Power");
   }
 
@@ -469,7 +469,7 @@
       ${block("Receiving", [["targets", "Tgt", 0], ["rec", "Rec", 0], ["rec_yds", "Yds", 0], ["rec_td", "TD", 0], ["tgt_rel", "EPA/tgt vs avg", "s"]])}
       ${block("Defense", [["tackles", "Tkl", 0], ["sacks", "Sacks", 1], ["tfl", "TFL", 0], ["ints", "Int", 0], ["pd", "PD", 0], ["def_epa", "EPA", 1, "EPA credited for the plays he made"], ["def_pg", "EPA/g", 2, "EPA credited per game, in games whose play text names the tacklers"]])}
       ${block("Kicking", [["fgm", "FGM", 0], ["fga", "FGA", 0]])}
-      <p class="note">Box scores from ESPN since 2008; EPA from ESPN play-by-play (player names in play text from 2009).</p>`;
+      <p class="note">Box scores since 2008; EPA from play-by-play (player names in play text from 2009).</p>`;
   }
 
   // ================================================================ PLAYOFFS
@@ -553,7 +553,7 @@
   const XV = {
     draft: [["p10", "Top 10", "pct", "Chance of going in the top 10"], ["p32", "1st round", "pct", "Chance of going in the first round"],
       ["p100", "Top 100", "pct", "Chance of going in the top 100 (about three rounds)"], ["p300", "Drafted", "pct", "Chance of being drafted at all this spring"],
-      ["espn", "ESPN", "rank", "ESPN's overall prospect rank, where it has one (a benchmark, not a model input)"], ["comps", "Drafted comps", "comps", "Past drafted players at the same position with the closest college profile"]],
+      ["espn", "Expert", "rank", "An expert big board's overall rank, where it has one (a benchmark, not a model input)"], ["comps", "Drafted comps", "comps", "Past drafted players at the same position with the closest college profile"]],
     nfl: [["p_success", "NFL regular", "pct", "Chance of a box-score line in half his team's games over his first four NFL seasons"], ["exp_g", "Exp. games", 1, "Expected NFL games with a box-score line in his first four seasons"],
       ["p300", "Drafted", "pct"], ["comps", "Drafted comps", "comps"]],
     stats: [["g", "G", 0], ["line", "Season", "line"], ["sh_main", "Main share", "share", "His share of the team's main job at his position: passing yards, carries, targets, sacks, tackles or passes defensed"],
@@ -575,7 +575,7 @@
     const nflHead = `<div class="odds-row lb-row pros-head"><span class="span">Chance he becomes an NFL regular</span></div>`;
     app.innerHTML = `
       <div class="page-head"><div><h1>${d.draft_year} NFL Draft Prospects</h1>
-        <p class="sub">Two models built on every Division I player-season since 2008. The <b>draft model</b> predicts where college players will be picked next spring. The <b>NFL model</b> predicts who becomes an NFL regular: a box-score line in at least half of his team's games over his first ${d.window} NFL seasons. Both learn only from finished drafts and careers and are checked on drafts they never saw. The board is a stats-only projection for every player, ready from the first weeks of the season; ESPN's final big board, set the week of the draft after the combine and interviews, orders the top picks better (see below). Offensive linemen have no individual stats in public box scores, so they aren't on the board, and the model can't see the combine, interviews or medicals.</p></div>${art("neural")}</div>
+        <p class="sub">Two models built on every Division I player-season since 2008. The <b>draft model</b> predicts where college players will be picked next spring. The <b>NFL model</b> predicts who becomes an NFL regular: a box-score line in at least half of his team's games over his first ${d.window} NFL seasons. Both learn only from finished drafts and careers and are checked on drafts they never saw. The board is a stats-only projection for every player, ready from the first weeks of the season; an expert final big board, set the week of the draft after the combine and interviews, orders the top picks better (see below). Offensive linemen have no individual stats in box scores, so they aren't on the board, and the model can't see the combine, interviews or medicals.</p></div>${art("neural")}</div>
       <div class="grid g2 pros-pair">${top("board", "Projected draft order", "Ranked by the chance he's drafted and how high he'd go. Columns: chance of going in each range.", tierHead, tierCells, undefined, "db-row")}
         ${top("p_success", "Best NFL bets", `Among players eligible for the ${d.draft_year} draft. A regular has a box-score line in half his team's games over his first ${d.window} NFL seasons.`, nflHead,
               (p) => `<span class="lb-bar"></span><span class="num" style="text-align:right;font-weight:600">${pct(p.p_success)}</span>`, (p) => p.eligible !== false)}</div>
@@ -650,7 +650,7 @@
     const comps = (p.comps || []).map((c) => `<tr><td class="l">${esc(c.name)} <span class="faint small">${esc(c.team)} · ${c.season}</span></td><td class="num">#${c.pick}</td><td class="num">${isNum(c.nfl_g) ? c.nfl_g : `<span class="faint">–</span>`}</td></tr>`).join("");
     return `<div class="grid g3" style="gap:18px">
       <div><h3>Draft range</h3>${tiers.map(([l, x]) => `<div class="odds-row"><span class="small">${l}</span><div class="pbar"><span style="width:${(100 * (x || 0)).toFixed(1)}%"></span></div><span class="num">${pct(x)}</span></div>`).join("")}
-        <p class="note">${isNum(p.espn) ? `ESPN ranks him #${p.espn} overall.` : "Not on ESPN's prospect list yet."}</p></div>
+        <p class="note">${isNum(p.espn) ? `The expert big board ranks him #${p.espn} overall.` : "Not on the expert big board yet."}</p></div>
       <div><h3>This season</h3><p class="small">${esc(statLine(p)) || "–"}</p><p class="note">${p.g} games · ${isNum(p.sh_main) ? `${pct(p.sh_main)} of his team's main job at his position` : ""}${isNum(p.best_imp) ? ` · EPA impact ${sgn(p.best_imp, 2)} pts/game` : ""}</p>
         <p class="note">NFL regular: <b>${pct(p.p_success)}</b> · expected NFL games in four seasons: ${fmt(p.exp_g, 0)}</p></div>
       <div><h3>Drafted comps</h3><p class="note" style="margin:-2px 0 8px">Past drafted players at his position with the closest final college season (size, age, team, share of the job, efficiency).</p>
@@ -665,33 +665,33 @@
     const pos = Object.entries(D.by_pos || {}).map(([k, v]) => `<tr><td class="l">${esc(XPOS[k] || k)}</td><td class="num">${v.n}</td><td class="num">${fmt(v.spearman, 2)}</td><td class="num">${fmt(v.auc_drafted, 3)}</td></tr>`).join("");
     const per = (D.per_year || []).map((r) => `<tr><td class="l">${r.draft}</td><td class="num picks">${r.n_drafted}</td><td class="num">${fmt(r.auc, 3)}</td><td class="num">${fmt(r.spearman, 2)}</td><td class="num">${fmt(r.spearman_base, 2)}</td><td class="num">${isNum(r.spearman_espn) ? fmt(r.spearman_espn, 2) : "–"}</td><td class="num">${fmt(r.first_round_hits, 0)}</td></tr>`).join("");
     const ve = D.vs_espn;
-    // does the model add anything to ESPN's final board? (prospects.blend_vs_espn: the share is chosen on earlier drafts only)
+    // does the model add anything to the expert final board? (prospects.blend_vs_espn: the share is chosen on earlier drafts only)
     const blendNote = (b) => b.blend > b.espn
-      ? ` Blending the two boards, with the model's share chosen on earlier drafts only (about ${pct(b.share)}), orders the picks at ${fmt(b.blend, 2)} against ${fmt(b.espn, 2)} for ESPN alone and beats it in ${b.wins} of ${b.drafts} drafts (${b.years[0]}–${b.years[1]}): the box scores catch things the big board misses.`
-      : ` Blending the two boards doesn't help: with the mix chosen on earlier drafts, the blend orders the ${b.years[0]}–${b.years[1]} drafts at ${fmt(b.blend, 2)}, no better than ESPN's board alone on the same drafts. By draft day, ESPN's board already reflects what the box scores show.`;
+      ? ` Blending the two boards, with the model's share chosen on earlier drafts only (about ${pct(b.share)}), orders the picks at ${fmt(b.blend, 2)} against ${fmt(b.espn, 2)} for the expert board alone and beats it in ${b.wins} of ${b.drafts} drafts (${b.years[0]}–${b.years[1]}): the box scores catch things the big board misses.`
+      : ` Blending the two boards doesn't help: with the mix chosen on earlier drafts, the blend orders the ${b.years[0]}–${b.years[1]} drafts at ${fmt(b.blend, 2)}, no better than the expert board alone on the same drafts. By draft day, the expert board already reflects what the box scores show.`;
     const slots = Object.entries(d.by_slot || {}).map(([k, v]) => `<tr><td class="l">Picks ${k}</td><td class="num">${v.n}</td><td class="num">${pct(v.success)}</td><td class="num">${fmt(v.median_g, 0)}</td></tr>`).join("");
     return `<div class="section prose" style="max-width:none">
       <h2>How the prospect models work</h2>
       <div class="grid g2">
         <div class="card"><h2>Draft model</h2>
-          <p class="small muted">Two gradient-boosted stages. The first gives every player-season the chance he's drafted in the spring that follows. The second, trained only on players who were drafted, predicts where he'd go. Together they give the chance of going in the top 10, the first round, or the top 100. Inputs: position, listed size and size for his position, years since high school, class, per-game production and how it ranks at his position, shares of the team's production (targets, carries, yards, tackles, sacks, tackles for loss, passes defensed), EPA per play, last season, career totals, team and conference strength, and how many players his school has had drafted lately. Players fewer than three years out of high school can't be drafted. Labels are real picks from ESPN, linked to the college box scores by athlete id; college box scores have almost no defensive stats before 2023, so defenders' season totals come from ESPN's stats pages. The board orders players by the chance he's drafted times (262 ÷ his projected pick)², with long shots' projections pulled toward an average pick. Backtest: drafts ${D.years[0]}–${D.years[1]}, each predicted from the season before it by a model trained only on earlier drafts.</p>
+          <p class="small muted">Two gradient-boosted stages. The first gives every player-season the chance he's drafted in the spring that follows. The second, trained only on players who were drafted, predicts where he'd go. Together they give the chance of going in the top 10, the first round, or the top 100. Inputs: position, listed size and size for his position, years since high school, class, per-game production and how it ranks at his position, shares of the team's production (targets, carries, yards, tackles, sacks, tackles for loss, passes defensed), EPA per play, last season, career totals, team and conference strength, and how many players his school has had drafted lately. Players fewer than three years out of high school can't be drafted. Labels are real draft picks, linked to the college box scores by athlete id; college box scores have almost no defensive stats before 2023, so defenders' season totals come from ESPN's stats pages. The board orders players by the chance he's drafted times (262 ÷ his projected pick)², with long shots' projections pulled toward an average pick. Backtest: drafts ${D.years[0]}–${D.years[1]}, each predicted from the season before it by a model trained only on earlier drafts.</p>
           <div class="tbl-wrap"><table><thead><tr><th class="l nosort">Test (pooled)</th><th class="nosort">Model</th><th class="nosort">Baseline</th></tr></thead><tbody>
             ${row("Who gets drafted (AUC)", [D.model.auc_drafted, D.baseline.auc_drafted], 3)}
             ${row("Who goes in the first round (AUC)", [D.model.auc_first, D.baseline.auc_first], 3)}
             ${row("Draft order of picked players (Spearman)", [D.model.spearman_pick, D.baseline.spearman_pick], 2)}
             ${row("Board's top 32 who went in round 1 (avg)", [D.model.first_round_hits, D.baseline.first_round_hits], 1)}
             ${row("Board's top 32 who were drafted (avg)", [D.model.top32_drafted, D.baseline.top32_drafted], 1)}
-          </tbody></table></div><p class="note">Baseline: the same two stages as plain logistic and linear models on position, weight, class, power-conference team and team strength.${ve ? ` Against ESPN's final pre-draft board, on the ${ve.n.toLocaleString()} drafted players ESPN ranked (${ve.years[0]}–${ve.years[1]}): draft-order Spearman ${fmt(ve.model, 2)} for the model, ${fmt(ve.espn, 2)} for ESPN. ESPN's board is built after the combine, pro days and interviews; the model sees box scores only, months earlier.${isNum(D.agree_espn) ? ` The two boards agree at ${fmt(D.agree_espn, 2)} (Spearman, among the players ESPN ranked).` : ""}${ve.blend ? blendNote(ve.blend) : ""}` : ""}</p></div>
+          </tbody></table></div><p class="note">Baseline: the same two stages as plain logistic and linear models on position, weight, class, power-conference team and team strength.${ve ? ` Against an expert final pre-draft big board, on the ${ve.n.toLocaleString()} drafted players it ranked (${ve.years[0]}–${ve.years[1]}): draft-order Spearman ${fmt(ve.model, 2)} for the model, ${fmt(ve.espn, 2)} for the expert board. That board is built after the combine, pro days and interviews; the model sees box scores only, months earlier.${isNum(D.agree_espn) ? ` The two boards agree at ${fmt(D.agree_espn, 2)} (Spearman, among the players the expert board ranked).` : ""}${ve.blend ? blendNote(ve.blend) : ""}` : ""}</p></div>
         <div class="card"><h2>By position</h2><p class="note" style="margin-top:-4px">How well the board orders each position's drafted players (Spearman with the actual pick), and who gets drafted (AUC).</p>
           <div class="tbl-wrap"><table><thead><tr><th class="l nosort">Position</th><th class="nosort">Drafted</th><th class="nosort">Order</th><th class="nosort">AUC</th></tr></thead><tbody>${pos}</tbody></table></div>
           <p class="note">Production says the most about skill players. Linemen and edge rushers are drafted on size and traits as much as stats, so the model is less sure about them.</p></div>
       </div>
       <div class="section grid g2">
-        <div class="card"><h2>Out of sample: the ${D.last_draft.year} draft</h2><p class="note" style="margin-top:-4px">The model's board after the ${D.last_draft.year - 1} season (trained only on earlier drafts) against where players went and ESPN's final pre-draft rank.</p>
-          <div class="tbl-wrap"><table><thead><tr><th class="nosort">Board</th><th class="l nosort">Player</th><th class="nosort">Pos</th><th class="nosort">P(1st rd)</th><th class="nosort">Pick</th><th class="nosort">ESPN final</th></tr></thead><tbody>
+        <div class="card"><h2>Out of sample: the ${D.last_draft.year} draft</h2><p class="note" style="margin-top:-4px">The model's board after the ${D.last_draft.year - 1} season (trained only on earlier drafts) against where players went and their final expert pre-draft rank.</p>
+          <div class="tbl-wrap"><table><thead><tr><th class="nosort">Board</th><th class="l nosort">Player</th><th class="nosort">Pos</th><th class="nosort">P(1st rd)</th><th class="nosort">Pick</th><th class="nosort">Expert final</th></tr></thead><tbody>
           ${D.last_draft.board.map((r) => `<tr><td class="num">${r.rank}</td><td class="l">${esc(r.name)} <span class="faint small">${esc(r.team || "")}</span></td><td class="faint">${esc(r.pos)}</td><td class="num">${pct(r.p32)}</td><td class="num ${r.pick == null ? "faint" : r.pick <= 32 ? "pos" : ""}">${r.pick == null ? "–" : "#" + r.pick}</td><td class="num faint">${r.espn == null ? "–" : r.espn}</td></tr>`).join("")}</tbody></table></div></div>
-        <div class="card dbd-card"><h2>Draft by draft</h2><p class="note" style="margin-top:-4px">Spearman = how closely a board's order matches the actual picks, among drafted players (1 = the same order). Model: box scores at the end of the college season. ESPN final: ESPN's big board as of the draft, after the combine, pro days and interviews (among the drafted players it ranked). R1 hits = the model's top 32 who went in the first round.</p>
-          <div class="tbl-wrap"><table class="dbd"><thead><tr><th class="l nosort">Draft</th><th class="nosort picks">Picks</th><th class="nosort">AUC</th><th class="nosort">Model</th><th class="nosort">Baseline</th><th class="nosort">ESPN final</th><th class="nosort">R1 hits</th></tr></thead><tbody>${per}</tbody></table></div></div>
+        <div class="card dbd-card"><h2>Draft by draft</h2><p class="note" style="margin-top:-4px">Spearman = how closely a board's order matches the actual picks, among drafted players (1 = the same order). Model: box scores at the end of the college season. Expert final: an expert big board as of the draft, after the combine, pro days and interviews (among the drafted players it ranked). R1 hits = the model's top 32 who went in the first round.</p>
+          <div class="tbl-wrap"><table class="dbd"><thead><tr><th class="l nosort">Draft</th><th class="nosort picks">Picks</th><th class="nosort">AUC</th><th class="nosort">Model</th><th class="nosort">Baseline</th><th class="nosort">Expert final</th><th class="nosort">R1 hits</th></tr></thead><tbody>${per}</tbody></table></div></div>
       </div>
       ${S ? `<div class="section grid g2">
         <div class="card"><h2>NFL model</h2><p class="small muted">Regularized logistic and Poisson models on the same features, at a player's final college season. An NFL regular has a box-score line in ${S.success_g}+ regular-season games over his first ${S.window} NFL seasons, from the NFL side of this site. Classes ${S.years[0]}–${S.years[1]}, each predicted by a model trained on earlier classes.</p>
@@ -840,7 +840,7 @@
         const odds = !fin && isNum(qp) ? ` <span title="The call hangs on a Questionable listing. ${esc(alt || "The next quarterback")} otherwise.">· ${pct(qp)} to start</span>` : "";
         return `<div class="g-team ${cls}">${logo(TEAMS[t])}<a href="#/team/${slugify(t)}">${rk ? `<span class="g-rk" title="${pollName}">${rk}</span>` : ""}${esc(TEAMS[t] ? TEAMS[t].name : t)}</a><span class="small faint">${won === t ? `<span class="win-check" title="Winner">✓</span> ` : ""}${esc(qb || "")}${odds}</span><b>${isNum(pts) ? pts : pct(p)}</b></div>`;
       };
-      const line = isNum(g.line) ? `<span class="pill" title="${esc(g.book || "Closing line")}">line ${g.line === 0 ? "PK" : (g.line < 0 ? `${esc(g.home)} ` : `${esc(g.away)} `) + "−" + Math.abs(g.line)}</span>` : "";
+      const line = isNum(g.line) ? `<span class="pill" title="Closing line">line ${g.line === 0 ? "PK" : (g.line < 0 ? `${esc(g.home)} ` : `${esc(g.away)} `) + "−" + Math.abs(g.line)}</span>` : "";
       const pw = won === g.home ? g.p_home : 1 - g.p_home, hit = won && pw > 0.5;
       const foot = fin
         ? `<span class="small muted">Pre-game: ${esc(fav)} ${pct(Math.max(g.p_home, 1 - g.p_home))} · ${won ? `<span class="${hit ? "pos" : "neg"}">${hit ? "✓ called it" : "✗ missed"}</span>` : "tie"}</span>`
@@ -997,11 +997,10 @@
     };
     const cols = ["elo", "points", "kalman", "linear", "net", "blend"];
     const seasons = (bt.by_season || []).map((r) => `<tr><td class="l">${r.season}</td><td>${r.n}</td>${cols.map((k) => `<td>${fmt(r[k], 4)}</td>`).join("")}<td class="faint">${fmt(r.w_net, 1)}</td></tr>`).join("");
-    const prov = Object.entries(bt.line_providers || {}).map(([s, p]) => `${s}: ${p}`).join(", ");
     return `<details class="card mc-bt"><summary>Full backtest tables: every rating and model, seasons ${bt.seasons[0]}–${bt.seasons[1]}</summary>
       <p class="note">Season-ahead: each season predicted by models trained only on earlier seasons, from features as of the week before. The closing line is a benchmark, never an input.</p>
       ${table("all", "All games")}${table("playoffs", CFB ? "Bowl and playoff games" : "Playoff games", "Few games, so the differences here are mostly noise.")}
-      ${table("lines", "Games with a closing line", prov ? `Line providers: ${esc(prov)}. ESPN's older lines are a consensus; newer ones are DraftKings.` : "")}
+      ${table("lines", "Games with a closing line", "Older lines are a consensus; newer ones come from a single sportsbook.")}
       ${seasons ? `<h3 class="mc-bt-h">By season (log loss)</h3><div class="tbl-wrap"><table><thead><tr><th class="l nosort">Season</th><th class="nosort">Games</th><th class="nosort">Elo</th><th class="nosort">Adj. pts</th><th class="nosort">Kalman</th><th class="nosort">Linear</th><th class="nosort">Net</th><th class="nosort">Blend</th><th class="nosort">Net weight</th></tr></thead><tbody>${seasons}</tbody></table></div>` : ""}
     </details>`;
   }

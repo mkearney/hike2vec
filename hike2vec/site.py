@@ -63,7 +63,7 @@ def structured(*, title: str, desc: str, url: str, image: str | None, S: dict, l
     else:
         page["about"] = [{"@type": "SportsOrganization", "name": n} for n in ABOUT.values()]
     site = {"@type": "WebSite", "@id": site_id, "url": f"{SITE_URL}/", "name": "hike2vec",
-            "description": "Football ratings and forecasts from free public data.", "inLanguage": "en"}
+            "description": "Free football ratings and forecasts built from play-by-play data.", "inLanguage": "en"}
     return {"@context": "https://schema.org", "@graph": [site, page, *graph_extra]}
 
 
@@ -124,9 +124,9 @@ THEME_BTN = ('<button class="icon-btn" id="theme" title="Toggle theme" aria-labe
              'width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/>'
              '<path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg></button>')
 LEAGUES = {
-    "nfl": {"name": "NFL", "full": "the NFL", "src": "ESPN",
+    "nfl": {"name": "NFL", "full": "the NFL",
             "blurb": "Ratings, quarterbacks, players, forecasts and playoff odds."},
-    "cfb": {"name": "College", "full": "Division I college football", "src": "ESPN",
+    "cfb": {"name": "College", "full": "Division I college football",
             "blurb": "Every FBS and FCS team: ratings, quarterbacks, players, forecasts and College Football Playoff odds."},
 }
 PRO_LEAGUES = ("nfl",)
@@ -180,9 +180,9 @@ def league_page(league: str, S: dict | None = None) -> str:
   </header>
   <main class="wrap" id="app">{crawl_summary(league, S)}<div class="loading">Loading…</div></main>
   <footer class="wrap footer">
-    <span>hike2vec · {L['full']} · refreshed daily · free public data: {L['src']}</span>
+    <span>hike2vec · {L['full']} · refreshed daily · free, no ads</span>
     <span class="updated" id="updated">{("Updated " + html.escape(str(S["updated"]))) if S.get("updated") else ""}</span>
-    <a href="https://github.com/mkearney/hike2vec">source</a>
+    <a href="https://github.com/mkearney/hike2vec">open source</a>
   </footer>
   <div id="tooltip" class="tooltip" role="tooltip"></div>
   {brand.templates()}
@@ -266,7 +266,7 @@ def chooser_page(summaries: dict | None = None) -> str:
     <section class="choose-hero">
       {brand.mark("hero-mark")}
       <h1>Football ratings and forecasts</h1>
-      <p class="sub">Every NFL team and every Division I college team gets a new rating soon after each of its games ends. Every play since 2008 is scored in expected points, and the same models forecast games, value quarterbacks and skill players, and play out the rest of the season for playoff odds. All of it runs on free public data. Each forecast uses only what was known before kickoff, and the models are graded on seasons they never saw.</p>
+      <p class="sub">Every NFL team and every Division I college team gets a new rating soon after each of its games ends. Every play since 2008 is scored in expected points, and the same models forecast games, value quarterbacks and skill players, and play out the rest of the season for playoff odds. Each forecast uses only what was known before kickoff, and the models are graded on seasons they never saw. The site is free and has no ads, and all of the code is open source <a href="https://github.com/mkearney/hike2vec">on GitHub</a>.</p>
     </section>
     <section class="choices">{cards}
     </section>
@@ -277,7 +277,7 @@ def chooser_page(summaries: dict | None = None) -> str:
       <a class="how-more" href="{first}/#/method">Read the full method →</a>
     </section>
   </main>
-  <footer class="wrap footer"><span>hike2vec · free public data only</span><a href="https://github.com/mkearney/hike2vec">source</a></footer>
+  <footer class="wrap footer"><span>hike2vec · free, no ads</span><a href="https://github.com/mkearney/hike2vec">open source</a></footer>
   <script>
   (() => {{
     const root = document.documentElement;
@@ -342,7 +342,7 @@ def team_page(league: str, t: dict, updated: str | None = None) -> str:
     <table><tbody>{table}</tbody></table>
     <p class="muted small">{"Updated " + e(str(updated)) + ". " if updated else ""}Power is how many points {e(name)} would beat {AVG_TEAM[league]} by on a neutral field (0 = average). EPA per play is expected points added: offense higher is better, defense lower is better.</p>
   </main>
-  <footer class="wrap footer"><span>hike2vec · {L['full']}</span><a href="https://github.com/mkearney/hike2vec">source</a></footer>
+  <footer class="wrap footer"><span>hike2vec · {L['full']}</span><a href="https://github.com/mkearney/hike2vec">open source</a></footer>
 </body>
 </html>
 '''
@@ -398,9 +398,10 @@ def write_crawl_files(summaries: dict, teams: dict[str, list[str]] | None = None
                                            f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}</urlset>\n')
     lines = ["# hike2vec", "",
              "> Daily NFL and Division I college football power ratings, game forecasts, quarterback and player values, team "
-             "style identities, and playoff odds (the NFL playoffs and the College Football Playoff), built only from free public "
-             "data (ESPN). Every forecast uses only what was known before kickoff, and "
-             "the models are graded on seasons they never saw, against closing betting lines.",
+             "style identities, and playoff odds (the NFL playoffs and the College Football Playoff), built from play-by-play "
+             "and box score data. Every forecast uses only what was known before kickoff, and "
+             "the models are graded on seasons they never saw, against closing betting lines. "
+             "Free, no ads, and open source.",
              "", "## Leagues", ""]
     for lg, L in LEAGUES.items():
         S = summaries.get(lg, {})
@@ -421,5 +422,5 @@ def write_crawl_files(summaries: dict, teams: dict[str, list[str]] | None = None
               "- EPA: expected points added, the change in expected points across a play.",
               "- SOS: the average Power of the opponents a team has faced.",
               "- Win probabilities: P(win) = Φ(predicted margin / σ).", "",
-              "## Source", "", "- [Code and full method](https://github.com/mkearney/hike2vec)", ""]
+              "## Source", "", "- [Open source: code and full method](https://github.com/mkearney/hike2vec)", ""]
     (SITE_ROOT / "llms.txt").write_text("\n".join(lines))
