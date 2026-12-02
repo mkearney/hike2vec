@@ -431,10 +431,14 @@
   const DGRP = { DL: ["DE", "DT", "NT", "DL", "EDGE"], LB: ["LB", "OLB", "ILB", "MLB"], DB: ["CB", "S", "SS", "FS", "DB", "SAF", "NB"] };
   async function viewPlayers(_, params) {
     const d = await get("players.json");
-    if (params.get("team")) PF.team = params.get("team");
+    if (params.has("team")) PF.team = params.get("team");  // "?team=" clears it
+    // A team link (#/players?team=X) opens that team's list: its own heading and no long intro, so the table is the
+    // first thing on a phone screen.
+    const tv = params.get("team");
     app.innerHTML = `
-      <div class="page-head"><div><h1>Players</h1>
-        <p class="sub">${d.season} season. EPA (expected points added) is how much a play changes the points a team can expect to score. It goes to the passer on dropbacks, the ball carrier on designed runs, and the receiver on targets. Value is EPA per play above the league average, shrunk toward a typical backup until there's enough sample. Impact is points per game above that backup. Defenders get credit for the plays the play-by-play says they made, plus a quarter credit for tackles that stop a play. Play-by-play can't see coverage or blocking, so rarely targeted cornerbacks and linemen who eat double teams look worse than they are.${CFB ? " College play text names tacklers only from 2025." : ""} Offensive linemen get box-score lines only.</p></div>${art("neural")}</div>
+      <div class="page-head"><div>${tv ? `<h1>${esc(tv)} players</h1>
+        <p class="sub">${d.season} season. <a href="#/team/${slugify(tv)}">Team page</a> · <a href="#/players?team=">All players</a></p></div></div>` : `<h1>Players</h1>
+        <p class="sub">${d.season} season. EPA (expected points added) is how much a play changes the points a team can expect to score. It goes to the passer on dropbacks, the ball carrier on designed runs, and the receiver on targets. Value is EPA per play above the league average, shrunk toward a typical backup until there's enough sample. Impact is points per game above that backup. Defenders get credit for the plays the play-by-play says they made, plus a quarter credit for tackles that stop a play. Play-by-play can't see coverage or blocking, so rarely targeted cornerbacks and linemen who eat double teams look worse than they are.${CFB ? " College play text names tacklers only from 2025." : ""} Offensive linemen get box-score lines only.</p></div>${art("neural")}</div>`}
       <div class="controls">${seg("pview", Object.entries(PV).map(([k, v]) => [k, v.label]), PF.view)}
         <select id="pteam" aria-label="Team"><option value="">All teams</option>${Object.keys(TEAMS).sort().map((t) => `<option ${t === PF.team ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>
         <input type="search" id="pq" placeholder="Search players…" value="${esc(PF.q)}" style="width:200px" aria-label="Search players">
