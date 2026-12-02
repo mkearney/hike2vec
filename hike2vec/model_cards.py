@@ -172,7 +172,7 @@ def limits_blend(c: Ctx):
         gap = ln["blend"]["log_loss"] - ln["line"]["log_loss"]
         if gap > 0:
             return f"Closing lines still beat it, by {gap:.4f} log loss: they see injuries, weather, and news it doesn't."
-    return "Sees only public data: no weather, late injury news, or market moves."
+    return "Doesn't see weather, late injury news, or market moves."
 
 
 def perf_backtest(key):
@@ -253,7 +253,7 @@ def perf_draft(c: Ctx):
              f"pick order {b['spearman_pick']:.2f}."]
     ve = d.get("vs_espn") or {}
     if ve.get("espn") is not None:
-        notes.append(f"ESPN's final board, after the combine, orders its {num(ve['n'])} listed players at "
+        notes.append(f"An expert final big board, after the combine, orders its {num(ve['n'])} listed players at "
                      f"{ve['espn']:.2f} (this model {ve['model']:.2f}).")
     return {"kind": "oos", "tiles": [
         {"k": "AUC, drafted", "v": f"{m['auc_drafted']:.3f}", "h": "Ranks drafted above undrafted players. 1 is perfect, 0.5 is chance."},
@@ -274,7 +274,7 @@ def limits_draft(c: Ctx):
     bl = ((_pb(c).get("draft") or {}).get("vs_espn") or {}).get("blend") or {}
     base = "No offensive linemen (no individual stats), and no combine or interviews."
     if bl.get("drafts"):
-        return (f"{base} Blending it into ESPN's final board helped in {bl['wins']} of {bl['drafts']} drafts: "
+        return (f"{base} Blending it into an expert final board helped in {bl['wins']} of {bl['drafts']} drafts: "
                 "its job is the early-season board.")
     return base
 
@@ -402,7 +402,7 @@ CARDS = [
      "approach": {"cfb": ("Gradient-boosted regression (scikit-learn HistGradientBoosting) on the next score in the half "
                           "(+7 to −7). College gets its own model; overtime is left out."),
                   "*": "Gradient-boosted regression (scikit-learn HistGradientBoosting) on the next score in the half (+7 to −7)."},
-     "data": lambda c: f"Every ESPN play since 2008{plays(c)}.",
+     "data": lambda c: f"Play-by-play, every play since 2008{plays(c)}.",
      "features": "Down, distance, yard line, seconds left in the half, goal-to-go, two-minute warning.",
      "perf": perf_none("No out-of-sample test stored. Its value shows up through the ratings and forecasts built on it."),
      "eval": None,
@@ -455,26 +455,26 @@ CARDS = [
     {"id": "qb", "group": "players", "leagues": ALL, "name": "Quarterback value",
      "purpose": ("Each passer's value per play above league average before every game, the projected starter's gap to "
                  "the usual one, and, when the call hangs on a Questionable listing, each quarterback's chance to start."),
-     "approach": {"nfl": ("Half EPA per play (dropbacks and designed runs), half ESPN's Total QBR on the same scale, each "
+     "approach": {"nfl": ("Half EPA per play (dropbacks and designed runs), half Total QBR on the same scale, each "
                           "shrunk toward a prior worth 250 plays, set by draft slot: −0.10 first round, −0.20 rounds 2–3, "
                           "−0.30 otherwise. Last season counts 60%, the one before 36%. A starter listed Questionable "
                           "starts 61% of the time, a regular coming back with that listing 41%."),
-                  "cfb": ("Half EPA per play (dropbacks and quarterback runs), half ESPN's Total QBR on the same scale "
-                          "where ESPN has it, each shrunk toward a flat −0.08 prior worth 250 plays. Last season counts "
+                  "cfb": ("Half EPA per play (dropbacks and quarterback runs), half Total QBR on the same scale "
+                          "where it exists, each shrunk toward a flat −0.08 prior worth 250 plays. Last season counts "
                           "60%, the one before 36%.")},
-     "data": {"nfl": ("ESPN play-by-play and box scores (Total QBR) since 2008, NFL draft records, the injury report, "
-                      "depth charts. The Questionable odds come from nflverse's injury reports, 2016–2025."),
-              "cfb": ("ESPN play-by-play and box scores since 2008 (Total QBR for FBS games); depth charts where ESPN "
-                      "has them.")},
+     "data": {"nfl": ("Play-by-play and box scores (Total QBR) since 2008, NFL draft records, the injury report, "
+                      "depth charts. The Questionable odds come from archived injury reports, 2016–2025."),
+              "cfb": ("Play-by-play and box scores since 2008 (Total QBR for FBS games); depth charts where "
+                      "available.")},
      "features": {"nfl": ("Dropbacks (passes, sacks, scrambles), designed runs, EPA, Total QBR, draft slot, who started, "
                           "injury-report status."),
                   "cfb": "Dropbacks (passes and sacks), quarterback runs, EPA, Total QBR, who started."},
      "perf": perf_qb,
      "eval": eval_qb,
-     "limits": {"nfl": ("QBR is ESPN's own model, and its opponent adjustment may use opponents' full seasons, so older "
+     "limits": {"nfl": ("QBR is an outside model, and its opponent adjustment may use opponents' full seasons, so older "
                         "box scores can carry a little hindsight. The Questionable odds are fixed, not read from "
                         "practice reports."),
-                "cfb": ("College text doesn't flag scrambles, so they count as runs, not dropbacks. ESPN has no QBR "
+                "cfb": ("College text doesn't flag scrambles, so they count as runs, not dropbacks. There's no QBR "
                         "for FCS games, so those quarterbacks are valued on EPA alone.")},
      "inputs": ["ep"],
      "trained": ("data", "refit with every update"),
@@ -490,7 +490,7 @@ CARDS = [
      "purpose": "The chance an injured regular starter is back by a given week, for playoff odds.",
      "approach": ("Kaplan-Meier curve on every absence of an above-average regular since 2008, conditioned on weeks "
                   "already missed. Injured reserve means at least four weeks."),
-     "data": "ESPN game starters since 2008 and the current injury report.",
+     "data": "Game starters since 2008 and the current injury report.",
      "features": "Weeks missed so far, injured-reserve status, season-ending reports.",
      "perf": perf_none("Not backtested."),
      "eval": None,
@@ -502,7 +502,7 @@ CARDS = [
      "purpose": "Production in context for passers, runners, and receivers, in EPA per play and points per game.",
      "approach": ("EPA per play by role, shrunk toward a typical backup (250 dropbacks, 120 rushes, 80 targets of prior "
                   "weight). Impact is points per game above that backup."),
-     "data": "ESPN play-by-play and box scores since 2008.",
+     "data": "Play-by-play and box scores since 2008.",
      "features": "Dropbacks, designed runs, targets, and the EPA of each.",
      "perf": perf_none("Not evaluated: a measure of production, not a forecast."),
      "eval": None,
@@ -519,12 +519,12 @@ CARDS = [
                   "failed plays, at a quarter of their share. Pass breakups come from the box score at the average value "
                   "of an incompletion. Value is EPA per game, shrunk toward a below-average regular (6 games of prior "
                   "weight); Impact is points per game above a replacement-level player in the same position group."),
-     "data": "ESPN play-by-play and box scores. NFL since 2009; college since 2025, the first season its play text names tacklers again.",
+     "data": "Play-by-play and box scores. NFL since 2009; college since 2025, the first season its play text names tacklers again.",
      "features": "Sacks, interceptions, forced fumbles, QB hits, stops, and pass breakups, each with the EPA of its play.",
      "perf": perf_none("Not a forecast. Summed over a team's defenders, last season's values predict this season's team "
                        "defense better than box-score counts do (research/defense.md)."),
      "eval": None,
-     "limits": ("Public play-by-play doesn't show coverage or blocking, so cornerbacks who are rarely targeted and "
+     "limits": ("Play-by-play doesn't show coverage or blocking, so cornerbacks who are rarely targeted and "
                 "linemen who draw double teams are undersold, and the tackle weight was chosen on the same NFL seasons."),
      "inputs": ["ep", "adjusted"],
      "trained": ("data", "refit with every update"),
@@ -548,7 +548,7 @@ CARDS = [
      "purpose": "Conference title, playoff, and round-by-round odds for FBS teams from 10,000 simulated seasons.",
      "approach": ("Plays out the season with the game forecast and Kalman-sized strength shifts, then title games, "
                   "the committee stand-in, and the 12-team bracket."),
-     "data": "The game forecast, standings, schedule, and the bracket once ESPN lists it.",
+     "data": "The game forecast, standings, schedule, and the bracket once it's announced.",
      "features": "Every remaining game's win probability, records, conference title game slots.",
      "perf": perf_none("Not backtested."),
      "eval": None,
@@ -572,7 +572,7 @@ CARDS = [
     {"id": "draft", "group": "prospects", "leagues": CFB, "name": "Draft model",
      "purpose": "Each player's chance of being drafted next spring, and where: top 10, first round, top 100.",
      "approach": "Two stages of gradient boosting: the chance of being drafted, then the pick for drafted players.",
-     "data": "ESPN college stats, play-by-play, and bios since 2008; NFL drafts 2009–2026.",
+     "data": "College stats, play-by-play, and player bios since 2008; NFL drafts 2009–2026.",
      "features": ("Age, size, class, team and conference strength, per-game stats and shares of the team's production, "
                   "EPA by role, last season."),
      "perf": perf_draft,
@@ -584,7 +584,7 @@ CARDS = [
     {"id": "nfl_regular", "group": "prospects", "leagues": CFB, "name": "NFL regular model",
      "purpose": "Chance a player becomes an NFL regular: a box-score line in 34+ games of his first four seasons.",
      "approach": "Ridge logistic regression for the chance, Poisson regression for expected NFL games.",
-     "data": "College seasons since 2008 linked to NFL box scores by ESPN athlete id.",
+     "data": "College seasons since 2008 linked to NFL box scores by athlete id.",
      "features": "The draft model's college features, at a player's final college season.",
      "perf": perf_regular,
      "eval": eval_regular,
@@ -607,7 +607,7 @@ CARDS = [
     {"id": "proe", "group": "style", "leagues": ALL, "name": "Expected pass rate",
      "purpose": "The chance of a pass on each neutral-situation play, so pass rate over expected can be measured.",
      "approach": "Logistic regression, fit separately for each season.",
-     "data": "ESPN play-by-play since 2008: downs 1 to 3, score within 10, first three quarters.",
+     "data": "Play-by-play since 2008: downs 1 to 3, score within 10, first three quarters.",
      "features": "Down, distance, field position, time left in the half, score margin, two-minute warning.",
      "perf": perf_none("Not evaluated: fit and used within the same season, to describe tendencies."),
      "eval": None,
@@ -619,7 +619,7 @@ CARDS = [
      "purpose": "Describes how a team plays, separate from how good it is.",
      "approach": ("Tendencies shrunk by play count and compared within each season, varimax factor analysis into three "
                   "dimensions per side, k-means into five archetypes. Names written by hand."),
-     "data": "ESPN play-by-play, team-seasons since 2009.",
+     "data": "Play-by-play, team-seasons since 2009.",
      "features": style_feats,
      "perf": perf_none("Descriptive, not predictive: no out-of-sample test, and not an input to the game models."),
      "eval": None,

@@ -79,7 +79,7 @@ def build_summaries() -> dict:
     s = {lg: summary(lg) for lg in LEAGUES}
     first = next(iter(s.values()))
     s["home"] = {"desc": "Football power ratings, game forecasts, quarterback values, and playoff odds, updated as games "
-                         "finish, from free public data.", "stamp": first.get("stamp"), "iso": first.get("iso"),
+                         "finish. Free, no ads.", "stamp": first.get("stamp"), "iso": first.get("iso"),
                  "updated": first.get("updated")}
     return s
 
