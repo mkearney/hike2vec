@@ -30,6 +30,13 @@
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const isNum = (v) => v !== null && v !== undefined && !Number.isNaN(v);
   const fmt = (v, d = 1) => (isNum(v) ? Number(v).toFixed(d) : "–");
+  // update times are stored in UTC ("2026-12-02 01:10 UTC"); readers see Eastern time (Detroit): "Dec 1, 8:10 PM ET"
+  const etTime = (s) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(s || "");
+    if (!m) return s || "";
+    const t = new Date(Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5]));
+    return t.toLocaleString("en-US", { timeZone: "America/Detroit", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + " ET";
+  };
   const sgn = (v, d = 1) => (isNum(v) ? (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(d) : "–");
   const pct = (p, d = 0) => {
     if (!isNum(p)) return "–";
@@ -115,7 +122,7 @@
     if (RATINGS) return TEAMS;
     RATINGS = await get("ratings.json");
     RATINGS.teams.forEach((t) => { TEAMS[t.team] = t; });
-    const u = $("#updated"); if (u) u.textContent = `${RATINGS.label} · updated ${RATINGS.updated}`;
+    const u = $("#updated"); if (u) u.textContent = `${RATINGS.label} · updated ${etTime(RATINGS.updated)}`;
     return TEAMS;
   }
   async function style() { if (!STYLE) STYLE = await get("style.json", true); return STYLE; }
@@ -225,7 +232,7 @@
     app.innerHTML = `
       <div class="page-head"><div>
         <h1>${CFB ? "College Football" : "NFL"} Power Ratings</h1>
-        <p class="sub">${r.season} season · ${esc(r.label)} · updated ${esc(r.updated)}. Power is how many points a team would beat ${AVG} by on a neutral field (0 = average). It comes from the game model, a linear model blended with a small neural network.${CFB ? " FBS and FCS teams are rated on one scale." : ""}</p>
+        <p class="sub">${r.season} season · ${esc(r.label)} · updated ${esc(etTime(r.updated))}. Power is how many points a team would beat ${AVG} by on a neutral field (0 = average). It comes from the game model, a linear model blended with a small neural network.${CFB ? " FBS and FCS teams are rated on one scale." : ""}</p>
       </div>${art("vector")}</div>
       <div class="controls">
         <input type="search" id="q" placeholder="Search teams…" value="${esc(R.q)}" style="width:200px" aria-label="Search teams">
