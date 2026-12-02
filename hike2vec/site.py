@@ -13,6 +13,7 @@ import json
 from .config import SITE_ROOT
 
 from . import brand
+from .share import et_time
 
 LOGO = brand.logo()          # the logo, ⟨football⟩ hike2vec, as one SVG (it also holds the ball's gradient)
 ICON = brand.favicon()
@@ -210,7 +211,7 @@ def crawl_summary(league: str, S: dict) -> str:
     return f"""<section class="crawl">
     <h1>{L['name'] if league in PRO_LEAGUES else 'College football'} power ratings</h1>
     <p>{e(S.get("desc", ""))}</p>
-    <p>Updated {e(str(r.get("updated", "")))}. Power is how many points a team would beat {AVG_TEAM[league]} by on a neutral field (0 = average). Offense and defense are opponent-adjusted points scored and allowed per game. QB is the expected starter for the next game. SOS is the average Power of the opponents faced.</p>
+    <p>Updated {e(et_time(r.get("updated", "")))}. Power is how many points a team would beat {AVG_TEAM[league]} by on a neutral field (0 = average). Offense and defense are opponent-adjusted points scored and allowed per game. QB is the expected starter for the next game. SOS is the average Power of the opponents faced.</p>
     <table><thead><tr><th>Rank</th><th>Team</th><th>{"Division" if league in PRO_LEAGUES else "Conference"}</th><th>W-L</th><th>Power</th><th>Offense</th><th>Defense</th><th>QB</th><th>SOS</th></tr></thead>
     <tbody>{rows}</tbody></table>
     <p>Data: <a href="data/ratings.json">ratings.json</a>. Method: <a href="#/method">how it works</a>.</p>
@@ -340,7 +341,7 @@ def team_page(league: str, t: dict, updated: str | None = None) -> str:
     <p>{e(desc)}</p>
     <a class="open" href="../../#/team/{slug}">Open the full {e(name)} page: Power through the season, schedule, players, and injuries →</a>
     <table><tbody>{table}</tbody></table>
-    <p class="muted small">{"Updated " + e(str(updated)) + ". " if updated else ""}Power is how many points {e(name)} would beat {AVG_TEAM[league]} by on a neutral field (0 = average). EPA per play is expected points added: offense higher is better, defense lower is better.</p>
+    <p class="muted small">{"Updated " + e(et_time(updated)) + ". " if updated else ""}Power is how many points {e(name)} would beat {AVG_TEAM[league]} by on a neutral field (0 = average). EPA per play is expected points added: offense higher is better, defense lower is better.</p>
   </main>
   <footer class="wrap footer"><span>hike2vec · {L['full']}</span><a href="https://github.com/mkearney/hike2vec">open source</a></footer>
 </body>
