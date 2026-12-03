@@ -260,8 +260,38 @@ def test_team_pages(tmp_path, monkeypatch):
     assert 'href="../../#/team/wake-forest"' in page and "<h1>Wake Forest Demon Deacons</h1>" in page
     assert "<td>#1 in Division I</td>" in page and "<td>+0.284</td>" in page and "<td>95 percent</td>" in page
     assert "<td>#86 in Division I</td>" in (tmp_path / "cfb" / "team" / "south-dakota-state" / "index.html").read_text()
+    from PIL import Image
+    img = tmp_path / "cfb" / "team" / "wake-forest" / "share.png"
+    assert Image.open(img).size == (1200, 630)                    # each team page gets its own card
+    assert f'content="https://hike2vec.com/cfb/team/wake-forest/share.png?v={share.version(img)}"' in page
+    assert 'name="twitter:card" content="summary_large_image"' in page
     site.write_crawl_files({}, slugs)
     assert "/cfb/team/south-dakota-state/</loc>" in (tmp_path / "sitemap.xml").read_text()
+
+
+def test_share_image_url_follows_the_image(tmp_path, monkeypatch):
+    """The league page's preview image URL carries a hash of the image, so it changes whenever the picture does."""
+    import json
+
+    from hike2vec import share, site
+    monkeypatch.setattr(site, "SITE_ROOT", tmp_path)
+    monkeypatch.setattr(share, "SITE_ROOT", tmp_path)
+    d = tmp_path / "nfl" / "data"
+    d.mkdir(parents=True)
+
+    def publish(updated, leader):
+        (d / "ratings.json").write_text(json.dumps({"updated": updated, "label": "Week 13", "teams": [
+            {"rank": i + 1, "team": t, "power": 9.0 - i, "p_champ": 0.3 if t == leader else 0.1}
+            for i, t in enumerate([leader, "Chiefs", "Lions"])]}))
+        S = share.build()
+        page = site.league_page("nfl", S["nfl"])
+        return S["nfl"]["v"], page
+
+    v1, page = publish("2026-12-02 16:12 UTC", "Bills")
+    assert f'content="https://hike2vec.com/nfl/share.png?v={v1}"' in page and v1 == share.version(tmp_path / "nfl" / "share.png")
+    assert 'property="og:updated_time" content="2026-12-02T16:12:00Z"' in page
+    v2, _ = publish("2026-12-02 22:40 UTC", "Eagles")             # same day, new leader: new image, new URL
+    assert v2 != v1
 
 
 def test_return_curve_and_p_back():
