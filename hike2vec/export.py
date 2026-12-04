@@ -279,7 +279,7 @@ def publish(st: dict):
         so = sty["current"].get(t, {})
         sm = sim_by.get(t, {})
         rows.append({"rank": rank, "team": key[t], "slug": slug(key[t]), "id": t, "abbr": m.get("abbr"), "name": m.get("name"),
-                     "logo": m.get("logo"), "color": m.get("color"), "conf": m.get("conf"), "div": m.get("div"),
+                     "logo": m.get("logo"), "color": m.get("color"), "alt_color": m.get("alt"), "conf": m.get("conf"), "div": m.get("div"),
                      "w": w, "l": l, "t": ti, "power": _r(P[t], 2), "trend": _r(P[t] - prev_power[t], 2) if t in prev_power else None,
                      "off": _r(mu + blended(t, "pts_o"), 1), "def": _r(mu + blended(t, "pts_d"), 1),
                      "epa_o": _r(blended(t, "epa_o"), 3), "epa_d": _r(blended(t, "epa_d"), 3),
