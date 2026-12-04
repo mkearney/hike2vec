@@ -551,11 +551,18 @@
     app.innerHTML = `
       <div class="page-head"><div>${tv ? `<h1>${esc(tv)} players</h1>
         <p class="sub">${d.season} season. <a href="#/team/${slugify(tv)}">Team page</a> · <a href="#/players?team=">All players</a></p></div></div>` : `<h1>Players</h1>
-        <p class="sub">${d.season} season. EPA (expected points added) is how much a play changes the points a team can expect to score. It goes to the passer on dropbacks, the ball carrier on designed runs, and the receiver on targets.</p>
-        <p class="sub">Value is how good a player is per play. It's the player's EPA per play compared with the league average, so 0 is average. Until the player has enough plays, it's pulled toward what a typical backup does.</p>
-        <p class="sub">Impact is what that adds up to in a game the player plays. It starts with how far the player's Value is above a backup's, then multiplies by plays per game. A backup quarterback sits around −0.08 per dropback. So a starter at +0.10 is 0.18 points better on every dropback, and at 40 dropbacks a game that starter's Impact is about 7 points.</p>
-        <p class="sub">A player who's great on a few plays a game has a high Value and a small Impact. A quarterback a bit below average can still have a positive Impact, because the backup would be worse.</p>
-        <p class="sub">Defenders get credit for the plays the play-by-play says they made, plus a quarter credit for tackles that stop a play. Their Value is those points per game. Their Impact compares that with a below-average regular at the same position, so linemen are measured against linemen and safeties against defensive backs. Play-by-play can't see coverage or blocking, so rarely targeted cornerbacks and linemen who eat double teams look worse than they are.${CFB ? " College play text names tacklers only from 2025." : ""} Offensive linemen get box-score lines only.</p></div>${art("neural")}</div>`}
+        <p class="sub">${d.season} season.</p></div>${art("neural")}</div>
+      <div class="card defs"><dl>
+        <div class="def"><dt>EPA</dt><dd>Expected points added: how much a play changes the points a team can expect to score.</dd></div>
+        <div class="def"><dt>Value</dt><dd id="kval"></dd></div>
+        <div class="def"><dt>Impact</dt><dd id="kimp"></dd></div></dl>
+        <details><summary>How Value and Impact work</summary>
+          <p>EPA goes to the passer on dropbacks, the ball carrier on designed runs, and the receiver on targets. Until a player has enough plays, Value is pulled toward what a typical backup does.</p>
+          <p>A backup quarterback sits around −0.08 per dropback. A starter at +0.10 gains 0.18 points on each one, so 40 dropbacks a game is an Impact of about 7 points.</p>
+          <p>A player who's great on a few plays a game has a high Value and a small Impact. A quarterback a bit below average can still have a positive Impact, because the backup would be worse.</p>
+          <p>Defenders get credit for sacks, interceptions, forced fumbles, pass breakups, and QB hits, plus a quarter credit for tackles that stop a play. Play-by-play can't see coverage or blocking, so rarely targeted cornerbacks and linemen who draw double teams rate low.${CFB ? " College play text names tacklers only from 2025." : ""}</p>
+          <p>Offensive linemen get box-score lines only.</p>
+        </details></div>`}
       <div class="controls">${seg("pview", Object.entries(PV).map(([k, v]) => [k, v.label]), PF.view)}
         <select id="pteam" aria-label="Team"><option value="">All teams</option>${Object.keys(TEAMS).sort().map((t) => `<option ${t === PF.team ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>
         <input type="search" id="pq" placeholder="Search players…" value="${esc(PF.q)}" style="width:200px" aria-label="Search players">
@@ -563,7 +570,15 @@
         <label class="small muted"><input type="checkbox" id="pall" ${PF.everyone ? "checked" : ""}> everyone</label></div>
       <div class="card flush tbl-wrap"><table id="ptbl"></table></div>
       <p class="note" id="pnote"></p>`;
-    onSeg("pview", (v) => { PF.view = v; PF.sort = PV[v].sort; PF.dir = -1; $("#pgrp").hidden = v !== "def"; drawPlayers(d); });
+    // The key's Value and Impact rows follow the tab: defenders are measured per game, everyone else per play.
+    const setKey = () => {
+      const def = PF.view === "def", kv = $("#kval"), ki = $("#kimp");
+      if (!kv) return;
+      kv.textContent = def ? "Points per game from the plays a defender is credited with." : "A player's EPA per play above the league average. 0 is average.";
+      ki.textContent = def ? "Value above a below-average regular at the same position, in points per game." : "Points per game a player adds over a typical backup: Value above a backup's, times plays per game.";
+    };
+    setKey();
+    onSeg("pview", (v) => { PF.view = v; PF.sort = PV[v].sort; PF.dir = -1; $("#pgrp").hidden = v !== "def"; setKey(); drawPlayers(d); });
     $("#pgrp").addEventListener("change", (e) => { PF.grp = e.target.value; drawPlayers(d); });
     $("#pteam").addEventListener("change", (e) => { PF.team = e.target.value; drawPlayers(d); });
     $("#pq").addEventListener("input", (e) => { PF.q = e.target.value; drawPlayers(d); });
