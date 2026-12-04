@@ -240,7 +240,7 @@ def publish(st: dict):
         sim = playoffs.simulate(done_reg, rem, margin_fn, sigma, tau, S, n_sims=n_sims, official_seeds=official,
                                 played_post=played_post, back=back)
         sim["official"] = official
-        # each injured regular's chance of being back for his team's next game and for the wild-card round
+        # each injured regular's chance of being back for the team's next game and for the wild-card round
         wc = playoffs.round_dates(done_reg, rem)[0]
         for t, f in back.items():
             nxt = up[(up["season"] == S) & ((up["home_id"] == t) | (up["away_id"] == t))]
@@ -428,9 +428,9 @@ def _qb_points(M, meta, states, team, stq, ref) -> float:
 
 
 def _returns(st, G, up, S, teams) -> dict:
-    """Team -> f(date): the chance its injured regular starter is back by then. Weeks count from his first missed
-    game; he's known to be out through his latest missed game, through the next game when a report names the fill-in
-    as the starter, and for the season when a report calls it season-ending. Listed Questionable, he's back for the
+    """Team -> f(date): the chance its injured regular starter is back by then. Weeks count from the first missed
+    game; the starter is known to be out through the latest missed game, through the next game when a report names the fill-in
+    as the starter, and for the season when a report calls it season-ending. Listed Questionable, the starter is back for the
     next game with the same odds the game forecast uses (qb.P_RETURN_QUESTIONABLE), and the curve takes over after."""
     curve = st.get("qb_return")
     if curve is None:
@@ -646,7 +646,7 @@ def _players(st, key, TM) -> pd.DataFrame:
                   np.where(tab["fga"].fillna(0) > 0, "K", np.where(tab["punts"].fillna(0) > 0, "P", "DEF")))))
     tab["pos"] = tab["pos"].fillna(pd.Series(fb, index=tab.index))
     tab["team"] = tab["team_id"].map(key)
-    # defenders: EPA credited from the play text (defenders.py), this season, every team he played for
+    # defenders: EPA credited from the play text (defenders.py), this season, every team the player played for
     dv = defenders.build(st["P"], box, offense=st.get("finals"))
     cur = dv[dv["season"] == S].groupby("athlete_id")[["def_epa", "g"]].sum() if len(dv) else pd.DataFrame(columns=["def_epa", "g"])
     off_pos = {"QB", "RB", "FB", "WR", "TE", "K", "PK", "P", "LS", "OT", "G", "C", "OL", "T", "OG"}   # their tackles are on kicks

@@ -20,7 +20,7 @@ qq = q_base.merge(G[["event_id", "date"]], on="event_id").sort_values("date")
 qq["hist"] = qq.groupby("team")["qb_id"].transform(lambda s_: [list(s_.iloc[max(0, i - 9):i]) for i in range(len(s_))])
 x = x.merge(qq[["event_id", "team", "qb_id", "last_qb", "hist", "qb_val", "qb_delta"]].rename(columns={"team": "tid"}), on="event_id")
 x = x[x["pid"].notna() & x["qb_id"].notna()]
-# the listed QB's own team-game row: his team is the one whose recent starters include him
+# the listed QB's own team-game row: the QB's team is the one whose recent starters include that QB
 x = x[[p_ in h for p_, h in zip(x["pid"], x["hist"])]].drop_duplicates(["event_id", "pid"])
 x["case"] = np.where(x["pid"] == x["last_qb"], "starter questionable",
                      np.where([h[:-1].count(p_) >= 5 for h, p_ in zip(x["hist"], x["pid"])], "regular returning", None))

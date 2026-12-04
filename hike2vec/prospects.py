@@ -12,7 +12,7 @@ Data (free, public, all ESPN; draft.py):
 Labels
 * pick_now: the pick a player went at in the draft right after a season (draft year = season + 1). Earlier seasons of
   a future pick count as "not drafted this year", as do players who returned to school.
-* NFL regular: a box-score line in at least half of his team's regular-season games over his first four NFL seasons
+* NFL regular: a box-score line in at least half of the team's regular-season games over the first four NFL seasons
   (SUCCESS_G of 68). Undrafted players and players who never reach the NFL count as zero games.
 
 Offensive linemen have no individual box-score stats in public data, so they aren't on the board. Everything a model
@@ -88,7 +88,7 @@ def nfl_careers(drafts: pd.DataFrame, pro_ids: dict | None = None) -> pd.DataFra
     per = box.groupby(["athlete_id", "season"]).size().rename("g").reset_index()
     d = (drafts.dropna(subset=["athlete_id"]).assign(_d=drafts["overall"].notna()).sort_values(["_d", "year"])
          .drop_duplicates("athlete_id", keep="last"))
-    # NFL id: from the draft record, else the college bio's link to his NFL profile, else the same id
+    # NFL id: from the draft record, else the college bio's link to the player's NFL profile, else the same id
     nid = d["nfl_id"] if "nfl_id" in d else pd.Series(None, index=d.index, dtype=object)
     nid = nid.fillna(d["athlete_id"].map(pro_ids or {})).fillna(d["athlete_id"])
     d = d.assign(nfl_id=nid)[["athlete_id", "nfl_id", "year"]]
@@ -109,8 +109,8 @@ def _nk(x) -> str:
 
 def attach_class(T: pd.DataFrame, refresh: bool = False) -> pd.DataFrame:
     """Each player's high-school recruiting class (ESPN): by athlete id where ESPN links it, else by name, a class
-    up to two years before his first college season, and position group, only when exactly one recruit fits. A
-    player is draft-eligible three years after his class (the NFL's rule); yrs_hs counts the years since."""
+    up to two years before the player's first college season, and position group, only when exactly one recruit fits. A
+    player is draft-eligible three years after the recruit's class (the NFL's rule); yrs_hs counts the years since."""
     R = draft.recruits(range(draft.FIRST_CLASS, int(T["season"].max()) + 1), refresh_last=refresh).copy()
     R["rgrp"] = R["rec_pos"].map(POS_GROUP)
     first = T.groupby("athlete_id").agg(s0=("season", "min"), name=("name", "last"), grp=("grp", "last")).reset_index()
@@ -132,7 +132,7 @@ def attach_class(T: pd.DataFrame, refresh: bool = False) -> pd.DataFrame:
 def _add_defense(allp: pd.DataFrame, st: dict, seasons, teams) -> pd.DataFrame:
     """Defensive season totals from ESPN's stats pages (draft.season_defense): the larger of those and the box-score
     sums for players in the box scores, and a row for every defender the box scores never list (before 2023 they
-    list almost none). Such a player's games are his team's games that season."""
+    list almost none). Such a player's games are the team's games that season."""
     DF = draft.defense(seasons, refresh_last=st.get("mode") != "publish")
     DF = DF[DF["team_id"].isin(teams)].drop_duplicates(["athlete_id", "season"]).copy()
     # ESPN has no passes defensed for 2009-2015 (all zeros): unknown, not zero
@@ -206,7 +206,7 @@ def build_table(st: dict) -> pd.DataFrame:
     fallback = np.select(
         [z("db_n") > 30, z("rush_n") > z("tgt_n") + 10, z("tgt_n") > 10, z("fga") + z("punts") > 0,
          z("pd") + z("ints") > z("sacks") + z("tfl") / 2],
-        ["QB", "RB", "WR", "ST", "DB"], "LB")       # position from what he did, when ESPN has no bio
+        ["QB", "RB", "WR", "ST", "DB"], "LB")       # position from the player's stats, when ESPN has no bio
     T["grp"] = T["grp"].fillna(pd.Series(fallback, index=T.index))
     T = T[T["grp"] != "OL"].copy()
     for p in GROUPS:
@@ -241,7 +241,7 @@ def build_table(st: dict) -> pd.DataFrame:
     T["drafted"] = T["pick_now"].notna()
     car = nfl_careers(D, pro_ids)
     T = T.merge(car, on="athlete_id", how="left")
-    # his draft year: the year he was picked, else the last year ESPN listed him
+    # draft year: the year the player was picked, else the last year ESPN listed the player
     picked = (D.assign(_d=D["overall"].notna()).sort_values(["_d", "year"]).drop_duplicates("athlete_id", keep="last")
               [["athlete_id", "year"]].rename(columns={"year": "draft_year"}))
     T = T.merge(picked, on="athlete_id", how="left")
@@ -335,7 +335,7 @@ MU_AVG, SHRINK_P = float(np.log(262 / 130)), 0.05     # an average pick (log sca
 
 
 class DraftModel:
-    """Two stages ("hgb"): P(drafted in the next draft), and, learned from drafted players only, where he goes if he
+    """Two stages ("hgb"): P(drafted in the next draft), and, learned from drafted players only, where a player goes if
     is drafted (log of 262 / pick, with a normal error whose spread comes from the training residuals). Together
     they give P(pick <= k) for every k, an expected pick, and the board's draft score. The second stage sees
     only drafted players, so it spends all its capacity on order. "logit" is the simple-scout baseline: logistic
@@ -383,14 +383,14 @@ class DraftModel:
             kk = min(k, 262)
             out[f"p{k}"] = p * (1 - norm.cdf((np.log(262 / kk) - mu) / self.sd)) if k < 262 else p
         out[K_ALL] = p
-        # expected value of the pick: P(drafted) x the average pick value under his conditional pick distribution
+        # expected value of the pick: P(drafted) x the average pick value under the player's conditional pick distribution
         edges = np.log(262 / np.r_[PICKS - 0.5, 262.5])
         cdf = norm.cdf((edges[None, :] - mu[:, None]) / self.sd)
         probs = cdf[:, :-1] - cdf[:, 1:]
         probs = probs / probs.sum(1, keepdims=True)
         # the board's order: P(drafted) x (262 / pick)^2, with the "if drafted" projection pulled toward an average
         # pick for players unlikely to be drafted at all (it was learned from drafted players only, so it extrapolates
-        # for long shots). This weighs where he'd go about as much as whether he goes; in the backtest it beat the
+        # for long shots). This weighs where a player would go about as much as whether the player goes; in the backtest it beat the
         # expected value on a hoop2vec-style pick-value curve on draft order and first-round hits.
         ms = MU_AVG + (mu - MU_AVG) * p / (p + SHRINK_P)
         out["draft_value"] = p * np.exp(2 * ms)
@@ -626,10 +626,10 @@ LABELS = {"age": "Age on draft day", "ht": "Height", "wt": "Weight", "bmi": "Bui
           "prev_best_imp": "Last season's EPA impact", "prev_sh_main": "Last season's main share", "car_g": "Career games",
           "car_sacks": "Career sacks", "car_tfl": "Career tackles for loss", "car_pd_ints": "Career passes defensed + INTs",
           "car_tds": "Career touchdowns", "sh_main": "Share of the team's main job", **{f"pos_{p}": f"Position: {p}" for p in GROUPS},
-          "ped": "School's picks per draft (last 3)", "ped100": "School's top-100 picks per draft (last 3)", "ht_z": "Height for his position",
-          "wt_z": "Weight for his position", "bmi_z": "Build for his position", "main_g": "Main stat per game",
-          "main_g_pct": "Main stat per game vs his position", "sh_main_pct": "Main share vs his position",
-          "best_imp_pct": "EPA impact vs his position", "prev_main_pct": "Last season's main stat vs his position",
+          "ped": "School's picks per draft (last 3)", "ped100": "School's top-100 picks per draft (last 3)", "ht_z": "Height for position",
+          "wt_z": "Weight for position", "bmi_z": "Build for position", "main_g": "Main stat per game",
+          "main_g_pct": "Main stat per game vs position", "sh_main_pct": "Main share vs position",
+          "best_imp_pct": "EPA impact vs position", "prev_main_pct": "Last season's main stat vs position",
           "yrs_hs": "Years since high school", "ff_g": "Forced fumbles per game"}
 COMP_COLS = ["ht", "wt", "age", "cls", "team_net", "power", "sh_main", "best_imp", "sh_tgt", "sh_rush", "sh_rec_yds", "sh_tackles",
              "sh_sacks", "sh_tfl", "sh_pd", "db_val", "ypc", "ypr"]

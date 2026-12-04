@@ -47,7 +47,7 @@ def shrunk(n, epa_rel, role):
 
 
 def season_table(box: pd.DataFrame, rep: pd.DataFrame, season: int) -> pd.DataFrame:
-    """One row per player for a season (team = the team he played for most recently)."""
+    """One row per player for a season (team = the team the player played for most recently)."""
     b = box[box["season"] == season].copy()
     for c in SUM_COLS:
         if c not in b:

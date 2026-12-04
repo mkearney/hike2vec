@@ -2,8 +2,8 @@
 
 * Every NFL draft since 2009: each pick (overall, round, team) and every prospect ESPN listed that year, drafted or
   not, with ESPN's pre-draft overall rank, position rank and grade, and the combine measurements. Each prospect
-  carries his college athlete id, so a pick links exactly to his college box scores, and his NFL id (the same number
-  for recent players, a different one for many older ones) links him to NFL box scores.
+  carries the player's college athlete id, so a pick links exactly to the college box scores, and the NFL id (the same number
+  for recent players, a different one for many older ones) links the player to NFL box scores.
 * College bios: position, listed height and weight, date of birth and class for every player with real production.
 
 Everything is cached (gzip JSON) under data/cfb/raw/; a compact copy of what the models use is committed in
@@ -217,8 +217,8 @@ FIRST_CLASS = 2004
 
 
 def recruit_class(year: int, refresh: bool = False) -> pd.DataFrame:
-    """One recruiting class from ESPN: each recruit's name, position and grade, and his college athlete id where ESPN
-    links it (most players since 2016). A player can't be drafted until three years after his class."""
+    """One recruiting class from ESPN: each recruit's name, position and grade, and the recruit's college athlete id where ESPN
+    links it (most players since 2016). A player can't be drafted until three years after the recruit's class."""
     path = REC_DIR / f"{year}.json.gz"
     cols = ["class", "athlete_id", "rec_name", "rec_pos", "rec_grade"]
     if not refresh:

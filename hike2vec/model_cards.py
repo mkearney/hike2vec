@@ -483,7 +483,7 @@ CARDS = [
                  ("patch", "2026-11-27", NFL, "A quarterback no longer on the roster is never the projected starter."),
                  ("minor", "2026-12-01", ALL, "Quarterback runs count, half the value comes from Total QBR, and the "
                                               "baseline covers the last 12 starts."),
-                 ("minor", "2026-12-01", NFL, "A starter listed Questionable gets his historical chance to start, and "
+                 ("minor", "2026-12-01", NFL, "A starter listed Questionable gets the historical chance to start, and "
                                               "the next game is priced with both quarterbacks.")]},
 
     {"id": "qb_return", "group": "players", "leagues": NFL, "name": "Quarterback return odds",
@@ -582,7 +582,7 @@ CARDS = [
      "changes": [("new", "2026-11-27", CFB, "First release.")]},
 
     {"id": "nfl_regular", "group": "prospects", "leagues": CFB, "name": "NFL regular model",
-     "purpose": "Chance a player becomes an NFL regular: a box-score line in 34+ games of his first four seasons.",
+     "purpose": "Chance a player becomes an NFL regular: a box-score line in 34+ games of the first four seasons.",
      "approach": "Ridge logistic regression for the chance, Poisson regression for expected NFL games.",
      "data": "College seasons since 2008 linked to NFL box scores by athlete id.",
      "features": "The draft model's college features, at a player's final college season.",
