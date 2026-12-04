@@ -75,8 +75,16 @@ ESPN's NFL play text names who made each play. A sample:
     J.Flacco pass deep right intended for M.Crabtree INTERCEPTED by J.Bates at BLT 37.
 
 Parentheses after the result hold tacklers, or sackers on a sack. Brackets hold QB hits. `defenders.py` reads them and
-matches the names to box-score names, that game's first. A name two teammates share (the Jets had both Quinnen and
-Quincy Williams as "Q.Williams") is left uncredited rather than guessed. Against the box score, NFL 2008 to 2025:
+matches the names to box-score names, that game's first. Teammates can share an initial and a last name. The gamebook
+then gives one the bare initial and the other a longer one: "C.Heyward" and "Co.Heyward" for Cameron and Connor,
+"Q.Williams" and "Qu.Williams" for Quinnen and Quincy. A longer form that fits only one player settles the bare one in
+that game. When both forms still fit both players, as "Qu" does, the team-season's box scores decide, and only when
+one mapping clearly fits them better. Otherwise the name is left uncredited rather than guessed.
+
+Before 2026-12-04 every such name went uncredited. In 2022 and 2023 that cost 16 player-seasons more than a point of
+credited EPA each. Quinnen Williams's 12-sack 2022 season ranked 513th of 655 regulars, and it ranks 25th with the fix.
+Cam Heyward's 2022 went from 591st to 37th. Chris Jones lost 4 of 11 sacks in 2023 to Cam Jones. The table below
+predates the fix. Against the box score, NFL 2008 to 2025:
 
 | Credit | Box score total | From the text | Ratio | r by player-season |
 |---|---|---|---|---|

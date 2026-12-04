@@ -43,6 +43,39 @@ def test_shared_initial_is_not_guessed():
     assert defenders._find(R, "C.Mosley") == "3"
 
 
+def _game_rosters(players):
+    Rg = {}
+    for ev, team, name, aid in players:
+        Rg.setdefault((ev, team), parse.Roster()).add(name, aid)
+    return Rg
+
+
+def test_shared_name_settled_by_the_other_form_in_the_game():
+    # "Co" fits only Connor, so in the same game the bare "C" is Cameron
+    Rg = _game_rosters([("e1", "23", "Cameron Heyward", "cam"), ("e1", "23", "Connor Heyward", "con")])
+    parsed = [("e1", 2022, "23", [("C.Heyward", "sack")]), ("e1", 2022, "23", [("Co.Heyward", "tkl")])]
+    box = pd.DataFrame(columns=["event_id", "athlete_id", "tackles", "sacks", "qb_hits"])
+    sh = defenders.shared_names(parsed, Rg, box)
+    assert sh[("e1", "23", ("c", "heyward"))] == "cam"
+
+
+def test_shared_name_settled_by_the_box_score():
+    # "Q" and "Qu" both fit Quinnen and Quincy; the box score says which is which
+    players, parsed, box = [], [], []
+    for ev in ("e1", "e2", "e3"):
+        players += [(ev, "20", "Quinnen Williams", "qn"), (ev, "20", "Quincy Williams", "qc")]
+        parsed += [(ev, 2022, "20", [("Q.Williams", "sack")]), (ev, 2022, "20", [("Q.Williams", "hit")])]
+        parsed += [(ev, 2022, "20", [("Qu.Williams", "tkl")])] * 6
+        box += [(ev, "qn", 2.0, 1.0, 2.0), (ev, "qc", 6.0, 0.0, 0.0)]
+    box = pd.DataFrame(box, columns=["event_id", "athlete_id", "tackles", "sacks", "qb_hits"])
+    sh = defenders.shared_names(parsed, _game_rosters(players), box)
+    assert sh[(2022, "20", ("q", "williams"))] == "qn"
+    assert sh[(2022, "20", ("qu", "williams"))] == "qc"
+    # a box score that can't tell them apart leaves both uncredited
+    even = box.assign(tackles=4.0, sacks=0.5, qb_hits=1.0)
+    assert defenders.shared_names(parsed, _game_rosters(players), even) == {}
+
+
 def test_values_split_and_discount_tackles():
     C = pd.DataFrame([
         ("e1", 2025, "9", "a", "sack", 1.0, 2.0, True, "pass"),

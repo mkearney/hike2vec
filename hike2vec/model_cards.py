@@ -528,7 +528,9 @@ CARDS = [
                 "linemen who draw double teams are undersold, and the tackle weight was chosen on the same NFL seasons."),
      "inputs": ["ep", "adjusted"],
      "trained": ("data", "refit with every update"),
-     "changes": [("new", "2026-12-01", ALL, "First release.")]},
+     "changes": [("new", "2026-12-01", ALL, "First release."),
+                 ("patch", "2026-12-04", ALL, "Teammates who share an initial and last name, like Quinnen and Quincy "
+                  "Williams, get their own plays. They used to get none.")]},
 
     # ------------------------------------------------------------- playoffs
     {"id": "playoffs", "group": "post", "leagues": NFL, "name": "Playoff odds",
