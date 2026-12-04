@@ -85,7 +85,7 @@ def test_qb_games_counts_designed_runs_and_box_score_qbr():
     plays = [dict(base, kind="pass", epa=0.5, passer_id="Q", passer="J.Allen") for _ in range(12)]
     plays += [dict(base, kind="rush", epa=1.0, rusher_id="Q", rusher="J.Allen"),          # designed run: counts
               dict(base, kind="rush", epa=-1.0, rusher_id="R", rusher="J.Cook"),          # a running back: doesn't
-              dict(base, kind="pass", epa=-0.5, passer_id="R", passer="J.Cook")]          # his one trick pass
+              dict(base, kind="pass", epa=-0.5, passer_id="R", passer="J.Cook")]          # a one-off trick pass
     games = pd.DataFrame({"event_id": ["1"], "date": ["2026-09-07T17:00Z"]})
     box = pd.DataFrame({"event_id": ["1"], "athlete_id": ["Q"], "season": [2026], "qbr": [70.0], "pass_att": [12.0],
                         "sacked": [0.0], "rush_att": [1.0]})

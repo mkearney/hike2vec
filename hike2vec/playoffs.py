@@ -10,9 +10,9 @@
 * Bracket: since 2020 only the 1 seed gets a bye (2 v 7, 3 v 6, 4 v 5); before, the top two did. The top
   remaining seed plays the lowest one in the divisional round; the higher seed hosts every game until the Super
   Bowl, which is neutral. Games already played are locked in.
-* Injured starters: a team whose regular quarterback is hurt gets him back on a date drawn for each simulated season
-  from his chance of being back by then (qb.p_back). Every game from that date on, playoffs included, is priced with
-  him; every game before it with the fill-in.
+* Injured starters: a team whose regular quarterback is hurt gets that quarterback back on a date drawn for each simulated season
+  from the quarterback's chance of being back by then (qb.p_back). Every game from that date on, playoffs included, is priced with
+  the regular; every game before it with the fill-in.
 """
 from __future__ import annotations
 

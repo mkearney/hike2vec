@@ -348,7 +348,7 @@
         ${seg("view", views, R.view)}
       </div>
       <div class="card flush tbl-wrap"><table id="tbl" class="ratings-table"></table></div>
-      <p class="note">Red is the bottom, clear is the median, and blue is the top. ▲▼ = change in Power since the start of the week. QB = expected starter for the next game; the pill shows his value against the team's recent starters, in points per game. EPA is per play, relative to the league average.</p>`;
+      <p class="note">Red is the bottom, clear is the median, and blue is the top. ▲▼ = change in Power since the start of the week. QB = expected starter for the next game; the pill shows the starter's value against the team's recent starters, in points per game. EPA is per play, relative to the league average.</p>`;
     $("#q").addEventListener("input", (e) => { R.q = e.target.value; drawRatings(); });
     $("#conf").addEventListener("change", (e) => { R.conf = e.target.value; drawRatings(); });
     onSeg("view", (v) => { R.view = v; R.sort = "rank"; R.dir = 1; drawRatings(); });
@@ -375,7 +375,7 @@
         cols.push({ k, label, title, asc: inv, val: d === "r" ? (t) => t[k] ?? 99 : undefined, fmt: (t) => k === "power" ? `<b>${sgn(t[k])}</b>` : d === "r" ? (isNum(t[k]) ? `<b>${t[k]}</b>` : `<span class="faint">–</span>`) : d === "p" ? `<span class="heat" style="${heat(pctRank(dist, t[k]))}">${pct(t[k])}</span>`
           : `<span class="heat" style="${heat(pctRank(dist, t[k]), inv)}">${signed ? sgn(t[k], d) : fmt(t[k], d)}</span>` });
       });
-      if (R.view === "core") cols.push({ k: "qb", label: "QB", cls: "l hide-sm", asc: true, fmt: qbChip, title: "Expected starter for the next game. The pill shows how many points per game better or worse he is than the team's recent starters." });
+      if (R.view === "core") cols.push({ k: "qb", label: "QB", cls: "l hide-sm", asc: true, fmt: qbChip, title: "Expected starter for the next game. The pill shows how many points per game better or worse the starter is than the team's recent starters." });
     }
     sortTable($("#tbl"), rows, cols, R, drawRatings);
   }
@@ -468,7 +468,7 @@
       CFB ? stat("CFP", t.conf === "FBS" ? pct(t.p_playoffs) : "–", t.conf === "FBS" ? `title game ${pct(t.p_sb)} · win ${pct(t.p_champ, 1)}` : "FCS teams aren't eligible")
         : stat("Playoffs", pct(t.p_playoffs), `Super Bowl ${pct(t.p_sb)} · win ${pct(t.p_champ, 1)}`),
     ].join("");
-    const qbNote = t.qb ? `<div class="notice"><b>Quarterback:</b> ${esc(t.qb)} is the expected starter${t.qb_changed && t.qb_usual ? ` (${esc(t.qb_usual)} ${/^no longer/.test(t.qb_usual_status || "") ? "is no longer on the roster" : t.qb_usual_status && t.qb_usual_status !== "Active" ? `is listed ${esc(t.qb_usual_status)}` : "started the last game"})` : ""}.${isNum(t.qb_p) && t.qb_alt ? ` ${t.qb_status === "Questionable" ? `He's listed Questionable, and starters listed Questionable have started ${pct(t.qb_p)} of the time since 2016` : `${esc(t.qb_alt)} is listed Questionable, and regulars coming back with that listing have started ${pct(1 - t.qb_p)} of the time since 2016`}, so the next game is priced with ${esc(t.qb)} at ${pct(t.qb_p)} and ${esc(t.qb_alt)} at ${pct(1 - t.qb_p)}.` : ""} His value is ${sgn(t.qb_val, 3)} EPA per dropback vs an average starter${Math.abs(t.qb_pts || 0) >= 0.3 ? `, ${sgn(t.qb_pts)} points per game vs the team's recent starters` : ""}.${t.qb_reg ? ` ${esc(t.qb_reg)} (listed ${esc(t.qb_reg_status || "injured")}) has a ${pct(t.qb_reg_next)} chance to be back for the next game and ${pct(t.qb_reg_po)} by the playoffs, going by how fast injured starters have come back since 2008. The playoff odds play out both.` : ""}</div>` : "";
+    const qbNote = t.qb ? `<div class="notice"><b>Quarterback:</b> ${esc(t.qb)} is the expected starter${t.qb_changed && t.qb_usual ? ` (${esc(t.qb_usual)} ${/^no longer/.test(t.qb_usual_status || "") ? "is no longer on the roster" : t.qb_usual_status && t.qb_usual_status !== "Active" ? `is listed ${esc(t.qb_usual_status)}` : "started the last game"})` : ""}.${isNum(t.qb_p) && t.qb_alt ? ` ${t.qb_status === "Questionable" ? `${esc(t.qb)} is listed Questionable, and starters listed Questionable have started ${pct(t.qb_p)} of the time since 2016` : `${esc(t.qb_alt)} is listed Questionable, and regulars coming back with that listing have started ${pct(1 - t.qb_p)} of the time since 2016`}, so the next game is priced with ${esc(t.qb)} at ${pct(t.qb_p)} and ${esc(t.qb_alt)} at ${pct(1 - t.qb_p)}.` : ""} The expected starter's value is ${sgn(t.qb_val, 3)} EPA per dropback vs an average starter${Math.abs(t.qb_pts || 0) >= 0.3 ? `, ${sgn(t.qb_pts)} points per game vs the team's recent starters` : ""}.${t.qb_reg ? ` ${esc(t.qb_reg)} (listed ${esc(t.qb_reg_status || "injured")}) has a ${pct(t.qb_reg_next)} chance to be back for the next game and ${pct(t.qb_reg_po)} by the playoffs, going by how fast injured starters have come back since 2008. The playoff odds play out both.` : ""}</div>` : "";
     const sched = d.schedule.map((g) => gameLine(g, name)).join("");
     const pl = d.players.filter((p) => (p.db_n || 0) + (p.rush_n || 0) + (p.tgt_n || 0) >= 10).slice(0, 14).map((p) => {
       const best = ["db", "rush", "tgt"].filter((k) => p[k + "_n"]).sort((a, b) => (p[b + "_imp"] ?? -9) - (p[a + "_imp"] ?? -9))[0];
@@ -494,8 +494,8 @@
       ${idCards(d.identity, RATINGS.season)}
       <div class="section grid g2 top">
         <div class="card flush"><div style="padding:16px 20px 6px"><h2>Skill players <a class="small" style="font-weight:500" href="#/players?team=${encodeURIComponent(name)}">all players →</a></h2>
-          <p class="note" style="margin-top:-4px">Value = EPA per play above the league average in his main role, shrunk toward a typical backup. Impact = points per game above that backup.</p></div>
-          <div class="tbl-wrap"><table><thead><tr><th class="l nosort">Player</th><th class="nosort" title="Position.">Pos</th><th class="nosort" title="Plays in his main role: dropbacks, designed runs, or targets.">Plays</th><th class="nosort" title="Expected points added per play in his main role, compared with the league average.">Value</th><th class="nosort" title="Points per game he adds over a typical backup in that role.">Impact</th></tr></thead><tbody>${pl}</tbody></table></div></div>
+          <p class="note" style="margin-top:-4px">Value = EPA per play above the league average in the player's main role, shrunk toward a typical backup. Impact = points per game above that backup.</p></div>
+          <div class="tbl-wrap"><table><thead><tr><th class="l nosort">Player</th><th class="nosort" title="Position.">Pos</th><th class="nosort" title="Plays in the player's main role: dropbacks, designed runs, or targets.">Plays</th><th class="nosort" title="Expected points added per play in the player's main role, compared with the league average.">Value</th><th class="nosort" title="Points per game the player adds over a typical backup in that role.">Impact</th></tr></thead><tbody>${pl}</tbody></table></div></div>
         <div class="card flush"><div style="padding:16px 20px 6px"><h2>Seasons</h2><p class="note" style="margin-top:-4px">Net = adjusted points per game (offense minus defense) at the end of each season.</p></div>
           <div class="tbl-wrap"><table><thead><tr><th class="l nosort">Season</th><th class="nosort" title="Wins and losses.">W-L</th><th class="nosort" title="Adjusted points per game, offense minus defense, at the end of the season.">Net</th><th class="nosort hide-sm" title="Expected points added per play on offense minus per play allowed on defense.">EPA net</th><th class="l nosort">Postseason</th></tr></thead><tbody>${hist}</tbody></table></div></div>
       </div>
@@ -508,36 +508,36 @@
   // cls "stretch": the link covers its whole .linkrow, so a tap anywhere on a leaderboard row opens the player
   const playerLink = (p, teamSlug, cls = "") => `<a class="plink ${cls}" href="${playerHref(p, teamSlug)}"><b>${esc(p.name)}</b></a>`;
   // Column definitions (header popovers), in plain language. Value and Impact are worked through in the page intro.
-  const VAL = (per, n) => `Expected points added (EPA) per ${per}, compared with the league average, so 0 is average. Until he has enough ${n}, it's pulled toward what a typical backup does.`;
-  const IMP = (n) => `Points per game he adds over a typical backup: how far his Value is above a backup's, times his ${n} per game.`;
+  const VAL = (per, n) => `Expected points added (EPA) per ${per}, compared with the league average, so 0 is average. Until the player has enough ${n}, it's pulled toward what a typical backup does.`;
+  const IMP = (n) => `Points per game the player adds over a typical backup: how far the player's Value is above a backup's, times ${n} per game.`;
   const PV = {
     qb: { label: "Quarterbacks", min: (p) => (p.db_n || 0) >= 40, sort: "db_imp", cols: [
       ["db_n", "Dropbacks", 0, false, "Pass plays: throws, sacks, and scrambles."], ["db_val", "Value", 3, true, VAL("dropback", "dropbacks")],
-      ["db_imp", "Impact", 2, true, IMP("dropbacks")], ["db_epa", "EPA", 1, true, "Total expected points added on his dropbacks."],
+      ["db_imp", "Impact", 2, true, IMP("dropbacks")], ["db_epa", "EPA", 1, true, "Total expected points added on the player's dropbacks."],
       ["pass_cmp", "Cmp", 0, false, "Completions."], ["pass_att", "Att", 0, false, "Pass attempts."], ["pass_yds", "Yds", 0, false, "Passing yards."],
       ["pass_td", "TD", 0, false, "Touchdown passes."], ["pass_int", "Int", 0, false, "Interceptions thrown."], ["sacked", "Sk", 0, false, "Times sacked."],
       ["rush_yds", "Rush yds", 0, false, "Rushing yards."]] },
     rb: { label: "Running backs", min: (p) => (p.rush_n || 0) >= 25, sort: "rush_imp", pos: ["RB", "FB"], cols: [
-      ["rush_n", "Runs", 0, false, "Designed runs he carried. Quarterback scrambles count as dropbacks instead."], ["rush_val", "Value", 3, true, VAL("run", "runs")],
+      ["rush_n", "Runs", 0, false, "Designed runs the player carried. Quarterback scrambles count as dropbacks instead."], ["rush_val", "Value", 3, true, VAL("run", "runs")],
       ["rush_imp", "Impact", 2, true, IMP("runs")], ["rush_yds", "Yds", 0, false, "Rushing yards."], ["rush_td", "TD", 0, false, "Rushing touchdowns."],
-      ["tgt_n", "Targets", 0, false, "Passes thrown his way."], ["tgt_val", "Rec value", 3, true, "Expected points added per target, compared with the league average."],
+      ["tgt_n", "Targets", 0, false, "Passes thrown to the player."], ["tgt_val", "Rec value", 3, true, "Expected points added per target, compared with the league average."],
       ["rec_yds", "Rec yds", 0, false, "Receiving yards."], ["fum_lost", "Fum", 0, false, "Fumbles lost."]] },
     rec: { label: "Receivers", min: (p) => (p.tgt_n || 0) >= 15, sort: "tgt_imp", pos: ["WR", "TE"], cols: [
-      ["tgt_n", "Targets", 0, false, "Passes thrown his way."], ["tgt_val", "Value", 3, true, VAL("target", "targets")], ["tgt_imp", "Impact", 2, true, IMP("targets")],
+      ["tgt_n", "Targets", 0, false, "Passes thrown to the player."], ["tgt_val", "Value", 3, true, VAL("target", "targets")], ["tgt_imp", "Impact", 2, true, IMP("targets")],
       ["rec", "Rec", 0, false, "Catches."], ["rec_yds", "Yds", 0, false, "Receiving yards."], ["rec_td", "TD", 0, false, "Receiving touchdowns."],
-      ["tgt_epa", "EPA", 1, true, "Total expected points added on passes thrown his way."]] },
+      ["tgt_epa", "EPA", 1, true, "Total expected points added on passes thrown to the player."]] },
     def: { label: "Defense", min: (p) => (p.def_g || 0) >= 3, sort: "def_imp", def: true, cols: [
-      ["def_val", "Value", 2, true, "Points per game from the plays he's credited with: sacks, interceptions, forced fumbles, pass breakups, QB hits, and a quarter credit for tackles that stop a play. Until he has enough games, it's pulled toward a below-average regular."],
-      ["def_imp", "Impact", 2, true, "His Value minus what a below-average regular at his position makes (defensive line, linebacker, or defensive back), in points per game."],
-      ["def_epa", "EPA", 1, true, "Total points credited for the plays he made."], ["tackles", "Tkl", 0, false, "Tackles."], ["sacks", "Sacks", 1, false, "Sacks."],
-      ["tfl", "TFL", 0, false, "Tackles for loss: stops behind the line of scrimmage."], ["qb_hits", "QB hits", 0, false, "Hits on the quarterback as he throws."],
+      ["def_val", "Value", 2, true, "Points per game from the plays the player is credited with: sacks, interceptions, forced fumbles, pass breakups, QB hits, and a quarter credit for tackles that stop a play. Until the player has enough games, it's pulled toward a below-average regular."],
+      ["def_imp", "Impact", 2, true, "The player's Value minus what a below-average regular at the same position makes (defensive line, linebacker, or defensive back), in points per game."],
+      ["def_epa", "EPA", 1, true, "Total points credited for the plays the player made."], ["tackles", "Tkl", 0, false, "Tackles."], ["sacks", "Sacks", 1, false, "Sacks."],
+      ["tfl", "TFL", 0, false, "Tackles for loss: stops behind the line of scrimmage."], ["qb_hits", "QB hits", 0, false, "Hits on the quarterback while throwing."],
       ["ints", "Int", 0, false, "Interceptions."], ["pd", "PD", 0, false, "Passes defended: breakups and interceptions."], ["def_td", "TD", 0, false, "Defensive touchdowns."]] },
     k: { label: "Kickers", min: (p) => (p.fga || 0) + (p.xpa || 0) > 0, sort: "fgm", cols: [["fgm", "FGM", 0, false, "Field goals made."], ["fga", "FGA", 0, false, "Field goals attempted."],
       ["xpm", "XPM", 0, false, "Extra points made."], ["xpa", "XPA", 0, false, "Extra points attempted."]] },
   };
   // definitions by field, for the player page's season tables
   const PDEF = Object.assign(Object.fromEntries(Object.values(PV).flatMap((v) => v.cols.map((c) => [c[0], c[4]]))), {
-    rush_att: "Rushing attempts.", targets: "Passes thrown his way.",
+    rush_att: "Rushing attempts.", targets: "Passes thrown to the player.",
     rush_rel: "Expected points added per run, compared with that season's league average. It isn't pulled toward a backup.",
     tgt_rel: "Expected points added per target, compared with that season's league average. It isn't pulled toward a backup." });
   const PF = { view: "qb", sort: "db_imp", dir: -1, team: "", q: "", everyone: false, grp: "" };
@@ -552,9 +552,9 @@
       <div class="page-head"><div>${tv ? `<h1>${esc(tv)} players</h1>
         <p class="sub">${d.season} season. <a href="#/team/${slugify(tv)}">Team page</a> · <a href="#/players?team=">All players</a></p></div></div>` : `<h1>Players</h1>
         <p class="sub">${d.season} season. EPA (expected points added) is how much a play changes the points a team can expect to score. It goes to the passer on dropbacks, the ball carrier on designed runs, and the receiver on targets.</p>
-        <p class="sub">Value is how good a player is per play. It's his EPA per play compared with the league average, so 0 is average. Until he has enough plays, it's pulled toward what a typical backup does.</p>
-        <p class="sub">Impact is what that adds up to in a game he plays. It starts with how far his Value is above a backup's, then multiplies by how many plays he gets per game. A backup quarterback sits around −0.08 per dropback. So a starter at +0.10 is 0.18 points better on every dropback, and at 40 dropbacks a game his Impact is about 7 points.</p>
-        <p class="sub">A player who's great on a few plays a game has a high Value and a small Impact. A quarterback a bit below average can still have a positive Impact, because his backup would be worse.</p>
+        <p class="sub">Value is how good a player is per play. It's the player's EPA per play compared with the league average, so 0 is average. Until the player has enough plays, it's pulled toward what a typical backup does.</p>
+        <p class="sub">Impact is what that adds up to in a game the player plays. It starts with how far the player's Value is above a backup's, then multiplies by plays per game. A backup quarterback sits around −0.08 per dropback. So a starter at +0.10 is 0.18 points better on every dropback, and at 40 dropbacks a game that starter's Impact is about 7 points.</p>
+        <p class="sub">A player who's great on a few plays a game has a high Value and a small Impact. A quarterback a bit below average can still have a positive Impact, because the backup would be worse.</p>
         <p class="sub">Defenders get credit for the plays the play-by-play says they made, plus a quarter credit for tackles that stop a play. Their Value is those points per game. Their Impact compares that with a below-average regular at the same position, so linemen are measured against linemen and safeties against defensive backs. Play-by-play can't see coverage or blocking, so rarely targeted cornerbacks and linemen who eat double teams look worse than they are.${CFB ? " College play text names tacklers only from 2025." : ""} Offensive linemen get box-score lines only.</p></div>${art("neural")}</div>`}
       <div class="controls">${seg("pview", Object.entries(PV).map(([k, v]) => [k, v.label]), PF.view)}
         <select id="pteam" aria-label="Team"><option value="">All teams</option>${Object.keys(TEAMS).sort().map((t) => `<option ${t === PF.team ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>
@@ -608,11 +608,11 @@
       <div class="card"><div class="team-hero">${p.headshot ? `<img class="logo lg" style="border-radius:50%;object-fit:cover;background:var(--surface-2)" src="${esc(p.headshot)}" alt="" onerror="this.style.visibility='hidden'">` : logo(team, "lg")}
         <div class="meta"><h1>${esc(p.name)}</h1><div class="badges">${teamLink(d.team, team)}<span class="muted small">${bio}</span>${p.status && p.status !== "Active" ? `<span class="pill bad">${esc(p.status)}</span>` : ""}</div></div></div></div>
       ${tiles ? `<div class="section tiles">${tiles}</div><p class="note">${RATINGS.season} value: EPA per play above the league average, shrunk toward a typical backup.</p>` : ""}
-      ${dtile ? `<div class="section tiles">${dtile}</div><p class="note">${RATINGS.season} value: EPA credited per game for the plays he made (sacks, interceptions, forced fumbles, breakups, QB hits, a quarter credit for stops), shrunk toward a below-average regular. It can't see coverage or blocking.</p>` : ""}
+      ${dtile ? `<div class="section tiles">${dtile}</div><p class="note">${RATINGS.season} value: EPA credited per game for the plays the player made (sacks, interceptions, forced fumbles, breakups, QB hits, a quarter credit for stops), shrunk toward a below-average regular. It can't see coverage or blocking.</p>` : ""}
       ${block("Passing", [["pass_cmp", "Cmp", 0], ["pass_att", "Att", 0], ["pass_yds", "Yds", 0], ["pass_td", "TD", 0], ["pass_int", "Int", 0], ["sacked", "Sk", 0], ["db_n", "Dropbacks", 0], ["db_rel", "EPA/db vs avg", "s", "Expected points added per dropback, compared with that season's league average. It isn't pulled toward a backup."]])}
       ${block("Rushing", [["rush_att", "Att", 0], ["rush_yds", "Yds", 0], ["rush_td", "TD", 0], ["rush_rel", "EPA/run vs avg", "s"]])}
       ${block("Receiving", [["targets", "Tgt", 0], ["rec", "Rec", 0], ["rec_yds", "Yds", 0], ["rec_td", "TD", 0], ["tgt_rel", "EPA/tgt vs avg", "s"]])}
-      ${block("Defense", [["tackles", "Tkl", 0], ["sacks", "Sacks", 1], ["tfl", "TFL", 0], ["ints", "Int", 0], ["pd", "PD", 0], ["def_epa", "EPA", 1, "Total points credited for the plays he made."], ["def_pg", "EPA/g", 2, "Points credited per game, counting only games whose play-by-play names the tacklers."]])}
+      ${block("Defense", [["tackles", "Tkl", 0], ["sacks", "Sacks", 1], ["tfl", "TFL", 0], ["ints", "Int", 0], ["pd", "PD", 0], ["def_epa", "EPA", 1, "Total points credited for the plays the player made."], ["def_pg", "EPA/g", 2, "Points credited per game, counting only games whose play-by-play names the tacklers."]])}
       ${block("Kicking", [["fgm", "FGM", 0], ["fga", "FGA", 0]])}
       <p class="note">Box scores since 2008; EPA from play-by-play (player names in play text from 2009).</p>`;
   }
@@ -699,10 +699,10 @@
     draft: [["p10", "Top 10", "pct", "Chance of going in the top 10"], ["p32", "1st round", "pct", "Chance of going in the first round"],
       ["p100", "Top 100", "pct", "Chance of going in the top 100 (about three rounds)"], ["p300", "Drafted", "pct", "Chance of being drafted at all this spring"],
       ["espn", "Expert", "rank", "An expert big board's overall rank, where it has one (a benchmark, not a model input)"], ["comps", "Drafted comps", "comps", "Past drafted players at the same position with the closest college profile"]],
-    nfl: [["p_success", "NFL regular", "pct", "Chance of a box-score line in half his team's games over his first four NFL seasons"], ["exp_g", "Exp. games", 1, "Expected NFL games with a box-score line in his first four seasons"],
+    nfl: [["p_success", "NFL regular", "pct", "Chance of a box-score line in half the team's games over the first four NFL seasons"], ["exp_g", "Exp. games", 1, "Expected NFL games with a box-score line in the first four seasons"],
       ["p300", "Drafted", "pct"], ["comps", "Drafted comps", "comps"]],
-    stats: [["g", "G", 0], ["line", "Season", "line"], ["sh_main", "Main share", "share", "His share of the team's main job at his position: passing yards, carries, targets, sacks, tackles, or passes defensed"],
-      ["best_imp", "EPA impact", 2, "Points per game above a typical backup in his main role (offense)"], ["team_net", "Team", 1, "Team strength: adjusted points per game, offense minus defense"]],
+    stats: [["g", "G", 0], ["line", "Season", "line"], ["sh_main", "Main share", "share", "The player's share of the team's main job at that position: passing yards, carries, targets, sacks, tackles, or passes defensed"],
+      ["best_imp", "EPA impact", 2, "Points per game above a typical backup in the player's main role (offense)"], ["team_net", "Team", 1, "Team strength: adjusted points per game, offense minus defense"]],
   };
   async function viewProspects() {
     if (!CFB) { app.innerHTML = `<div class="card">Prospects are on the <a href="../cfb/#/prospects">college side</a>.</div>`; return; }
@@ -717,12 +717,12 @@
           ${show(p)}</div>`).join("")}</div>`;
     const tierCells = (p) => [p.p10, p.p32, p.p100].map((v, i) => `<span class="num db-p${i === 2 ? " lead" : ""}">${pct(v)}</span>`).join("");
     const tierHead = `<div class="odds-row db-row db-head pros-head"><span></span><span></span><span>Top 10</span><span>1st rd</span><span>Top 100</span></div>`;
-    const nflHead = `<div class="odds-row lb-row pros-head"><span class="span">Chance he becomes an NFL regular</span></div>`;
+    const nflHead = `<div class="odds-row lb-row pros-head"><span class="span">Chance of becoming an NFL regular</span></div>`;
     app.innerHTML = `
       <div class="page-head"><div><h1>${d.draft_year} NFL Draft Prospects</h1>
-        <p class="sub">Two models, built on every Division I player-season since 2008. The draft model predicts where college players get picked next spring. The NFL model predicts who becomes an NFL regular, meaning he shows up in the box score in at least half his team's games over his first ${d.window} seasons. Both are tested on drafts they never saw. The board uses stats only, so it's ready early in the season. An expert big board set after the combine orders the top picks better (see below). Offensive linemen have no individual stats, so they aren't on the board.</p></div>${art("neural")}</div>
-      <div class="grid g2 pros-pair">${top("board", "Projected draft order", "Ranked by the chance he's drafted and how high he'd go. Columns: chance of going in each range.", tierHead, tierCells, undefined, "db-row")}
-        ${top("p_success", "Best NFL bets", `Among players eligible for the ${d.draft_year} draft. A regular has a box-score line in half his team's games over his first ${d.window} NFL seasons.`, nflHead,
+        <p class="sub">Two models, built on every Division I player-season since 2008. The draft model predicts where college players get picked next spring. The NFL model predicts who becomes an NFL regular, meaning the player shows up in the box score in at least half the team's games over the first ${d.window} seasons. Both are tested on drafts they never saw. The board uses stats only, so it's ready early in the season. An expert big board set after the combine orders the top picks better (see below). Offensive linemen have no individual stats, so they aren't on the board.</p></div>${art("neural")}</div>
+      <div class="grid g2 pros-pair">${top("board", "Projected draft order", "Ranked by the chance a player is drafted and how high the player would go. Columns: chance of going in each range.", tierHead, tierCells, undefined, "db-row")}
+        ${top("p_success", "Best NFL bets", `Among players eligible for the ${d.draft_year} draft. A regular has a box-score line in half the team's games over the first ${d.window} NFL seasons.`, nflHead,
               (p) => `<span class="lb-bar"></span><span class="num" style="text-align:right;font-weight:600">${pct(p.p_success)}</span>`, (p) => p.eligible !== false)}</div>
       <div class="section controls">
         <input type="search" id="xq" placeholder="Search prospects or schools…" style="width:230px" value="${esc(XF.q)}" aria-label="Search prospects">
@@ -762,9 +762,9 @@
         if (f === "share") return `<td class="num">${isNum(x) ? pct(x) : "–"}</td>`;
         return `<td><span class="heat num" style="${heat(pctRank(dist[c], x))}">${c === "best_imp" || c === "team_net" ? sgn(x, f) : fmt(x, f)}</span></td>`;
       }).join("");
-      // the name opens his player page; the rest of the row, or the arrow, opens the details below it
+      // the name opens the player page; the rest of the row, or the arrow, opens the details below it
       const open = XOPEN.has(p.id);
-      return `<tr class="xrow" data-id="${esc(p.id)}" title="Click for details. The name opens his stats page."><td class="rankcol">${p.board}</td>
+      return `<tr class="xrow" data-id="${esc(p.id)}" title="Click for details. The name opens the player's stats page."><td class="rankcol">${p.board}</td>
         <td class="l">${playerLink(p)}<button type="button" class="xtog" aria-expanded="${open}" aria-label="${open ? "Hide" : "Show"} details for ${esc(p.name)}">${open ? "▾" : "▸"}</button>${p.eligible === false ? ` <span class="pill" title="Players can't be drafted until three years after high school">eligible ${p.elig_draft || "later"}</span>` : ""}<div class="small faint">${esc([p.bio_pos || p.pos, p.cls, p.ht, p.wt ? p.wt + " lbs" : null].filter(Boolean).join(" · "))}</div></td>
         <td class="l">${TEAMS[p.team] ? teamLink(p.team) : esc(p.team || "")}</td>${cells}</tr>`
         + (XOPEN.has(p.id) ? `<tr class="xdetail"><td colspan="${ncol}"><div class="xd">${prospectDetail(p)}</div></td></tr>` : "");
@@ -799,11 +799,11 @@
     const comps = (p.comps || []).map((c) => `<tr><td class="l">${esc(c.name)} <span class="faint small">${esc(c.team)} · ${c.season}</span></td><td class="num">#${c.pick}</td><td class="num">${isNum(c.nfl_g) ? c.nfl_g : `<span class="faint">–</span>`}</td></tr>`).join("");
     return `<p class="xd-link"><a href="${playerHref(p)}">${esc(p.name)}: season-by-season stats →</a></p><div class="grid g3" style="gap:18px">
       <div><h3>Draft range</h3>${tiers.map(([l, x]) => `<div class="odds-row"><span class="small">${l}</span><div class="pbar"><span style="width:${(100 * (x || 0)).toFixed(1)}%"></span></div><span class="num">${pct(x)}</span></div>`).join("")}
-        <p class="note">${isNum(p.espn) ? `The expert big board ranks him #${p.espn} overall.` : "Not on the expert big board yet."}</p></div>
-      <div><h3>This season</h3><p class="small">${esc(statLine(p)) || "–"}</p><p class="note">${p.g} games · ${isNum(p.sh_main) ? `${pct(p.sh_main)} of his team's main job at his position` : ""}${isNum(p.best_imp) ? ` · EPA impact ${sgn(p.best_imp, 2)} pts/game` : ""}</p>
+        <p class="note">${isNum(p.espn) ? `The expert big board ranks this player #${p.espn} overall.` : "Not on the expert big board yet."}</p></div>
+      <div><h3>This season</h3><p class="small">${esc(statLine(p)) || "–"}</p><p class="note">${p.g} games · ${isNum(p.sh_main) ? `${pct(p.sh_main)} of the team's main job at that position` : ""}${isNum(p.best_imp) ? ` · EPA impact ${sgn(p.best_imp, 2)} pts/game` : ""}</p>
         <p class="note">NFL regular: <b>${pct(p.p_success)}</b> · expected NFL games in four seasons: ${fmt(p.exp_g, 0)}</p></div>
-      <div><h3>Drafted comps</h3><p class="note" style="margin:-2px 0 8px">Past drafted players at his position with the closest final college season (size, age, team, share of the job, efficiency).</p>
-        <div class="tbl-wrap"><table><thead><tr><th class="l nosort">Player</th><th class="nosort">Pick</th><th class="nosort" title="NFL games with a box-score line in his first four seasons">NFL g</th></tr></thead><tbody>${comps || `<tr><td class="l faint" colspan="3">No comps.</td></tr>`}</tbody></table></div></div></div>`;
+      <div><h3>Drafted comps</h3><p class="note" style="margin:-2px 0 8px">Past drafted players at the same position with the closest final college season (size, age, team, share of the job, efficiency).</p>
+        <div class="tbl-wrap"><table><thead><tr><th class="l nosort">Player</th><th class="nosort">Pick</th><th class="nosort" title="NFL games with a box-score line in the first four seasons">NFL g</th></tr></thead><tbody>${comps || `<tr><td class="l faint" colspan="3">No comps.</td></tr>`}</tbody></table></div></div></div>`;
   }
   function prospectMethod(d) {
     const bt = d.backtest;
@@ -823,7 +823,7 @@
       <h2>How the prospect models work</h2>
       <div class="grid g2">
         <div class="card"><h2>Draft model</h2>
-          <p class="small muted">Two gradient-boosted stages. Gradient boosting builds one model out of hundreds of small decision trees. The first stage gives each player-season the chance he's drafted that spring. The second, trained only on drafted players, predicts where he goes. Together they give his chance of going in the top 10, the first round, or the top 100. The inputs are position, size, years since high school, class, per-game production, shares of the team's production, EPA per play, last season, career totals, team and conference strength, and his school's recent draft history. Players fewer than three years out of high school can't be drafted. Labels are real draft picks. College box scores have almost no defensive stats before 2023, so defenders' totals come from season stat tables. The board orders players by the chance he's drafted times (262 ÷ projected pick)², with long shots pulled toward an average pick. Backtest: drafts ${D.years[0]}–${D.years[1]}, each predicted from the season before by a model trained only on earlier drafts.</p>
+          <p class="small muted">Two gradient-boosted stages. Gradient boosting builds one model out of hundreds of small decision trees. The first stage gives each player-season the chance of being drafted that spring. The second, trained only on drafted players, predicts where the player goes. Together they give the chance of going in the top 10, the first round, or the top 100. The inputs are position, size, years since high school, class, per-game production, shares of the team's production, EPA per play, last season, career totals, team and conference strength, and the school's recent draft history. Players fewer than three years out of high school can't be drafted. Labels are real draft picks. College box scores have almost no defensive stats before 2023, so defenders' totals come from season stat tables. The board orders players by the chance of being drafted times (262 ÷ projected pick)², with long shots pulled toward an average pick. Backtest: drafts ${D.years[0]}–${D.years[1]}, each predicted from the season before by a model trained only on earlier drafts.</p>
           <div class="tbl-wrap"><table><thead><tr><th class="l nosort">Test (pooled)</th><th class="nosort">Model</th><th class="nosort">Baseline</th></tr></thead><tbody>
             ${row("Who gets drafted (AUC)", [D.model.auc_drafted, D.baseline.auc_drafted], 3)}
             ${row("Who goes in the first round (AUC)", [D.model.auc_first, D.baseline.auc_first], 3)}
@@ -843,7 +843,7 @@
           <div class="tbl-wrap"><table class="dbd"><thead><tr><th class="l nosort">Draft</th><th class="nosort picks">Picks</th><th class="nosort">AUC</th><th class="nosort">Model</th><th class="nosort">Baseline</th><th class="nosort">Expert final</th><th class="nosort">R1 hits</th></tr></thead><tbody>${per}</tbody></table></div></div>
       </div>
       ${S ? `<div class="section grid g2">
-        <div class="card"><h2>NFL model</h2><p class="small muted">Regularized logistic and Poisson models on the same features, from a player's final college season. Regularized means the weights are pulled toward zero, so the model doesn't chase noise. An NFL regular shows up in the box score in ${S.success_g}+ regular-season games over his first ${S.window} seasons. Classes ${S.years[0]}–${S.years[1]}, each predicted by a model trained on earlier classes.</p>
+        <div class="card"><h2>NFL model</h2><p class="small muted">Regularized logistic and Poisson models on the same features, from a player's final college season. Regularized means the weights are pulled toward zero, so the model doesn't chase noise. An NFL regular shows up in the box score in ${S.success_g}+ regular-season games over the first ${S.window} seasons. Classes ${S.years[0]}–${S.years[1]}, each predicted by a model trained on earlier classes.</p>
           <div class="tbl-wrap"><table><thead><tr><th class="l nosort">Test</th><th class="nosort">Model</th><th class="nosort">Baseline</th><th class="nosort">Draft slot</th></tr></thead><tbody>
             ${row("All players: log loss ↓", [S.model.ll_all, S.baseline.ll_all, null], 4, true)}
             ${row("All players: NFL regular (AUC)", [S.model.auc_all, S.baseline.auc_all, null], 3)}

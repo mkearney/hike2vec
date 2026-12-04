@@ -29,7 +29,7 @@ into one net number. Individual defenders don't appear anywhere.
 Splitting offense from defense makes things worse. Defense is less stable from year to year (r = 0.23 for adjusted
 points allowed, 0.35 for points scored), but the net rating already absorbs that.
 
-"Sat out" means a defender who played in the team's recent games, weighted by his snap share with a four-week
+"Sat out" means a defender who played in the team's recent games, weighted by that defender's snap share with a four-week
 half-life (the ratings' own), and didn't play in this one. Snap counts and injury reports come from nflverse, matched
 to ESPN games through nflverse's games file. In hindsight, a missing full-time defender costs about 1.0 point
 (standard error 0.2). The closing line moves about 0.25 points beyond the model for the same absences, so the market
@@ -50,7 +50,7 @@ that to 0.67 and still gains nothing.
 | Only departures known before the season (drafted, or a fourth season played) | −0.0002 | −0.0006 to +0.0003 | 8 of 14 |
 
 Production is tackles, plus tackles for loss, sacks, breakups, interceptions, and forced fumbles at higher weights,
-from ESPN's season stat pages (`history/cfb/defense/`). A player counts as back if he records a defensive stat for the
+from ESPN's season stat pages (`history/cfb/defense/`). A player counts as back if the player records a defensive stat for the
 same team the next season. That's hindsight, so only team-seasons with at least 25 listed defenders both years count.
 Some lists hold one to five players, which would fake a low returning share.
 
@@ -132,7 +132,7 @@ nose tackle who eats double teams. Both rank lower than they should.
 | 2025 | 45 percent | stats-crew style returns |
 | 2026 | all | "(#36 T.Durojaiye; #7 M.Bailey)", "QB hurried by", "broken up by" |
 
-So college values start in 2025, and a game counts for a player only if its text names at least ten of his defense's
+So college values start in 2025, and a game counts for a player only if its text names at least ten of that player's defense's
 tacklers. There's no college validation beyond the NFL one, since two seasons can't support it. Small-school players
 don't take over the top of the list: FCS players are 34 percent of the 2026 top 50 and 47 percent of all regulars.
 

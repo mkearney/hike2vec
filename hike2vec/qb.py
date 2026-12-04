@@ -3,14 +3,14 @@
 A quarterback's value is EPA per play above that season's league average, shrunk toward a below-average prior (most
 quarterbacks without a track record are backups or rookies). It blends two measures, half each:
 
-* EPA on his dropbacks (passes, sacks and scrambles) and on his designed runs, each measured against the league's
+* EPA on the quarterback's dropbacks (passes, sacks and scrambles) and designed runs, each measured against the league's
   average play of its kind. College text doesn't flag scrambles, so there every quarterback run counts as a run.
 * ESPN's Total QBR from the box score, weighted by the plays it covers and put on the EPA scale (about 76 QBR points
   per 1.0 EPA per play, fit from player-seasons). QBR credits the passer with what charting sees and play-by-play
   doesn't: drops, throwaways, pressure, yards after the catch. ESPN has college QBR for FBS games only.
 
 Past seasons count less: last season at 60 percent, the one before at 36 percent. The starter is the passer with the
-most dropbacks in the game; before a game that hasn't happened, he comes from the latest starter and the injury
+most dropbacks in the game; before a game that hasn't happened, the starter comes from the latest starter and the injury
 report. A starter listed Questionable doesn't always play, so the next game is priced with both quarterbacks, weighted
 by how often such starters have played (``P_START_QUESTIONABLE``, ``P_RETURN_QUESTIONABLE``).
 
@@ -32,7 +32,7 @@ DECAY = 0.6
 from .config import COLLEGE, ROOT
 
 K_SHRINK = 250.0       # plays of prior weight
-# EPA per play vs league average for a quarterback without a track record. NFL: set by where he was drafted
+# EPA per play vs league average for a quarterback without a track record. NFL: set by where the quarterback was drafted
 # (ESPN's draft records on the college side, 2009 on): first round -0.10, rounds two and three -0.20, anyone else
 # (later picks, undrafted, unknown) -0.30. Backups really are that much worse, and in the backtest these priors beat
 # the old flat -0.08 by 0.004 log loss. College: the flat -0.08.
@@ -178,7 +178,7 @@ class QBBook:
 
 
 def pregame(qg: pd.DataFrame, games: pd.DataFrame, priors: dict | None = None) -> tuple[pd.DataFrame, QBBook, dict]:
-    """For every team-game: the starter, his pre-game value, the recent-starter baseline and qb_delta.
+    """For every team-game: the starter, the starter's pre-game value, the recent-starter baseline and qb_delta.
     Also returns the book (values as of now) and each team's recent starter history."""
     book = QBBook(priors, qbr_scale(qg))
     starters = qg[qg["db"] > 0].sort_values("db", ascending=False).drop_duplicates(["event_id", "off"])
@@ -219,7 +219,7 @@ def baseline_now(book: QBBook, hist: dict, team: str, season: int) -> float:
 
 
 # ------------------------------------------------------------------ injured starters coming back
-# A team's regular starter: at least REG_MIN of its last REG_GAMES starts, including the latest one before he went out.
+# A team's regular starter: at least REG_MIN of its last REG_GAMES starts, including the latest one before the injury.
 REG_GAMES, REG_MIN = 8, 5
 # Return times are measured on above-average regulars only. Below-average regulars who lose the job often never get it
 # back that season (they were benched), and a player on the injury report wasn't benched.
@@ -233,9 +233,9 @@ SEASON_OVER = re.compile(r"season-ending|out for the season|for the (rest|remain
 
 
 def absences(qbp: pd.DataFrame, games: pd.DataFrame) -> pd.DataFrame:
-    """Every time a regular starter missed a game: how many calendar weeks until he started again that season
-    (back=True), or until the team's last game of the season (back=False, still out). qb_val is his value going into
-    his last start before the absence."""
+    """Every time a regular starter missed a game: how many calendar weeks until the starter started again that season
+    (back=True), or until the team's last game of the season (back=False, still out). qb_val is the starter's value going into
+    the last start before the absence."""
     g = games[games["home_pts"].notna()][["event_id", "date", "season"]]
     x = qbp[["event_id", "team", "qb_id", "qb_val"]].merge(g, on="event_id")
     x["date"] = pd.to_datetime(x["date"], utc=True)

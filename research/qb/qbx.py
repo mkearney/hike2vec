@@ -314,7 +314,7 @@ if want("ceiling"):
     # who: the previous game's starter instead of the one who actually started
     run("ceiling/who: last game's starter (naive)", q_base.assign(qb_val=q_base["qb_val_last"], qb_delta=q_base["qb_delta_last"]))
     run("ceiling/who: no QB change info (delta = 0)", q_base.assign(qb_delta=0.0))
-    # how good: the starter's value using the rest of his season too (hindsight, excluding this game)
+    # how good: the starter's value using the rest of the season too (hindsight, excluding this game)
     rows0 = game_rows({})
     tot = rows0.groupby(["pid", "season"])[["n", "e"]].sum()
     rows0 = rows0.merge(games_sorted[["event_id", "date"]], on="event_id").sort_values("date")

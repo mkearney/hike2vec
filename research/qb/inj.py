@@ -1,4 +1,4 @@
-"""How often does a team's regular starting QB start when the final injury report lists him Questionable / Doubtful?"""
+"""How often does a team's regular starting QB start when the final injury report lists that QB as Questionable / Doubtful?"""
 import os, pickle, sys
 import numpy as np, pandas as pd
 B = pickle.load(open(os.path.join(os.environ.get("WORK", "work"), "base.pkl"), "rb"))
@@ -22,7 +22,7 @@ q["prev"] = q.groupby("team")["qb_id"].shift(1)
 q["prev_season"] = q.groupby("team")["season"].shift(1)
 x = x.merge(q[["event_id", "qb_id", "prev", "prev_season", "season"]].rename(columns={"season": "s2"}), on="event_id")
 x = x[x["qb_id"].notna()]
-# keep rows where the listed QB plays for this team in this game (his team's event) and was the previous starter
+# keep rows where the listed QB plays for this team in this game (the QB's team's event) and was the previous starter
 x = x[(x["pid"] == x["prev"]) & (x["prev_season"] == x["s2"])].drop_duplicates(["event_id", "pid"])
 x["started"] = x["qb_id"] == x["pid"]
 print(x.groupby("report_status")["started"].agg(["size", "mean"]).round(3))

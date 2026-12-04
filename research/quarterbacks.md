@@ -15,7 +15,7 @@ Before trying fixes, I measured what perfect knowledge would be worth, in log lo
 |---|---|---|
 | Now: the actual starter, valued before the game | 0.6184 | |
 | Only last week's starter (no idea who actually starts) | 0.6278 | +0.0095 |
-| The actual starter's quality over the rest of his season (hindsight) | 0.6128 | −0.0055 |
+| The actual starter's quality over the rest of the season (hindsight) | 0.6128 | −0.0055 |
 
 Who starts matters most. Assuming last week's starter plays again costs 0.0095 overall and 0.037 in the 857 games
 where a team changed quarterbacks. The backtest always uses the quarterback who actually started, so it measures
@@ -60,7 +60,7 @@ Each row changes one thing in the quarterback value and reruns the backtest. Neg
 
 Total QBR is the one new signal that helps, and it's already in the ESPN box scores the site downloads. It covers
 every NFL game since 2008. QBR and EPA agree at the season level (r = 0.87), but QBR charts drops, throwaways, and
-pressure, so it separates a quarterback from his receivers a bit better. That shows up where it should: in games
+pressure, so it separates a quarterback from the receivers a bit better. That shows up where it should: in games
 where a team changed quarterbacks.
 
 One caution. QBR adjusts for opponent strength, and ESPN may compute that adjustment with opponents' full seasons, so

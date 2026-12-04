@@ -123,7 +123,7 @@ ROSTERS = HIST / "rosters"
 
 def store_rosters(rost: list[dict], season: int, day: dt.date | None = None) -> pd.DataFrame:
     """Every team's roster as ESPN lists it today, kept in history/<league>/rosters/<season>.parquet: one row per
-    team and player with the first and last day he was seen there. ESPN serves only today's rosters, so this is the
+    team and player with the first and last day the player was seen there. ESPN serves only today's rosters, so this is the
     only way to know later who was on a team before a season started (returning production, transfers, opt-outs).
     The daily refresh runs year-round, so the August rosters are in it."""
     day = day or today()
@@ -210,12 +210,12 @@ def project_starters(book: qb.QBBook, hist: dict, injuries: list[dict], qg: pd.D
     """Expected starting quarterback per team for the next game.
 
     In order: a quarterback ESPN's latest report says will start; the regular back from injury (the depth chart's QB1,
-    healthy, with more starts this season than the fill-in); the latest starter, if he's still on the roster and not
+    healthy, with more starts this season than the fill-in); the latest starter, if still on the roster and not
     listed out; the depth chart; whoever has thrown the most this season. With rosters (team -> athlete ids) a
     player no longer on the team is never picked, so a release or trade can't leave a stale starter.
 
     A Questionable listing leaves the next game's starter uncertain. If the pick is listed Questionable (and no
-    report names him the starter), he starts with probability qb.P_START_QUESTIONABLE and the next quarterback in line
+    report names that player the starter), the pick starts with probability qb.P_START_QUESTIONABLE and the next quarterback in line
     otherwise. If the regular coming back is listed Questionable, the fill-in stays the pick and the regular starts
     with probability qb.P_RETURN_QUESTIONABLE. Either way ``alt_id``, ``alt_val``, ``alt_delta`` and ``p_alt`` (the
     other quarterback's chance to start) describe the second scenario."""
@@ -233,8 +233,8 @@ def project_starters(book: qb.QBBook, hist: dict, injuries: list[dict], qg: pd.D
         named = [i["id"] for i in notes if WILL_START.search(i["detail"]) and not NOT_START.search(i["detail"])
                  and (not i.get("date") or now - pd.Timestamp(i["date"]) < pd.Timedelta(days=8))]
         cand = named[:1]
-        # the regular back from injury: the depth chart's QB1, if he has started more games this season than the
-        # latest starter and isn't listed out, gets the job back from the fill-in. Listed Questionable, he's the second
+        # the regular back from injury: the depth chart's QB1, if that QB has started more games this season than the
+        # latest starter and isn't listed out, gets the job back from the fill-in. Listed Questionable, the QB1 is the second
         # scenario instead: regulars in that spot have started 41 percent of the time.
         d1 = (depth.get(team) or [{}])[0].get("id")
         starts = pd.Series([p for s_, p in h if s_ == season]).value_counts()
@@ -270,7 +270,7 @@ def project_starters(book: qb.QBBook, hist: dict, injuries: list[dict], qg: pd.D
             av, _ = book.value(alt, season)
             res[team].update({"alt_id": alt, "alt_name": names.get(alt), "alt_val": av, "alt_delta": av - base,
                               "alt_status": status.get(alt), "p_alt": p_alt})
-        # the regular starter, if he's hurt and someone else is expected to start: the season simulation gives him a
+        # the regular starter, if hurt and someone else is expected to start: the season simulation gives the regular a
         # chance of coming back each week (qb.p_back). A healthy regular who isn't starting was benched: no comeback.
         reg, missed = _regular_out(h, season)
         if (reg and pick and reg != pick and on_team(reg) and status.get(reg) not in (None, "Active", "Suspended")):
@@ -284,8 +284,8 @@ def project_starters(book: qb.QBBook, hist: dict, injuries: list[dict], qg: pd.D
 
 
 def _regular_out(h: list[tuple[int, str]], season: int) -> tuple[str | None, int]:
-    """(the team's regular starter, games he has missed in a row) if he has missed its latest games this season.
-    He's the regular if he had qb.REG_MIN of the team's qb.REG_GAMES starts up to his last one."""
+    """(the team's regular starter, games missed in a row) if the starter has missed its latest games this season.
+    A QB is the regular with qb.REG_MIN of the team's qb.REG_GAMES starts up to that QB's last one."""
     ids = [p for _, p in h]
     for m in range(1, len(ids) - qb.REG_GAMES + 1):
         if h[-m][0] != season:          # an absence that started before this season doesn't count
