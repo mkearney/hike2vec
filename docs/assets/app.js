@@ -84,6 +84,90 @@
     tip.style.top = Math.min(ev.clientY + 14, innerHeight - tip.offsetHeight - 8) + "px";
   }
   const hideTip = () => tip.classList.remove("show");
+
+  // ---------------------------------------------------------------- column headers
+  // Definitions: a header's title shows in a popover, on hover with a mouse and on tap with a finger (the tap still
+  // sorts). The title moves to data-tip the first time, so the browser's own slower tooltip doesn't show as well.
+  const colTip = document.createElement("div");
+  colTip.className = "tooltip coltip";
+  colTip.setAttribute("role", "tooltip");
+  document.body.append(colTip);
+  let colTipTimer = 0, lastPointer = "mouse";
+  const headCell = (e) => (e.target.closest ? e.target.closest("thead th") : null);
+  function thDef(th) {
+    if (th.title) {
+      th.dataset.tip = th.title;
+      th.setAttribute("aria-description", th.title);
+      th.removeAttribute("title");
+    }
+    return th.dataset.tip || "";
+  }
+  function showColTip(th, ms) {
+    clearTimeout(colTipTimer);
+    const text = thDef(th);
+    if (!text) { hideColTip(); return; }
+    colTip.textContent = text;
+    colTip.style.left = "0px";   // measure at full width, then place
+    const r = th.getBoundingClientRect(), w = colTip.offsetWidth, h = colTip.offsetHeight;
+    colTip.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2))}px`;
+    colTip.style.top = `${r.bottom + h + 12 > innerHeight ? Math.max(8, r.top - h - 6) : r.bottom + 6}px`;
+    colTip.classList.add("show");
+    if (ms) colTipTimer = setTimeout(hideColTip, ms);
+  }
+  function hideColTip() { clearTimeout(colTipTimer); colTip.classList.remove("show"); }
+  document.addEventListener("pointerdown", (e) => { lastPointer = e.pointerType || "mouse"; if (!headCell(e)) hideColTip(); }, true);
+  document.addEventListener("pointerover", (e) => { const th = e.pointerType === "mouse" && headCell(e); if (th) showColTip(th); });
+  document.addEventListener("pointerout", (e) => {
+    const th = e.pointerType === "mouse" && headCell(e);
+    if (th && !th.contains(e.relatedTarget)) hideColTip();
+  });
+  // Capture phase: this runs before the header's own click handler redraws the table and takes the header away.
+  document.addEventListener("click", (e) => {
+    const th = e.isTrusted && lastPointer !== "mouse" && headCell(e);
+    if (th) showColTip(th, 5000);
+  }, true);
+
+  // Floating header: once a table's header row scrolls off the top, a copy stays pinned there until the table ends.
+  // CSS sticky can't do this: .tbl-wrap scrolls sideways for wide tables, and that traps a sticky header inside it.
+  const fhead = document.createElement("div");
+  fhead.className = "fhead";
+  fhead.hidden = true;
+  fhead.setAttribute("aria-hidden", "true");
+  document.body.append(fhead);
+  let fhSrc = null, fhKey = "", fhFrame = 0;
+  function floatHead() {
+    fhFrame = 0;
+    const bar = $(".topbar");
+    const top = bar && getComputedStyle(bar).position !== "static" ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
+    const tbl = $$(".tbl-wrap > table").find((t) => {
+      if (!t.tHead || !t.tHead.rows.length) return false;
+      const r = t.getBoundingClientRect();
+      return r.top < top && r.bottom > top + 2.5 * t.tHead.offsetHeight;   // its header is gone and rows still show
+    });
+    if (!tbl) { fhead.hidden = true; fhSrc = null; return; }
+    const wrap = tbl.parentElement, wr = wrap.getBoundingClientRect();
+    const tw = tbl.getBoundingClientRect().width;
+    const ws = [...tbl.tHead.rows[0].cells].map((c) => c.getBoundingClientRect().width);
+    const key = `${tw}|${ws}`;
+    if (fhSrc !== tbl.tHead || fhKey !== key) {
+      fhead.innerHTML = `<table class="${tbl.className}" style="width:${tw}px"><colgroup>${ws.map((w) => `<col style="width:${w}px">`).join("")}</colgroup>${tbl.tHead.outerHTML}</table>`;
+      fhSrc = tbl.tHead; fhKey = key;
+    }
+    fhead.style.top = `${top}px`;
+    fhead.style.left = `${wr.left + wrap.clientLeft}px`;
+    fhead.style.width = `${wrap.clientWidth}px`;
+    fhead.hidden = false;
+    fhead.scrollLeft = wrap.scrollLeft;
+  }
+  const queueHead = () => { if (!fhFrame) fhFrame = requestAnimationFrame(floatHead); };
+  document.addEventListener("scroll", (e) => { if (e.target !== fhead) { hideColTip(); queueHead(); } }, { capture: true, passive: true });
+  addEventListener("resize", queueHead);
+  new MutationObserver(queueHead).observe(app, { childList: true, subtree: true });
+  fhead.addEventListener("click", (e) => {   // a click on the copy sorts the real table
+    const th = e.target.closest("th"), src = fhSrc && th && fhSrc.rows[0].cells[th.cellIndex];
+    if (src) { src.click(); floatHead(); }
+  });
+
   const seg = (id, opts, cur) => `<div class="seg" id="${id}" role="group">${opts.map(([v, l]) => `<button data-v="${v}" class="${v === cur ? "on" : ""}">${esc(l)}</button>`).join("")}</div>`;
   function onSeg(id, fn) {
     $("#" + id).addEventListener("click", (e) => {
@@ -221,20 +305,32 @@
 
   // ================================================================ RATINGS
   const R = { sort: "rank", dir: 1, view: "core", conf: CFB ? "FBS" : "", q: "" };
+  const SR = "Success rate compared with the league average. A play is a success when it adds expected points, and +0.020 means 2 percentage points above average.";
   const RVIEWS = {
-    core: [["power", "Power", 1, false, `Points better than ${AVG} on a neutral field`, true], ["off", "Off", 1, false, "Adjusted points scored per game"],
-      ["def", "Def", 1, true, "Adjusted points allowed per game (lower is better)"], ["epa_o", "EPA/play O", 3, false, "Offensive EPA per play vs average, opponent-adjusted", true],
-      ["epa_d", "EPA/play D", 3, true, "EPA per play allowed vs average, opponent-adjusted (lower is better)", true], ["sos", "SOS", 1, false, "Average Power of opponents faced", true]],
-    offense: [["off", "Pts/g", 1, false, "Adjusted points scored per game"], ["epa_o", "EPA/play", 3, false, "", true], ["pass_o", "Pass EPA", 3, false, "EPA per dropback", true],
-      ["rush_o", "Run EPA", 3, false, "EPA per designed run", true], ["sr_o", "Success", 3, false, "Share of plays with positive EPA vs average", true]],
-    defense: [["def", "Pts/g", 1, true, "Adjusted points allowed per game"], ["epa_d", "EPA/play", 3, true, "", true], ["pass_d", "Pass EPA", 3, true, "EPA per dropback allowed", true],
-      ["rush_d", "Run EPA", 3, true, "EPA per run allowed", true], ["sr_d", "Success", 3, true, "Opponent success rate vs average", true]],
+    core: [["power", "Power", 1, false, `How many points this team would beat ${AVG} by on a neutral field. 0 is average.`, true],
+      ["off", "Off", 1, false, "Adjusted points scored per game: what this team would score against an average defense."],
+      ["def", "Def", 1, true, "Adjusted points allowed per game: what this team would allow against an average offense. Lower is better."],
+      ["epa_o", "EPA/play O", 3, false, "Expected points added per play on offense, compared with the league average and adjusted for opponents.", true],
+      ["epa_d", "EPA/play D", 3, true, "Expected points added per play allowed on defense, compared with the league average and adjusted for opponents. Lower is better.", true],
+      ["sos", "SOS", 1, false, "Strength of schedule: the average Power of the opponents faced.", true]],
+    offense: [["off", "Pts/g", 1, false, "Adjusted points scored per game: what this team would score against an average defense."],
+      ["epa_o", "EPA/play", 3, false, "Expected points added per play, compared with the league average and adjusted for opponents.", true],
+      ["pass_o", "Pass EPA", 3, false, "Expected points added per dropback, compared with the league average.", true],
+      ["rush_o", "Run EPA", 3, false, "Expected points added per designed run, compared with the league average.", true],
+      ["sr_o", "Success", 3, false, SR, true]],
+    defense: [["def", "Pts/g", 1, true, "Adjusted points allowed per game: what this team would allow against an average offense. Lower is better."],
+      ["epa_d", "EPA/play", 3, true, "Expected points added per play allowed, compared with the league average and adjusted for opponents. Lower is better.", true],
+      ["pass_d", "Pass EPA", 3, true, "Expected points added per dropback allowed, compared with the league average. Lower is better.", true],
+      ["rush_d", "Run EPA", 3, true, "Expected points added per designed run allowed, compared with the league average. Lower is better.", true],
+      ["sr_d", "Success", 3, true, `Opponents' ${SR[0].toLowerCase()}${SR.slice(1)} Lower is better.`, true]],
     outlook: CFB
-      ? [["rank_cfp", "CFP rank", "r", true, "The committee's latest ranking"], ["proj_w", "Proj. W", 1, false, "Projected wins before bowls, conference title game included"],
-        ["p_div", "Conf. title", "p", false, "Win the conference"], ["p_playoffs", "CFP", "p", false, "Make the 12-team College Football Playoff"],
-        ["p_bye", "Bye", "p", false, "A top-four seed"], ["p_sb", "Title game", "p", false, "Reach the national championship game"], ["p_champ", "Win it", "p", false]]
-      : [["proj_w", "Proj. W", 1, false, "Projected regular-season wins"], ["p_playoffs", "Playoffs", "p", false], ["p_div", "Division", "p", false],
-        ["p_bye", "1 seed", "p", false, "Top seed (the only bye)"], ["p_sb", "Super Bowl", "p", false, "Reach the Super Bowl"], ["p_champ", "Win it", "p", false]],
+      ? [["rank_cfp", "CFP rank", "r", true, "The committee's latest ranking."], ["proj_w", "Proj. W", 1, false, "Projected wins before bowls, conference title game included."],
+        ["p_div", "Conf. title", "p", false, "Chance to win the conference."], ["p_playoffs", "CFP", "p", false, "Chance to make the 12-team College Football Playoff."],
+        ["p_bye", "Bye", "p", false, "Chance of a top-four seed and a first-round bye."], ["p_sb", "Title game", "p", false, "Chance to reach the national championship game."],
+        ["p_champ", "Win it", "p", false, "Chance to win the national title."]]
+      : [["proj_w", "Proj. W", 1, false, "Projected regular-season wins."], ["p_playoffs", "Playoffs", "p", false, "Chance to make the playoffs."],
+        ["p_div", "Division", "p", false, "Chance to win the division."], ["p_bye", "1 seed", "p", false, "Chance of the top seed, the only bye."],
+        ["p_sb", "Super Bowl", "p", false, "Chance to reach the Super Bowl."], ["p_champ", "Win it", "p", false, "Chance to win the Super Bowl."]],
   };
   async function viewRatings() {
     await style();
@@ -263,23 +359,23 @@
     const q = R.q.toLowerCase();
     const rows = all.filter((t) => inConf(t, R.conf) && (!q || (t.name + " " + t.abbr).toLowerCase().includes(q)));
     const cols = [
-      { k: "rank", label: "#", cls: "rankcol", asc: true, fmt: (t) => `${t.rank}${isNum(t.trend) && Math.abs(t.trend) >= 0.5 ? `<span class="mv ${t.trend > 0 ? "up" : "dn"}" title="Power change this week">${t.trend > 0 ? "▲" : "▼"}${Math.abs(t.trend).toFixed(1)}</span>` : ""}` },
+      { k: "rank", label: "#", cls: "rankcol", asc: true, title: "Rank by Power.", fmt: (t) => `${t.rank}${isNum(t.trend) && Math.abs(t.trend) >= 0.5 ? `<span class="mv ${t.trend > 0 ? "up" : "dn"}" title="Power change this week">${t.trend > 0 ? "▲" : "▼"}${Math.abs(t.trend).toFixed(1)}</span>` : ""}` },
       { k: "team", label: "Team", cls: "l", asc: true, fmt: (t) => teamLink(t.team, t) },
-      { k: "div", label: CFB ? "Conf" : "Div", cls: "l hide-sm faint", asc: true },
-      { k: "w", label: "W-L", fmt: (t) => `<span class="faint">${rec(t)}</span>`, val: (t) => t.w - t.l },
+      { k: "div", label: CFB ? "Conf" : "Div", cls: "l hide-sm faint", asc: true, title: CFB ? "Conference." : "Division." },
+      { k: "w", label: "W-L", title: "Wins and losses.", fmt: (t) => `<span class="faint">${rec(t)}</span>`, val: (t) => t.w - t.l },
     ];
     if (R.view === "identity") {
       const tag = (b, i, c) => { const x = arch(b, i); return x ? `<span class="tag ${c}">${esc(x.name)}</span>` : `<span class="faint">–</span>`; };
-      cols.push({ k: "power", label: "Power", fmt: (t) => `<b>${sgn(t.power)}</b>` },
-        { k: "off_arch", label: "Offense identity", cls: "l", fmt: (t) => tag("offense", t.off_arch, "o"), val: (t) => (arch("offense", t.off_arch) || {}).name },
-        { k: "def_arch", label: "Defense identity", cls: "l", fmt: (t) => tag("defense", t.def_arch, "d"), val: (t) => (arch("defense", t.def_arch) || {}).name });
+      cols.push({ k: "power", label: "Power", title: RVIEWS.core[0][4], fmt: (t) => `<b>${sgn(t.power)}</b>` },
+        { k: "off_arch", label: "Offense identity", cls: "l", title: "The offense style this team plays most like, from its play-by-play. The Styles tab describes each one.", fmt: (t) => tag("offense", t.off_arch, "o"), val: (t) => (arch("offense", t.off_arch) || {}).name },
+        { k: "def_arch", label: "Defense identity", cls: "l", title: "The defense style this team plays most like, from its play-by-play.", fmt: (t) => tag("defense", t.def_arch, "d"), val: (t) => (arch("defense", t.def_arch) || {}).name });
     } else {
       RVIEWS[R.view].forEach(([k, label, d, inv, title, signed]) => {
         const dist = all.map((t) => t[k]).filter(isNum);
         cols.push({ k, label, title, asc: inv, val: d === "r" ? (t) => t[k] ?? 99 : undefined, fmt: (t) => k === "power" ? `<b>${sgn(t[k])}</b>` : d === "r" ? (isNum(t[k]) ? `<b>${t[k]}</b>` : `<span class="faint">–</span>`) : d === "p" ? `<span class="heat" style="${heat(pctRank(dist, t[k]))}">${pct(t[k])}</span>`
           : `<span class="heat" style="${heat(pctRank(dist, t[k]), inv)}">${signed ? sgn(t[k], d) : fmt(t[k], d)}</span>` });
       });
-      if (R.view === "core") cols.push({ k: "qb", label: "QB", cls: "l hide-sm", asc: true, fmt: qbChip });
+      if (R.view === "core") cols.push({ k: "qb", label: "QB", cls: "l hide-sm", asc: true, fmt: qbChip, title: "Expected starter for the next game. The pill shows how many points per game better or worse he is than the team's recent starters." });
     }
     sortTable($("#tbl"), rows, cols, R, drawRatings);
   }
@@ -399,9 +495,9 @@
       <div class="section grid g2 top">
         <div class="card flush"><div style="padding:16px 20px 6px"><h2>Skill players <a class="small" style="font-weight:500" href="#/players?team=${encodeURIComponent(name)}">all players →</a></h2>
           <p class="note" style="margin-top:-4px">Value = EPA per play above the league average in his main role, shrunk toward a typical backup. Impact = points per game above that backup.</p></div>
-          <div class="tbl-wrap"><table><thead><tr><th class="l nosort">Player</th><th class="nosort">Pos</th><th class="nosort">Plays</th><th class="nosort">Value</th><th class="nosort">Impact</th></tr></thead><tbody>${pl}</tbody></table></div></div>
+          <div class="tbl-wrap"><table><thead><tr><th class="l nosort">Player</th><th class="nosort" title="Position.">Pos</th><th class="nosort" title="Plays in his main role: dropbacks, designed runs, or targets.">Plays</th><th class="nosort" title="Expected points added per play in his main role, compared with the league average.">Value</th><th class="nosort" title="Points per game he adds over a typical backup in that role.">Impact</th></tr></thead><tbody>${pl}</tbody></table></div></div>
         <div class="card flush"><div style="padding:16px 20px 6px"><h2>Seasons</h2><p class="note" style="margin-top:-4px">Net = adjusted points per game (offense minus defense) at the end of each season.</p></div>
-          <div class="tbl-wrap"><table><thead><tr><th class="l nosort">Season</th><th class="nosort">W-L</th><th class="nosort">Net</th><th class="nosort hide-sm">EPA net</th><th class="l nosort">Postseason</th></tr></thead><tbody>${hist}</tbody></table></div></div>
+          <div class="tbl-wrap"><table><thead><tr><th class="l nosort">Season</th><th class="nosort" title="Wins and losses.">W-L</th><th class="nosort" title="Adjusted points per game, offense minus defense, at the end of the season.">Net</th><th class="nosort hide-sm" title="Expected points added per play on offense minus per play allowed on defense.">EPA net</th><th class="l nosort">Postseason</th></tr></thead><tbody>${hist}</tbody></table></div></div>
       </div>
       ${inj ? `<div class="section card"><h2>${CFB ? "Availability report" : "Injury report"}</h2><ul class="clean arrow">${inj}</ul><p class="note">Only the quarterback's status changes the forecast.</p></div>` : ""}`;
     lineChart($("#hist"), d.power.map(([w, p]) => ({ x: w <= REG_WEEKS ? `Wk ${w}` : "Now", y: p })), color, "Power");
@@ -411,22 +507,39 @@
   const playerHref = (p, teamSlug) => `#/player/${teamSlug || slugify(p.team)}/${p.id}`;
   // cls "stretch": the link covers its whole .linkrow, so a tap anywhere on a leaderboard row opens the player
   const playerLink = (p, teamSlug, cls = "") => `<a class="plink ${cls}" href="${playerHref(p, teamSlug)}"><b>${esc(p.name)}</b></a>`;
+  // Column definitions (header popovers), in plain language. Value and Impact are worked through in the page intro.
+  const VAL = (per, n) => `Expected points added (EPA) per ${per}, compared with the league average, so 0 is average. Until he has enough ${n}, it's pulled toward what a typical backup does.`;
+  const IMP = (n) => `Points per game he adds over a typical backup: how far his Value is above a backup's, times his ${n} per game.`;
   const PV = {
     qb: { label: "Quarterbacks", min: (p) => (p.db_n || 0) >= 40, sort: "db_imp", cols: [
-      ["db_n", "Dropbacks", 0], ["db_val", "Value", 3, true, "EPA per dropback above average, shrunk toward a backup"], ["db_imp", "Impact", 2, true, "Points per game above a typical backup"],
-      ["db_epa", "EPA", 1, true, "Total EPA on dropbacks"], ["pass_cmp", "Cmp", 0], ["pass_att", "Att", 0], ["pass_yds", "Yds", 0], ["pass_td", "TD", 0], ["pass_int", "Int", 0], ["sacked", "Sk", 0], ["rush_yds", "Rush yds", 0]] },
+      ["db_n", "Dropbacks", 0, false, "Pass plays: throws, sacks, and scrambles."], ["db_val", "Value", 3, true, VAL("dropback", "dropbacks")],
+      ["db_imp", "Impact", 2, true, IMP("dropbacks")], ["db_epa", "EPA", 1, true, "Total expected points added on his dropbacks."],
+      ["pass_cmp", "Cmp", 0, false, "Completions."], ["pass_att", "Att", 0, false, "Pass attempts."], ["pass_yds", "Yds", 0, false, "Passing yards."],
+      ["pass_td", "TD", 0, false, "Touchdown passes."], ["pass_int", "Int", 0, false, "Interceptions thrown."], ["sacked", "Sk", 0, false, "Times sacked."],
+      ["rush_yds", "Rush yds", 0, false, "Rushing yards."]] },
     rb: { label: "Running backs", min: (p) => (p.rush_n || 0) >= 25, sort: "rush_imp", pos: ["RB", "FB"], cols: [
-      ["rush_n", "Runs", 0], ["rush_val", "Value", 3, true, "EPA per run above average, shrunk"], ["rush_imp", "Impact", 2, true, "Points per game above a typical backup"],
-      ["rush_yds", "Yds", 0], ["rush_td", "TD", 0], ["tgt_n", "Targets", 0], ["tgt_val", "Rec value", 3, true], ["rec_yds", "Rec yds", 0], ["fum_lost", "Fum", 0]] },
+      ["rush_n", "Runs", 0, false, "Designed runs he carried. Quarterback scrambles count as dropbacks instead."], ["rush_val", "Value", 3, true, VAL("run", "runs")],
+      ["rush_imp", "Impact", 2, true, IMP("runs")], ["rush_yds", "Yds", 0, false, "Rushing yards."], ["rush_td", "TD", 0, false, "Rushing touchdowns."],
+      ["tgt_n", "Targets", 0, false, "Passes thrown his way."], ["tgt_val", "Rec value", 3, true, "Expected points added per target, compared with the league average."],
+      ["rec_yds", "Rec yds", 0, false, "Receiving yards."], ["fum_lost", "Fum", 0, false, "Fumbles lost."]] },
     rec: { label: "Receivers", min: (p) => (p.tgt_n || 0) >= 15, sort: "tgt_imp", pos: ["WR", "TE"], cols: [
-      ["tgt_n", "Targets", 0], ["tgt_val", "Value", 3, true, "EPA per target above average, shrunk"], ["tgt_imp", "Impact", 2, true, "Points per game above a typical backup"],
-      ["rec", "Rec", 0], ["rec_yds", "Yds", 0], ["rec_td", "TD", 0], ["tgt_epa", "EPA", 1, true]] },
+      ["tgt_n", "Targets", 0, false, "Passes thrown his way."], ["tgt_val", "Value", 3, true, VAL("target", "targets")], ["tgt_imp", "Impact", 2, true, IMP("targets")],
+      ["rec", "Rec", 0, false, "Catches."], ["rec_yds", "Yds", 0, false, "Receiving yards."], ["rec_td", "TD", 0, false, "Receiving touchdowns."],
+      ["tgt_epa", "EPA", 1, true, "Total expected points added on passes thrown his way."]] },
     def: { label: "Defense", min: (p) => (p.def_g || 0) >= 3, sort: "def_imp", def: true, cols: [
-      ["def_val", "Value", 2, true, "EPA credited per game (sacks, interceptions, forced fumbles, breakups, QB hits, and a quarter credit for stops), shrunk toward a below-average regular"],
-      ["def_imp", "Impact", 2, true, "Points per game above a replacement-level defender at his position group"], ["def_epa", "EPA", 1, true, "Total EPA credited"],
-      ["tackles", "Tkl", 0], ["sacks", "Sacks", 1], ["tfl", "TFL", 0], ["qb_hits", "QB hits", 0], ["ints", "Int", 0], ["pd", "PD", 0], ["def_td", "TD", 0]] },
-    k: { label: "Kickers", min: (p) => (p.fga || 0) + (p.xpa || 0) > 0, sort: "fgm", cols: [["fgm", "FGM", 0], ["fga", "FGA", 0], ["xpm", "XPM", 0], ["xpa", "XPA", 0]] },
+      ["def_val", "Value", 2, true, "Points per game from the plays he's credited with: sacks, interceptions, forced fumbles, pass breakups, QB hits, and a quarter credit for tackles that stop a play. Until he has enough games, it's pulled toward a below-average regular."],
+      ["def_imp", "Impact", 2, true, "His Value minus what a below-average regular at his position makes (defensive line, linebacker, or defensive back), in points per game."],
+      ["def_epa", "EPA", 1, true, "Total points credited for the plays he made."], ["tackles", "Tkl", 0, false, "Tackles."], ["sacks", "Sacks", 1, false, "Sacks."],
+      ["tfl", "TFL", 0, false, "Tackles for loss: stops behind the line of scrimmage."], ["qb_hits", "QB hits", 0, false, "Hits on the quarterback as he throws."],
+      ["ints", "Int", 0, false, "Interceptions."], ["pd", "PD", 0, false, "Passes defended: breakups and interceptions."], ["def_td", "TD", 0, false, "Defensive touchdowns."]] },
+    k: { label: "Kickers", min: (p) => (p.fga || 0) + (p.xpa || 0) > 0, sort: "fgm", cols: [["fgm", "FGM", 0, false, "Field goals made."], ["fga", "FGA", 0, false, "Field goals attempted."],
+      ["xpm", "XPM", 0, false, "Extra points made."], ["xpa", "XPA", 0, false, "Extra points attempted."]] },
   };
+  // definitions by field, for the player page's season tables
+  const PDEF = Object.assign(Object.fromEntries(Object.values(PV).flatMap((v) => v.cols.map((c) => [c[0], c[4]]))), {
+    rush_att: "Rushing attempts.", targets: "Passes thrown his way.",
+    rush_rel: "Expected points added per run, compared with that season's league average. It isn't pulled toward a backup.",
+    tgt_rel: "Expected points added per target, compared with that season's league average. It isn't pulled toward a backup." });
   const PF = { view: "qb", sort: "db_imp", dir: -1, team: "", q: "", everyone: false, grp: "" };
   const DGRP = { DL: ["DE", "DT", "NT", "DL", "EDGE"], LB: ["LB", "OLB", "ILB", "MLB"], DB: ["CB", "S", "SS", "FS", "DB", "SAF", "NB"] };
   async function viewPlayers(_, params) {
@@ -438,7 +551,11 @@
     app.innerHTML = `
       <div class="page-head"><div>${tv ? `<h1>${esc(tv)} players</h1>
         <p class="sub">${d.season} season. <a href="#/team/${slugify(tv)}">Team page</a> · <a href="#/players?team=">All players</a></p></div></div>` : `<h1>Players</h1>
-        <p class="sub">${d.season} season. EPA (expected points added) is how much a play changes the points a team can expect to score. It goes to the passer on dropbacks, the ball carrier on designed runs, and the receiver on targets. Value is EPA per play above the league average, shrunk toward a typical backup until there's enough sample. Impact is points per game above that backup. Defenders get credit for the plays the play-by-play says they made, plus a quarter credit for tackles that stop a play. Play-by-play can't see coverage or blocking, so rarely targeted cornerbacks and linemen who eat double teams look worse than they are.${CFB ? " College play text names tacklers only from 2025." : ""} Offensive linemen get box-score lines only.</p></div>${art("neural")}</div>`}
+        <p class="sub">${d.season} season. EPA (expected points added) is how much a play changes the points a team can expect to score. It goes to the passer on dropbacks, the ball carrier on designed runs, and the receiver on targets.</p>
+        <p class="sub">Value is how good a player is per play. It's his EPA per play compared with the league average, so 0 is average. Until he has enough plays, it's pulled toward what a typical backup does.</p>
+        <p class="sub">Impact is what that adds up to in a game he plays. It starts with how far his Value is above a backup's, then multiplies by how many plays he gets per game. A backup quarterback sits around −0.08 per dropback. So a starter at +0.10 is 0.18 points better on every dropback, and at 40 dropbacks a game his Impact is about 7 points.</p>
+        <p class="sub">A player who's great on a few plays a game has a high Value and a small Impact. A quarterback a bit below average can still have a positive Impact, because his backup would be worse.</p>
+        <p class="sub">Defenders get credit for the plays the play-by-play says they made, plus a quarter credit for tackles that stop a play. Their Value is those points per game. Their Impact compares that with a below-average regular at the same position, so linemen are measured against linemen and safeties against defensive backs. Play-by-play can't see coverage or blocking, so rarely targeted cornerbacks and linemen who eat double teams look worse than they are.${CFB ? " College play text names tacklers only from 2025." : ""} Offensive linemen get box-score lines only.</p></div>${art("neural")}</div>`}
       <div class="controls">${seg("pview", Object.entries(PV).map(([k, v]) => [k, v.label]), PF.view)}
         <select id="pteam" aria-label="Team"><option value="">All teams</option>${Object.keys(TEAMS).sort().map((t) => `<option ${t === PF.team ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>
         <input type="search" id="pq" placeholder="Search players…" value="${esc(PF.q)}" style="width:200px" aria-label="Search players">
@@ -460,7 +577,8 @@
       && (!V.pos || V.pos.includes(p.pos)) && (!V.def || isDef(p)) && (PF.view !== "k" || ["K", "PK"].includes(p.pos))
       && (PF.view !== "def" || !PF.grp || DGRP[PF.grp].includes(p.pos)));
     const cols = [{ k: "name", label: "Player", cls: "l", asc: true, fmt: (p) => playerLink(p) },
-      { k: "team", label: "Team", cls: "l", asc: true, fmt: (p) => teamLink(p.team) }, { k: "pos", label: "Pos", cls: "faint", asc: true }, { k: "g", label: "G" }];
+      { k: "team", label: "Team", cls: "l", asc: true, fmt: (p) => teamLink(p.team) }, { k: "pos", label: "Pos", cls: "faint", asc: true, title: "Position." },
+      { k: "g", label: "G", title: "Games played." }];
     V.cols.forEach(([k, label, dg, signed, title]) => {
       const dist = rows.map((r) => r[k]).filter(isNum);
       cols.push({ k, label, title, fmt: (p) => !isNum(p[k]) ? `<span class="faint">–</span>` : signed ? `<span class="heat" style="${heat(pctRank(dist, p[k]))}">${sgn(p[k], dg)}</span>` : fmt(p[k], dg) });
@@ -481,7 +599,7 @@
       const ks = keys.filter(([k]) => has(k));
       if (!ks.length) return "";
       const rows = C.filter((r) => ks.some(([k]) => isNum(r[k])));
-      return `<div class="section card flush"><div style="padding:16px 20px 6px"><h2>${title}</h2></div><div class="tbl-wrap"><table class="career"><thead><tr><th class="l nosort">Season</th><th class="l nosort">Team</th><th class="nosort">G</th>${ks.map(([, l, , t]) => `<th class="nosort" title="${esc(t || "")}">${l}</th>`).join("")}</tr></thead>
+      return `<div class="section card flush"><div style="padding:16px 20px 6px"><h2>${title}</h2></div><div class="tbl-wrap"><table class="career"><thead><tr><th class="l nosort">Season</th><th class="l nosort">Team</th><th class="nosort">G</th>${ks.map(([k, l, , t]) => `<th class="nosort" title="${esc(t || PDEF[k] || "")}">${l}</th>`).join("")}</tr></thead>
         <tbody>${rows.map((r) => `<tr><td class="l">${r.season}</td><td class="l">${TEAMS[r.team] ? teamLink(r.team) : esc(r.team || "")}</td><td>${r.g}</td>${ks.map(([k, , dg]) => `<td class="num">${dg === "s" ? sgn(r[k], 3) : fmt(r[k], dg)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></div>`;
     };
     const tiles = cur ? ["db", "rush", "tgt"].filter((k) => cur[k + "_n"]).map((k) => `<div class="tile"><span class="k">${{ db: "Per dropback", rush: "Per run", tgt: "Per target" }[k]}</span><span class="v num">${sgn(cur[k + "_val"], 3)}</span><span class="r">${cur[k + "_n"]} plays · ${sgn(cur[k + "_imp"], 2)} pts/g</span></div>`).join("") : "";
@@ -491,10 +609,10 @@
         <div class="meta"><h1>${esc(p.name)}</h1><div class="badges">${teamLink(d.team, team)}<span class="muted small">${bio}</span>${p.status && p.status !== "Active" ? `<span class="pill bad">${esc(p.status)}</span>` : ""}</div></div></div></div>
       ${tiles ? `<div class="section tiles">${tiles}</div><p class="note">${RATINGS.season} value: EPA per play above the league average, shrunk toward a typical backup.</p>` : ""}
       ${dtile ? `<div class="section tiles">${dtile}</div><p class="note">${RATINGS.season} value: EPA credited per game for the plays he made (sacks, interceptions, forced fumbles, breakups, QB hits, a quarter credit for stops), shrunk toward a below-average regular. It can't see coverage or blocking.</p>` : ""}
-      ${block("Passing", [["pass_cmp", "Cmp", 0], ["pass_att", "Att", 0], ["pass_yds", "Yds", 0], ["pass_td", "TD", 0], ["pass_int", "Int", 0], ["sacked", "Sk", 0], ["db_n", "Dropbacks", 0], ["db_rel", "EPA/db vs avg", "s", "EPA per dropback vs that season's league average (raw, not shrunk)"]])}
+      ${block("Passing", [["pass_cmp", "Cmp", 0], ["pass_att", "Att", 0], ["pass_yds", "Yds", 0], ["pass_td", "TD", 0], ["pass_int", "Int", 0], ["sacked", "Sk", 0], ["db_n", "Dropbacks", 0], ["db_rel", "EPA/db vs avg", "s", "Expected points added per dropback, compared with that season's league average. It isn't pulled toward a backup."]])}
       ${block("Rushing", [["rush_att", "Att", 0], ["rush_yds", "Yds", 0], ["rush_td", "TD", 0], ["rush_rel", "EPA/run vs avg", "s"]])}
       ${block("Receiving", [["targets", "Tgt", 0], ["rec", "Rec", 0], ["rec_yds", "Yds", 0], ["rec_td", "TD", 0], ["tgt_rel", "EPA/tgt vs avg", "s"]])}
-      ${block("Defense", [["tackles", "Tkl", 0], ["sacks", "Sacks", 1], ["tfl", "TFL", 0], ["ints", "Int", 0], ["pd", "PD", 0], ["def_epa", "EPA", 1, "EPA credited for the plays he made"], ["def_pg", "EPA/g", 2, "EPA credited per game, in games whose play text names the tacklers"]])}
+      ${block("Defense", [["tackles", "Tkl", 0], ["sacks", "Sacks", 1], ["tfl", "TFL", 0], ["ints", "Int", 0], ["pd", "PD", 0], ["def_epa", "EPA", 1, "Total points credited for the plays he made."], ["def_pg", "EPA/g", 2, "Points credited per game, counting only games whose play-by-play names the tacklers."]])}
       ${block("Kicking", [["fgm", "FGM", 0], ["fga", "FGA", 0]])}
       <p class="note">Box scores since 2008; EPA from play-by-play (player names in play text from 2009).</p>`;
   }
@@ -505,10 +623,10 @@
   async function viewCFP(d, params) {
     const by = params.get("by") || "top";
     const T = Object.fromEntries(d.teams.map((t) => [t.team, t]));
-    const header = `<tr><th class="l nosort">Team</th><th class="nosort l hide-sm">Conf</th><th class="nosort">W-L</th><th class="nosort" title="The committee's latest ranking">CFP</th>
-      <th class="nosort" title="Projected wins before bowls, conference title game included (10th to 90th percentile)">Proj. W</th><th class="nosort l hide-sm">Seed odds</th>
-      <th class="nosort" title="Win the conference">Conf.</th><th class="nosort">Playoff</th><th class="nosort hide-sm" title="A top-four seed">Bye</th><th class="nosort hide-sm" title="Reach the quarterfinals">QF</th>
-      <th class="nosort hide-sm" title="Reach the semifinals">SF</th><th class="nosort" title="Reach the title game">Final</th><th class="nosort">Win</th></tr>`;
+    const header = `<tr><th class="l nosort">Team</th><th class="nosort l hide-sm" title="Conference.">Conf</th><th class="nosort" title="Wins and losses.">W-L</th><th class="nosort" title="The committee's latest ranking.">CFP</th>
+      <th class="nosort" title="Projected wins before bowls, conference title game included. The small numbers are the 10th to 90th percentile.">Proj. W</th><th class="nosort l hide-sm" title="Chance of each seed, in order from the 1 seed (dark blue) to the 12 seed (orange).">Seed odds</th>
+      <th class="nosort" title="Chance to win the conference.">Conf.</th><th class="nosort" title="Chance to make the 12-team playoff.">Playoff</th><th class="nosort hide-sm" title="Chance of a top-four seed and a first-round bye.">Bye</th><th class="nosort hide-sm" title="Chance to reach the quarterfinals.">QF</th>
+      <th class="nosort hide-sm" title="Chance to reach the semifinals.">SF</th><th class="nosort" title="Chance to reach the title game.">Final</th><th class="nosort" title="Chance to win the national title.">Win</th></tr>`;
     const row = (t) => `<tr><td class="l">${teamLink(t.team)}</td><td class="l hide-sm faint small">${esc(t.conf || "")}</td><td class="faint">${rec(t)}</td><td>${isNum(t.rank_cfp) ? t.rank_cfp : `<span class="faint">–</span>`}</td>
       <td class="num">${fmt(t.proj_w)} <span class="faint small">${t.w_lo}–${t.w_hi}</span></td>
       <td class="l hide-sm"><div class="seedbar" title="${t.seeds.map((p, i) => `${i + 1}: ${pct(p)}`).join(" · ")}">${t.seeds.map((p, i) => `<i style="width:${p * 100}%;background:${SEEDC12[i]}"></i>`).join("")}</div></td>
@@ -517,10 +635,10 @@
     let tables;
     if (by === "conf") {
       const confs = [...new Set(d.teams.map((t) => t.conf))].sort((a, b) => (a === "Independent") - (b === "Independent") || a.localeCompare(b));
-      tables = confs.map((c) => `<div class="section card flush"><div style="padding:14px 20px 4px"><h2>${esc(c)}</h2></div><div class="tbl-wrap"><table>${header}<tbody>${d.teams.filter((t) => t.conf === c).sort(sortT).map(row).join("")}</tbody></table></div></div>`).join("");
+      tables = confs.map((c) => `<div class="section card flush"><div style="padding:14px 20px 4px"><h2>${esc(c)}</h2></div><div class="tbl-wrap"><table><thead>${header}</thead><tbody>${d.teams.filter((t) => t.conf === c).sort(sortT).map(row).join("")}</tbody></table></div></div>`).join("");
     } else {
       const top = d.teams.slice().sort(sortT).filter((t, i) => i < 25 || t.p_cfp >= 0.005);
-      tables = `<div class="section card flush"><div style="padding:14px 20px 4px"><h2>Contenders</h2></div><div class="tbl-wrap"><table>${header}<tbody>${top.map(row).join("")}</tbody></table></div></div>`;
+      tables = `<div class="section card flush"><div style="padding:14px 20px 4px"><h2>Contenders</h2></div><div class="tbl-wrap"><table><thead>${header}</thead><tbody>${top.map(row).join("")}</tbody></table></div></div>`;
     }
     const seedRow = (n, i) => `<div class="seedrow"><span class="seed">${i + 1}</span><span>${teamLink(n)}</span><span class="faint small">${T[n] ? rec(T[n]) : ""}${T[n] && isNum(T[n].rank_cfp) ? ` · CFP #${T[n].rank_cfp}` : ""}${i < 4 ? " · bye" : i < 8 ? " · hosts" : ""}</span></div>`;
     const today = `<div class="grid g2"><div class="card"><h2>Seeds 1–6</h2><div class="seedlist">${d.today.slice(0, 6).map(seedRow).join("")}</div></div>
@@ -541,15 +659,15 @@
     if (d.format === "cfp") return viewCFP(d, params);
     const by = params.get("by") || "conf";
     const T = Object.fromEntries(d.teams.map((t) => [t.team, t]));
-    const header = `<tr><th class="l nosort">Team</th><th class="nosort">W-L</th><th class="nosort" title="Projected regular-season wins (10th to 90th percentile)">Proj. W</th><th class="nosort l hide-sm">Seed odds</th>
-      <th class="nosort">Playoffs</th><th class="nosort">Division</th><th class="nosort hide-sm">1 seed</th><th class="nosort hide-sm">Div. round</th><th class="nosort hide-sm">Conf. game</th><th class="nosort">Super Bowl</th><th class="nosort">Win</th></tr>`;
+    const header = `<tr><th class="l nosort">Team</th><th class="nosort" title="Wins and losses.">W-L</th><th class="nosort" title="Projected regular-season wins. The small numbers are the 10th to 90th percentile.">Proj. W</th><th class="nosort l hide-sm" title="Chance of each seed, in order from the 1 seed (dark blue) to the 7 seed (orange).">Seed odds</th>
+      <th class="nosort" title="Chance to make the playoffs.">Playoffs</th><th class="nosort" title="Chance to win the division.">Division</th><th class="nosort hide-sm" title="Chance of the 1 seed, the only bye.">1 seed</th><th class="nosort hide-sm" title="Chance to reach the divisional round.">Div. round</th><th class="nosort hide-sm" title="Chance to reach the conference title game.">Conf. game</th><th class="nosort" title="Chance to reach the Super Bowl.">Super Bowl</th><th class="nosort" title="Chance to win the Super Bowl.">Win</th></tr>`;
     const row = (t) => `<tr><td class="l">${teamLink(t.team)}</td><td class="faint">${rec(t)}</td><td class="num">${fmt(t.proj_w)} <span class="faint small">${t.w_lo}–${t.w_hi}</span></td>
       <td class="l hide-sm"><div class="seedbar" title="${t.seeds.map((p, i) => `${i + 1}: ${pct(p)}`).join(" · ")}">${t.seeds.map((p, i) => `<i style="width:${p * 100}%;background:${SEEDC[i]}"></i>`).join("")}</div></td>
       ${["p_playoffs", "p_div", "p_bye", "p_r_div", "p_r_conf", "p_r_sb", "p_champ"].map((k, i) => `<td class="num ${[2, 3, 4].includes(i) ? "hide-sm" : ""}"><span class="heat" style="${heat(t[k] > 0 ? 0.5 + t[k] / 2 : null)}">${pct(t[k], k === "p_champ" ? 1 : 0)}</span></td>`).join("")}</tr>`;
     const groups = by === "div" ? Object.entries(d.divisions) : [["AFC", d.teams.filter((t) => t.conf === "AFC").map((t) => t.team)], ["NFC", d.teams.filter((t) => t.conf === "NFC").map((t) => t.team)]];
     const tables = groups.map(([g, names]) => {
       const rows = names.map((n) => T[n]).sort((a, b) => b.p_playoffs - a.p_playoffs || b.proj_w - a.proj_w);
-      return `<div class="section card flush"><div style="padding:14px 20px 4px"><h2>${esc(g)}</h2></div><div class="tbl-wrap"><table>${header}<tbody>${rows.map(row).join("")}</tbody></table></div></div>`;
+      return `<div class="section card flush"><div style="padding:14px 20px 4px"><h2>${esc(g)}</h2></div><div class="tbl-wrap"><table><thead>${header}</thead><tbody>${rows.map(row).join("")}</tbody></table></div></div>`;
     }).join("");
     const today = Object.entries(d.today).map(([c, lst]) => `<div class="card"><h2>${c}</h2><div class="seedlist">${lst.map((n, i) => `<div class="seedrow"><span class="seed">${i + 1}</span><span>${teamLink(n)}</span><span class="faint small">${rec(T[n])}${i === 0 ? " · bye" : ""}</span></div>`).join("")}</div></div>`).join("");
     const post = d.post.length ? `<div class="section card"><h2>Postseason</h2><div class="tbl-wrap"><table><tbody>${d.post.map((g) => `<tr><td class="l faint">${esc(g.round)}</td><td class="l">${teamLink(g.away)}</td><td>${isNum(g.away_pts) ? `${g.away_pts}-${g.home_pts}` : "@"}</td><td class="l">${teamLink(g.home)}</td><td class="faint">${dateFmt(g.date)}</td></tr>`).join("")}</tbody></table></div></div>` : "";
