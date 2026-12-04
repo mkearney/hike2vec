@@ -410,7 +410,7 @@
       console.error(e);
       app.innerHTML = `<div class="card">Could not load data (${esc(e.message)}). The daily pipeline may not have run yet.</div>`;
     }
-    window.scrollTo({ top: (history.state && history.state.y) || 0 });
+    window.scrollTo({ top: (history.state && history.state.y) || 0, left: 0 });
     if (scrollTarget) { const el = document.getElementById(scrollTarget); scrollTarget = null; if (el) { const bar = document.querySelector(".topbar"); window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - (bar && getComputedStyle(bar).position === "sticky" ? bar.offsetHeight : 0) - 12); } }   // clear of a sticky header
   }
   window.addEventListener("hashchange", route);
@@ -1477,7 +1477,8 @@
     return `<table class="lg-lines" aria-label="Score by quarter"><thead><tr><th></th>${hd}<th class="tot">T</th></tr></thead><tbody>${row(G.away)}${row(G.home)}</tbody></table>`;
   }
 
-  // the win probability chart: the home team's chance on top, the visitors' below, the whole game across
+  // the win probability chart: the visitors' chance on top and the home team's below, the same order as the score,
+  // the whole game across
   function wpChart(el, G) {
     const pts = G.points;
     if (pts.length < 2) { el.innerHTML = `<p class="faint small lg-empty">${G.state === "pre" ? "The chart starts at kickoff." : "Waiting for the first plays."}</p>`; return; }
@@ -1485,7 +1486,7 @@
     const T = 3600 + nOT * G.otLen;
     const W = Math.round(clamp(el.clientWidth || 720, 280, 1100)), H = W < 520 ? 210 : 260, P = { l: 40, r: 10, t: 14, b: 26 };
     const x = (t) => P.l + (clamp(t, 0, T) / T) * (W - P.l - P.r);
-    const y = (w) => P.t + (1 - w) * (H - P.t - P.b);
+    const y = (w) => P.t + w * (H - P.t - P.b);   // w is the home team's chance, so the home side is the lower half
     const y50 = y(0.5);
     const line = pts.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)},${y(p.wp).toFixed(1)}`).join("");
     const area = `${line}L${x(pts[pts.length - 1].t).toFixed(1)},${y50}L${x(pts[0].t).toFixed(1)},${y50}Z`;
@@ -1499,14 +1500,14 @@
     const marks = pts.filter((p) => p.score).map((p) => `<circle class="score-pt ${sideCls(G, p.score)}" cx="${x(p.t).toFixed(1)}" cy="${y(p.wp).toFixed(1)}" r="3.6"/>`).join("");
     const lastP = pts[pts.length - 1];
     const now = G.state === "in" ? `<circle class="now-ring" cx="${x(lastP.t)}" cy="${y(lastP.wp)}" r="9"/><circle class="now-pt" cx="${x(lastP.t)}" cy="${y(lastP.wp)}" r="4.2"/>` : "";
-    const lab = (t, top) => `<g class="wp-team ${top ? "h" : "a"}"><text x="${P.l + 8}" y="${top ? P.t + 15 : H - P.b - 8}">${esc(t.nick)}</text></g>`;
+    const lab = (t, top) => `<g class="wp-team ${t === G.home ? "h" : "a"}"><text x="${P.l + 8}" y="${top ? P.t + 15 : H - P.b - 8}">${esc(t.nick)}</text></g>`;
     const end = pts[pts.length - 1];
     el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" class="wp-svg" role="img" aria-label="${esc(`Win probability through the game. ${G.home.nick} ${pct(end.wp)}, ${G.away.nick} ${pct(1 - end.wp)}${G.final ? " at the end" : " now"}.`)}">
       <defs><clipPath id="wp-top"><rect x="0" y="0" width="${W}" height="${y50}"/></clipPath><clipPath id="wp-bot"><rect x="0" y="${y50}" width="${W}" height="${H - y50}"/></clipPath></defs>
       ${grid}${qLab}
-      <path d="${area}" class="wp-area h" clip-path="url(#wp-top)"/><path d="${area}" class="wp-area a" clip-path="url(#wp-bot)"/>
-      <path d="${line}" class="wp-line h" clip-path="url(#wp-top)"/><path d="${line}" class="wp-line a" clip-path="url(#wp-bot)"/>
-      ${lab(G.home, true)}${lab(G.away, false)}${marks}${now}
+      <path d="${area}" class="wp-area a" clip-path="url(#wp-top)"/><path d="${area}" class="wp-area h" clip-path="url(#wp-bot)"/>
+      <path d="${line}" class="wp-line a" clip-path="url(#wp-top)"/><path d="${line}" class="wp-line h" clip-path="url(#wp-bot)"/>
+      ${lab(G.away, true)}${lab(G.home, false)}${marks}${now}
       <line class="hover-line" x1="0" x2="0" y1="${P.t}" y2="${H - P.b}" style="display:none"/>
       <circle class="hover-pt" r="4.5" style="display:none"/>
       <rect class="wp-hit" x="${P.l}" y="0" width="${W - P.l - P.r}" height="${H}" fill="transparent"/></svg>`;

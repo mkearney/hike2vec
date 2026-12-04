@@ -145,6 +145,8 @@ main.wrap { padding-top: 26px; padding-bottom: 40px; min-height: 70vh; }     /* 
 select, input[type=search], input[type=text] { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border);
   border-radius: 9px; padding: 7px 11px; outline: none; min-width: 0; }
 input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+/* iOS zooms the page in when a field under 16px gets focus, and the zoom stays on every page after */
+@media (pointer: coarse) { select, input[type=search], input[type=text] { font-size: 16px; } }
 .seg { display: inline-flex; background: var(--surface-2); border-radius: 10px; padding: 3px; gap: 2px; flex-wrap: wrap; }
 .seg button { font: inherit; font-size: 13px; border: 0; background: transparent; color: var(--text-2); padding: 5px 11px; border-radius: 8px; cursor: pointer; font-weight: 500; }
 .seg button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
