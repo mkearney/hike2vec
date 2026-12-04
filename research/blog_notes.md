@@ -289,21 +289,19 @@ best example. Do they over-credit the beneficiary? The with/without data says le
 don't fall off when the star sits, and Higgins is just as efficient without Chase. Per-play ratings still can't tell a
 declining star from a star who's being schemed around.
 
-### A bug found along the way
+### A bug found along the way (fixed 2026-12-04)
 
-Some defenders get near-zero values because a teammate shares their initial and last name. `defenders._find` leaves
-an ambiguous name uncredited, and the season roster includes offensive players.
+Defenders who shared an initial and last name with a teammate got almost no credit. Quinnen Williams had 12 sacks in
+2022 but ranked 513th of 655 regulars, because Quincy Williams joined the Jets in 2021. Cam Heyward's 10.5-sack 2022
+ranked 591st after Connor Heyward, a tight end and Cam's brother, joined Pittsburgh. Chris Jones lost 4 of 11 sacks in 2023 to
+Cam Jones, so the 2023 value for Jones in the table above is too low.
 
-Quinnen Williams: 12 sacks in 2022 but 0.31 value per game, and near zero for 2021 to 2024. Quincy Williams joined
-the Jets in 2021, and both are "Q.Williams." Then 1.9 per game after his 2025 trade to Dallas.
+The gamebook gives each player a form of their own ("C.Heyward" and "Co.Heyward", "Q.Williams" and "Qu.Williams"), and
+`defenders.shared_names` now uses it, falling back on the box score when both forms fit both players. With the fix,
+Quinnen's 2022 ranks 25th and Heyward's 37th. Rerun the Jones and Karlaftis numbers after the next site rebuild.
 
-Cam Heyward: 10.5 sacks in 2022 but 0.17 per game, and 0.07 in 2023. His brother Connor, a tight end, joined
-Pittsburgh in 2022.
-
-The Heyward case could be fixed by matching only against players with defensive box-score lines. The Williams case
-needs jersey numbers or something else. Fix this before any post that ranks interior linemen. Separately, the site
-shows Jones with 9 games in 2026, but snap counts have him playing in 11. The site's count may only include games
-with a box-score line. Worth checking.
+Separately, the site shows Jones with 9 games in 2026, but snap counts show 11 games played. The site's count may
+only include games with a box-score line. Worth checking.
 
 ## Sources (outside the repo)
 

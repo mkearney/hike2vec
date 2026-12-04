@@ -159,6 +159,105 @@ def _find(R: Roster | None, nm: str):
     return next(iter(hit)) if len(hit) == 1 else None
 
 
+ABBR = re.compile(r"^[A-Z][A-Za-z]{0,3}\.")
+SHARED_MARGIN = 0.7     # the best mapping's box-score mismatch must be under this share of the next best's
+
+
+def _ambiguous(R: Roster | None, nm: str) -> list[str]:
+    """Every player on this roster an abbreviated name could be, when it's more than one."""
+    if R is None or not ABBR.match(nm):
+        return []
+    ini, last = text_key(nm)
+    hit = sorted({aid for f, aid in R.by_last.get(last, []) if f.startswith(ini)})
+    return hit if len(hit) > 1 else []
+
+
+def shared_names(parsed: list, Rg: dict, box: pd.DataFrame) -> dict[tuple, str]:
+    """Teammates who share a first initial and last name ("Q.Williams" fits both Quinnen and Quincy). Each game's
+    gamebook gives each a form of their own: one gets the bare initial and the other a longer one ("C.Heyward"
+    and "Co.Heyward", "D.Jones" and "Dj.Jones", "Q.Williams" and "Qu.Williams"). Forms can change from game to game.
+
+    Two steps. Within a game, a player whose longer form fits only that player ("Co" is only Connor) can't also be the
+    ambiguous form, so when that leaves one player, that's the answer for that game. When forms still fit more than
+    one player ("Qu" fits Quincy and Quinnen), every mapping of forms to players over the team-season is scored
+    against the box score in those games (sacks, tackles, and QB hits), and the best is used only when it clearly
+    beats the next one. Otherwise the name stays uncredited.
+
+    ``parsed``: (event_id, season, defense team, [(name, role)]) per play. Returns (event_id, team, text_key) -> id
+    for names settled within a game, and (season, team, text_key) -> id for names settled over the team-season."""
+    from itertools import permutations
+
+    # pass 1: in each game, players named by a longer form that fits only them while a teammate shares the initial
+    own: dict[tuple, set] = {}
+    for ev, season, dteam, cr in parsed:
+        rg = Rg.get((str(ev), str(dteam)))
+        for nm, _ in cr:
+            if rg is None or not ABBR.match(nm):
+                continue
+            ini, last = text_key(nm)
+            if len(ini) < 2 or _ambiguous(rg, nm):
+                continue
+            a = _find(rg, nm)
+            if a is not None and _ambiguous(rg, ini[:1].upper() + "." + last):
+                own.setdefault((str(ev), str(dteam), last, ini[:1]), set()).add(a)
+    # pass 2: settle what a game can settle, and count the rest for the team-season comparison with the box score
+    out: dict[tuple, str] = {}
+    txt: dict[tuple, dict[tuple, dict[str, float]]] = {}
+    cands: dict[tuple, set] = {}
+    for ev, season, dteam, cr in parsed:
+        rg = Rg.get((str(ev), str(dteam)))
+        for nm, role in cr:
+            hit = _ambiguous(rg, nm)
+            if not hit:
+                continue
+            ini, last = text_key(nm)
+            left = sorted(set(hit) - own.get((str(ev), str(dteam), last, ini[:1]), set()))
+            if len(left) == 1:
+                out[(str(ev), str(dteam), (ini, last))] = left[0]
+                continue
+            grp = (int(season), str(dteam), last, ini[:1])
+            cands.setdefault(grp, set()).update(left)
+            c = txt.setdefault(grp, {}).setdefault((ini, str(ev)), {"tkl": 0.0, "sack": 0.0, "hit": 0.0})
+            if role in ("tkl", "sack"):
+                c["tkl"] += 1
+            if role in ("sack", "hit"):
+                c[role] += 1
+    if not txt:
+        return out
+    b = box.copy()
+    for c in ("tackles", "sacks", "qb_hits"):
+        b[c] = pd.to_numeric(b[c], errors="coerce").fillna(0.0) if c in b else 0.0
+    bx = b.groupby([b["event_id"].astype(str), b["athlete_id"].astype(str)])[["tackles", "sacks", "qb_hits"]].sum()
+    zero = pd.Series({"tackles": 0.0, "sacks": 0.0, "qb_hits": 0.0})
+    for grp, per in txt.items():
+        season, team, last, _ = grp
+        abbrs = sorted({ini for ini, _ in per})
+        games = sorted({ev for _, ev in per})
+        players = sorted(cands[grp])
+        first = {}
+        for g in games:
+            for f, aid in Rg[(g, team)].by_last.get(last, []):
+                first[aid] = f
+        scores = []
+        for perm in permutations(players, len(abbrs)) if len(abbrs) <= len(players) else []:
+            if any(not first.get(aid, "").startswith(a) for a, aid in zip(abbrs, perm)):
+                continue
+            miss = 0.0
+            for a, aid in zip(abbrs, perm):
+                for g in games:
+                    t = per.get((a, g), {"tkl": 0.0, "sack": 0.0, "hit": 0.0})
+                    bt = bx.loc[(g, aid)] if (g, aid) in bx.index else zero
+                    miss += (abs(t["tkl"] - bt["tackles"]) + 2 * abs(t["sack"] - bt["sacks"])
+                             + abs(t["hit"] - bt["qb_hits"]))
+            scores.append((miss, perm))
+        scores.sort(key=lambda x: x[0])
+        if not scores or (len(scores) > 1 and scores[0][0] >= SHARED_MARGIN * scores[1][0]):
+            continue
+        for a, aid in zip(abbrs, scores[0][1]):
+            out[(season, team, (a, last))] = aid
+    return out
+
+
 def credits(plays: pd.DataFrame, box: pd.DataFrame, extra: pd.DataFrame | None = None,
             offense: pd.DataFrame | None = None) -> pd.DataFrame:
     """One row per credited defender per play: event, season, team (the defense), athlete, role, share, the play's
@@ -178,15 +277,25 @@ def credits(plays: pd.DataFrame, box: pd.DataFrame, extra: pd.DataFrame | None =
     for e, t, n, a in box[["event_id", "team_id", "name", "athlete_id"]].itertuples(index=False):
         Rg.setdefault((str(e), str(t)), Roster()).add(n, str(a))
     fn = college_credits if COLLEGE else nfl_credits
-    rows = []
     cols = ["event_id", "season", "def", "text", "sack", "interception", "dval", "success", "yds", "kind"]
-    for ev, season, dteam, text, sack, intc, dval, success, yds, kind in o[cols].itertuples(index=False, name=None):
-        cr = fn(text or "", bool(sack), bool(intc))
+    parsed = [(r, fn(r[3] or "", bool(r[4]), bool(r[5]))) for r in o[cols].itertuples(index=False, name=None)]
+    shared = shared_names([(r[0], r[1], r[2], cr) for r, cr in parsed if cr], Rg, box)
+
+    def find(rg, ros, ev, season, dteam, n):
+        a = _find(rg, n)
+        if a is None and _ambiguous(rg, n):
+            k = text_key(n)
+            s = shared.get((str(ev), str(dteam), k)) or shared.get((int(season), str(dteam), k))
+            a = s if s in _ambiguous(rg, n) else None
+        return a or _find(ros, n)
+
+    rows = []
+    for (ev, season, dteam, text, sack, intc, dval, success, yds, kind), cr in parsed:
         if not cr:
             continue
         ros = R.get((int(season), str(dteam)))
         rg = Rg.get((str(ev), str(dteam)))
-        ids = [(_find(rg, n) or _find(ros, n), role) for n, role in cr]
+        ids = [(find(rg, ros, ev, season, dteam, n), role) for n, role in cr]
         ids = [(a, role) for a, role in ids if a]
         if not ids:
             continue
