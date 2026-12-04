@@ -3,7 +3,7 @@
 Modes (python -m hike2vec <mode>):
   daily     refresh the current season, rebuild everything from cached history, retrain nothing heavy
   live      the same, used as games finish (identical here: an NFL refresh takes about a minute)
-  train     daily + refit the expected-points model and the live game models
+  train     daily + refit the expected-points model, the live game models, and in-game win probability
   backtest  train + season-ahead backtest of every model (re-chooses the blend weight and sigma)
   all       backtest + publish
   publish   re-export the site from the last run's cached state
@@ -19,7 +19,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import epa, espn, features, model, model_cards, parse, players, playoffs, qb, ratings, style
+from . import epa, espn, features, model, model_cards, parse, players, playoffs, qb, ratings, style, winprob
 from .config import (ARTIFACTS, COLLEGE, FIRST_SEASON, FIRST_TRAIN_SEASON, HIST, PROC, current_season, regular_weeks,
                      today)
 
@@ -469,6 +469,10 @@ def run(mode: str = "daily"):
         meta = {**bm, "n_train": int(len(done)), "trained": str(today())}
         model.save_live(M, meta)
         model_cards.stamp("game_models")
+    # in-game win probability (NFL): the live game page runs it in the browser, with expected points
+    if not COLLEGE and (mode in ("train", "backtest", "all") or not winprob.ready()):
+        log("  in-game win probability")
+        winprob.train(P, G, ep_model, run_backtest=mode in ("backtest", "all"))
     # season-ahead model for this season's finished games (forecasts made without those games)
     ahead_path = ARTIFACTS / f"ahead_{S_now}.pkl"
     if ahead_path.exists() and mode not in ("train", "backtest", "all"):

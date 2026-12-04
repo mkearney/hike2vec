@@ -310,6 +310,40 @@ def limits_regular(c: Ctx):
     return "Box-score stats only: no measurements beyond height and weight."
 
 
+def _wp(c: Ctx):
+    return c.A("wp_backtest.json") or {}
+
+
+def perf_wp(c: Ctx):
+    b = _wp(c)
+    if not b.get("full"):
+        return {"kind": "none", "text": "Not backtested yet."}
+    m, q = b["full"], b.get("by_quarter") or {}
+    worst = max(b.get("calibration") or [], key=lambda x: abs(x["pred"] - x["obs"]), default=None)
+    notes = [f"The pregame forecast alone, held all game: {f4(b['pre']['log_loss'])}. The same model without the "
+             f"pregame forecast: {f4(b['bare']['log_loss'])}."]
+    if q.get("Q1") and q.get("Q4"):
+        notes.append(f"By quarter: {f4(q['Q1']['full'])} in the first (pregame forecast alone "
+                     f"{f4(q['Q1']['pre'])}), {f4(q['Q4']['full'])} in the fourth.")
+    if worst:
+        notes.append(f"Its widest miss: plays given {round(100 * worst['pred'])} percent were won "
+                     f"{round(100 * worst['obs'])} percent of the time.")
+    return {"kind": "oos", "tiles": [
+        {"k": "Log loss", "v": f4(m["log_loss"]), "h": "Per play. Lower is better. A coin flip scores 0.6931."},
+        {"k": "Brier", "v": f4(m["brier"]), "h": "Mean squared error of the win probability, per play. Lower is better."},
+        {"k": "Calibration gap", "v": f"{100 * b['ece']:.1f}%", "h": (
+            "Plays grouped by their win probability in tenths: the average gap between the predicted and actual win "
+            "rate, in percentage points.")}], "notes": notes}
+
+
+def eval_wp(c: Ctx):
+    b = _wp(c)
+    if not b.get("full"):
+        return None
+    return {"method": "Season-ahead backtest, play by play", "period": f"seasons {span(*b['seasons'])}",
+            "n": f"{num(b['plays'])} plays in {num(b['games'])} games", "run": c.run("wp_backtest")}
+
+
 # ------------------------------------------------------------------------ dynamic text
 def w_net(c: Ctx):
     b = c.A("blend.json") or {}
@@ -395,6 +429,23 @@ CARDS = [
      "inputs": ["adjusted", "ep"],
      "trained": ("run", "game_models", "retrained monthly"),
      "changes": [NEW_NFL, NEW_CFB, RECENT]},
+
+    {"id": "wp", "group": "game", "leagues": NFL, "name": "In-game win probability",
+     "purpose": "The live game page: before every play, the chance that the team with the ball wins.",
+     "approach": ("Gradient-boosted classifier (scikit-learn HistGradientBoosting, 200 trees). More points, better field "
+                  "position, a better pregame forecast, and more timeouts can only raise a team's chance. It runs in "
+                  "the reader's browser, on the same plays the page shows."),
+     "data": "Every NFL play with a down since 2012, each with that game's pregame forecast from the season-ahead backtest.",
+     "features": ("Score difference (also scaled up as the clock runs down), the pregame predicted margin, expected "
+                  "points, seconds left in the game and the half, down, distance, yard line, both teams' timeouts, "
+                  "home field, who gets the second-half kickoff, and overtime."),
+     "perf": perf_wp,
+     "eval": eval_wp,
+     "limits": ("Doesn't see injuries during the game, weather, or who's kicking. Overtime has only a few dozen games "
+                "to learn from, and its rules changed in 2022 and 2024."),
+     "inputs": ["blend", "ep"],
+     "trained": ("run", "wp", "retrained monthly"),
+     "changes": [("new", "2026-12-04", NFL, "First release.")]},
 
     # ------------------------------------------------------------- team ratings
     {"id": "ep", "group": "ratings", "leagues": ALL, "name": "Expected points (EPA)",

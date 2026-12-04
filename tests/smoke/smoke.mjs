@@ -40,12 +40,13 @@ const browser = await chromium.launch();
 const failures = [];
 let checked = 0;
 
-async function visit(label, url, check) {
+async function visit(label, url, check, setup) {
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(`uncaught: ${e.message}`));
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|ERR_|net::/.test(m.text())) errors.push(`console: ${m.text()}`); });
   await page.route((u) => !u.href.startsWith(base), (r) => r.abort());
+  if (setup) await setup(page);   // routes added later take precedence
   try {
     await page.goto(url, { waitUntil: "load", timeout: 30000 });
     await check(page);
@@ -98,6 +99,23 @@ for (const lg of leagues) {
       });
     } catch { /* team pages not built */ }
   }
+}
+
+// a live NFL game page, with the game feed answered from a recorded third-quarter snapshot
+const GAME = JSON.parse(await readFile(new URL("fixtures/nfl_game.json", import.meta.url), "utf8"));
+if (leagues.includes("nfl")) {
+  const id = GAME.header.id;
+  await visit(`nfl #/game/${id}`, `${base}/nfl/#/game/${id}`, async (page) => {
+    await page.waitForSelector("#lg-hero .lg-score", { timeout: 30000 });
+    const score = (await page.locator("#lg-hero .lg-score").allInnerTexts()).join(" ");
+    if (!/9/.test(score) || !/10/.test(score)) throw new Error(`hero score reads "${score}"`);
+    const drives = await page.locator("#lg-drives details.drive").count();
+    if (drives < 5) throw new Error(`${drives} drives`);
+    try { await stat(join(ROOT, "nfl", "data", "live_model.json")); } catch { return; }   // no model: no chart
+    await page.waitForSelector("#lg-chart svg.wp-svg path.wp-line", { timeout: 10000 });
+    const wp = await page.locator("#lg-hero .lg-wp-nums").innerText();
+    if (!/\d+%/.test(wp)) throw new Error(`win probability reads "${wp}"`);
+  }, (page) => page.route(/site\.api\.espn\.com\/.*\/summary/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify(GAME) })));
 }
 
 await browser.close();

@@ -1,7 +1,7 @@
 # hike2vec
 
 Power ratings, game forecasts, quarterback and player values, team styles, and playoff odds for the NFL and Division
-I college football (FBS and FCS). The site is [hike2vec.com](https://hike2vec.com). It's free, has no ads, and
+I college football (FBS and FCS), plus live win probability for NFL games. The site is [hike2vec.com](https://hike2vec.com). It's free, has no ads, and
 everything that runs it is in this repository. It's the football sibling of
 [hoop2vec](https://github.com/mkearney/hoop2vec).
 
@@ -25,6 +25,24 @@ change logs live in `hike2vec/model_cards.py`, and the numbers come from the sto
 a line to its change log. `tests/test_model_cards.py` checks the cards against the backtests. `research/` has the
 experiments that didn't make the cut.
 
+## Live games
+
+Every NFL game has its own page with the score, the situation, every drive, and team and player numbers. The reader's
+browser polls ESPN's live game feed every 20 seconds while the game is on. No server is involved, so there's nothing
+to scale on a busy Sunday. The Games page cards update the same way, from the scoreboard feed.
+
+Each play gets a win probability from the site's own model. It's a gradient-boosted classifier (scikit-learn's
+HistGradientBoosting) on the score, time left, down, distance, field position, timeouts, home field, who gets the
+second-half kickoff, and the pregame forecast. Monotonic constraints keep it sensible: more points or a better
+forecast can only help. `hike2vec/winprob.py` trains it on every play since 2012 and exports it, with the expected
+points model, as plain decision trees in `artifacts/nfl/live_model.json` (about 65 KB compressed). `app.js` walks the
+trees, so each play gets its EPA and its change in win probability right in the browser. `tests/test_winprob.py`
+checks that the exported trees match the fitted models.
+
+In a season-ahead backtest from 2016 to 2025 (405,155 plays), the model's log loss is 0.455 per play. Holding the
+pregame forecast all game scores 0.621, and the same model without the pregame forecast scores 0.483. The forecast
+matters most early: in the first quarter it's 0.595 against 0.620 for the forecast alone.
+
 ## How it does
 
 Season-ahead backtest, 2012 to 2025, on games with a closing line. Each season is predicted by models trained only
@@ -42,7 +60,8 @@ percent of the time in the NFL and 75 percent in college.
 
 ## Data
 
-Almost all of it comes from ESPN's public API: schedules, play-by-play, box scores, rosters, depth charts, injury
+Almost all of it comes from ESPN's public API, and live game pages read its game and scoreboard feeds straight from
+the browser: schedules, play-by-play, box scores, rosters, depth charts, injury
 reports, standings, Total QBR, closing lines, NFL drafts, and recruiting classes. ESPN's prospect big board is a
 benchmark, never an input. nflverse injury reports (2016 to 2025) show how often a quarterback listed Questionable
 actually started. The [US Cities Database](https://github.com/kelvins/US-Cities-Database) gives coordinates for
@@ -56,7 +75,7 @@ Requests identify themselves as `hike2vec-research/1.0`.
 pip install -r requirements.txt
 python -m hike2vec daily       # refresh the season and rebuild the site data (--cfb for college)
 python -m hike2vec live        # the same, as games finish
-python -m hike2vec train       # refit expected points and the game models
+python -m hike2vec train       # refit expected points, the game models, and in-game win probability
 python -m hike2vec backtest    # season-ahead backtest of every model
 python -m hike2vec site        # page shells, team pages, and crawl files
 ```
