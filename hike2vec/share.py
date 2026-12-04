@@ -102,13 +102,13 @@ def summary(league: str) -> dict:
     out["iso"] = _iso(r["updated"])
     out["at"] = et_time(r["updated"])
     out["label"] = r.get("label")
-    out["top"] = [{k: t.get(k) for k in ("rank", "team", "power", "logo", "color", "abbr")}
+    out["top"] = [{k: t.get(k) for k in ("rank", "team", "power", "logo", "color", "alt_color", "abbr")}
                   for t in sorted(r["teams"], key=lambda t: t["rank"])[:5]]
     no1 = out["top"][0]["team"]
     fav = max(r["teams"], key=lambda t: t.get("p_champ") or 0)
     ttl = TITLE.get(league, "title")
     if fav.get("p_champ"):
-        out["fav"] = {"team": fav["team"], "p": fav["p_champ"], "logo": fav.get("logo"), "color": fav.get("color"),
+        out["fav"] = {"team": fav["team"], "p": fav["p_champ"], "logo": fav.get("logo"), "color": fav.get("color"), "alt_color": fav.get("alt_color"),
                       "abbr": fav.get("abbr"), "what": f"to win the {ttl}"}
         out["headline"] = f"{ttl[0].upper() + ttl[1:]} favorite: {fav['team']}, {_pct(fav['p_champ'])}"
         fact = (f"No. 1 today and the {ttl} favorite: {no1} ({_pct(fav['p_champ'])})." if fav["team"] == no1

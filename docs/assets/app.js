@@ -49,12 +49,120 @@
   const ord = (n) => { n = Math.round(n); const s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
   const slugify = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   // team logos: ESPN's dark-background version when the page is dark (navy and black logos vanish otherwise), and the
-  // usual one if a dark version won't load. relogo() swaps every logo on the page when the theme changes.
+  // usual one if a dark version won't load. relogo() swaps every logo on the page when the theme changes, and redoes
+  // the team colors (below).
   const isDark = () => { const t = document.documentElement.dataset.theme; return t ? t === "dark" : matchMedia("(prefers-color-scheme: dark)").matches; };
   const logoSrc = (u) => (isDark() ? u.replace(/(espncdn\.com\/i\/teamlogos\/[a-z]+)\/500\//, "$1/500-dark/") : u);
   const LOGO_ERR = `onerror="if(this.src!==this.dataset.logo){this.src=this.dataset.logo}else{this.style.visibility='hidden'}"`;
   const logo = (t, cls = "") => (t && t.logo ? `<img class="logo ${cls}" src="${esc(logoSrc(t.logo))}" data-logo="${esc(t.logo)}" alt="" loading="lazy" ${LOGO_ERR}>` : `<span class="logo ${cls}"></span>`);
-  const relogo = () => document.querySelectorAll("img[data-logo]").forEach((i) => { i.style.visibility = ""; i.src = logoSrc(i.dataset.logo); });
+  const relogo = () => { document.querySelectorAll("img[data-logo]").forEach((i) => { i.style.visibility = ""; i.src = logoSrc(i.dataset.logo); }); tintAll(); };
+  // ---------------------------------------------------------------- team colors
+  // Each team has a main color and an alternate. Pages draw with versions of them that read on the current background:
+  // the hue stays, and the lightness moves until the color stands out from the page (2.4:1 contrast for bars and
+  // lines, 4.5:1 for text). In a game, the two teams also need colors that look different. When their main colors
+  // clash, one team switches to its alternate, the visitor first. If no pair works, a team gets a lighter or darker
+  // shade of its color, or gray. The light theme decides who switches, and the dark theme keeps that when it can.
+  // Markup carries the colors in data-tc: "main alt" for one team, "main alt|main alt|home" for two (home: 1, 2 or
+  // empty). A watcher sets the CSS variables when the markup lands, and again when the theme changes: --tc, --tc-ink
+  // and --tc-on for one team; --ta, --ta-ink, --ta-on and --tb, --tb-ink, --tb-on for two. -ink is for text on the
+  // page, -on for text on a fill of that color.
+  const TC = (() => {
+    const lin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    const gam = (c) => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
+    const ok = (h) => (h && /^#?[0-9a-f]{6}$/i.test(h) ? h.replace("#", "").toLowerCase() : null);
+    const rgbOf = (h) => [0, 2, 4].map((i) => lin(parseInt(h.slice(i, i + 2), 16) / 255));
+    const toLab = ([r, g, b]) => {   // linear sRGB -> OKLab
+      const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+      const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+      const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+      return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+    };
+    const toRgb = ([L, a, b]) => {   // OKLab -> linear sRGB
+      const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+      return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+        -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+    };
+    const Y = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const ratio = (y1, y2) => (Math.max(y1, y2) + 0.05) / (Math.min(y1, y2) + 0.05);
+    const hex = (rgb) => "#" + rgb.map((v) => Math.round(gam(Math.min(1, Math.max(0, v))) * 255).toString(16).padStart(2, "0")).join("");
+    // the color at lightness L with lab's hue, its chroma cut until it fits in sRGB
+    const at = (lab, L) => {
+      for (let k = 1; ; k *= 0.92) {
+        const rgb = toRgb([L, lab[1] * k, lab[2] * k]);
+        if (k < 0.01 || rgb.every((v) => v > -1e-4 && v < 1.0001)) return rgb;
+      }
+    };
+    const dist = (x, y) => Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+    const FILL = 2.4;   // contrast a bar or line needs against the page (text gets 4.5)
+    const BG = { light: rgbOf("fcfcfb"), dark: rgbOf("1a1a19") };
+    // the closest color to rgb (same hue) with at least min contrast against the page: darker on a light page, lighter
+    // on a dark one. dL: how far the lightness had to move.
+    const fit = (rgb, dark, min) => {
+      const bg = Y(dark ? BG.dark : BG.light), lab = toLab(rgb);
+      if (ratio(Y(rgb), bg) >= min) return { rgb, lab, dL: 0 };
+      let lo = lab[0], hi = dark ? 1 : 0;   // lo fails, hi passes
+      for (let i = 0; i < 24; i++) { const mid = (lo + hi) / 2; if (ratio(Y(at(lab, mid)), bg) >= min) hi = mid; else lo = mid; }
+      const out = at(lab, hi);
+      return { rgb: out, lab: toLab(out), dL: Math.abs(hi - lab[0]) };
+    };
+    // white, silver and gray say little about a team: they lose to a real color unless that color needs a big change
+    const bland = (lab) => (Math.hypot(lab[1], lab[2]) < 0.04 ? (lab[0] > 0.85 ? 2 : 0.35) : 0);
+    // one team's choices: its main color, its alternate, each fit to the page, with a cost (lower is better)
+    const options = (spec, dark, altCost) => {
+      const [m, a] = String(spec || "").split(/\s+/).map(ok);
+      const out = [];
+      [m, a].forEach((h, i) => { if (h && !out.some((o) => o.src === h)) { const f = fit(rgbOf(h), dark, FILL); out.push({ ...f, src: h, cost: 2 * f.dL + (i && m ? altCost : 0) + bland(toLab(rgbOf(h))) }); } });
+      return out;
+    };
+    // lighter and darker shades of a team's first choice, then gray: what a team falls back on when both of its colors
+    // clash with the other team's
+    const shades = (c, dark, extra) => [
+      ...[-0.2, 0.2, -0.3, 0.3].map((d) => ({ ...fit(at(c.lab, Math.min(0.97, Math.max(0.03, c.lab[0] + d))), dark, FILL), src: `${c.src}${d}`, cost: 1.8 + 2 * Math.abs(d) + extra })),
+      { ...fit(rgbOf(dark ? "9a9a94" : "6b6a65"), dark, FILL), src: "gray", cost: 3 + extra },
+    ];
+    const GAP = 0.2;    // OKLab distance below which two colors read as the same
+    // The light theme decides which team switches; the dark theme keeps those picks unless they clash there.
+    const pair = (sa, sb, home, dark) => {
+      const side = (s, isHome) => {
+        const xs = options(s, dark, isHome ? 1 : 0.5);
+        return xs.length ? [...xs, ...shades(xs[0], dark, isHome ? 0.4 : 0)] : shades({ lab: toLab(rgbOf("6b6a65")), src: "none" }, dark, 0).slice(-1);
+      };
+      const lit = dark ? pair(sa, sb, home, false) : null, keep = (x, i) => (lit && x.src === lit[i].src ? 0.8 : 0);
+      let top = null;
+      for (const x of side(sa, home !== "2")) for (const y of side(sb, home === "2")) {
+        const d = dist(x.lab, y.lab), cost = x.cost + y.cost - keep(x, 0) - keep(y, 1) + (d < GAP ? 10 + 40 * (GAP - d) : 0);
+        if (!top || cost < top.cost) top = { a: x, b: y, cost };
+      }
+      return [top.a, top.b];
+    };
+    const one = (s, dark) => { const xs = options(s, dark, 0.6); return xs.length ? xs.reduce((m, x) => (x.cost < m.cost ? x : m)) : null; };
+    const vars = (pre, c, dark) => {
+      if (!c) return {};
+      const ink = fit(c.rgb, dark, 4.5), y = Y(c.rgb);
+      return { [`--${pre}`]: hex(c.rgb), [`--${pre}-ink`]: hex(ink.rgb), [`--${pre}-on`]: ratio(y, 1) >= ratio(y, Y(rgbOf("111111"))) ? "#fff" : "#111" };
+    };
+    const memo = new Map();
+    const css = (spec, dark) => {
+      const k = (dark ? "d" : "l") + spec;
+      if (!memo.has(k)) {
+        const p = spec.split("|");
+        memo.set(k, p.length > 1 ? (([a, b]) => ({ ...vars("ta", a, dark), ...vars("tb", b, dark) }))(pair(p[0], p[1], p[2] || "", dark)) : vars("tc", one(p[0], dark), dark));
+      }
+      return memo.get(k);
+    };
+    return { css };
+  })();
+  const TC_VARS = ["ta", "tb", "tc"].flatMap((k) => [`--${k}`, `--${k}-ink`, `--${k}-on`]);
+  const tint = (el) => { const v = TC.css(el.dataset.tc || "", isDark()); TC_VARS.forEach((k) => (v[k] ? el.style.setProperty(k, v[k]) : el.style.removeProperty(k))); };
+  const tintAll = (el = document) => el.querySelectorAll("[data-tc]").forEach(tint);
+  new MutationObserver((ms) => ms.forEach((m) => {
+    if (m.type === "attributes") tint(m.target);
+    else m.addedNodes.forEach((n) => { if (n.nodeType === 1) { if (n.dataset.tc !== undefined) tint(n); tintAll(n); } });
+  })).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-tc"] });
+  // a team's colors as data-tc wants them, and a game's: the first team, the second, and which is at home ("1", "2", "")
+  const tcOf = (t) => (t ? `${t.color || ""} ${t.alt_color || ""}`.trim() : "");
+  const tcPair = (a, b, home = "") => `${tcOf(a)}|${tcOf(b)}|${home}`;
   const art = (k) => { const t = document.getElementById("art-" + k); return t ? t.innerHTML : ""; };
   const erf = (x) => { const t = 1 / (1 + 0.3275911 * Math.abs(x)); const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x); return x >= 0 ? y : -y; };
   const Phi = (z) => 0.5 * (1 + erf(z / Math.SQRT2));
@@ -463,7 +571,6 @@
     const d = await get(`teams/${slug}.json`);
     const all = RATINGS.teams;
     const rk = (k, inv = false) => { const v = all.map((x) => x[k]).filter(isNum).sort((a, b) => (inv ? a - b : b - a)); return v.indexOf(t[k]) + 1; };
-    const color = t.color && /^[0-9a-f]{6}$/i.test(t.color) && t.color.toLowerCase() !== "ffffff" ? `#${t.color}` : "var(--accent)";
     const stat = (k, v, r) => `<div class="tile"><span class="k">${k}</span><span class="v num">${v}</span><span class="r">${r}</span></div>`;
     const tiles = [
       stat("Power", sgn(t.power), `#${t.rank} · pts vs avg team`), stat("Adj. offense", fmt(t.off), `#${rk("off")} · pts/game`),
@@ -484,7 +591,7 @@
     const hist = d.history.slice().reverse().map((h) => `<tr><td class="l">${h.season}</td><td>${rec(h)}</td><td class="num">${sgn(h.net)}</td><td class="num hide-sm">${sgn(h.epa_net, 3)}</td><td class="l faint">${esc(h.post || "")}</td></tr>`).join("");
     const inj = d.injuries.filter((i) => i.status && i.status !== "Active").map((i) => `<li><b>${esc(i.player)}</b> <span class="faint">${esc(i.pos || "")}</span> <span class="pill bad">${esc(i.status)}</span>${i.detail ? ` <span class="small muted">${esc(i.detail)}</span>` : ""}</li>`).join("");
     app.innerHTML = `
-      <div class="card" style="background:linear-gradient(120deg, color-mix(in srgb, ${color} 22%, var(--surface)), var(--surface) 55%)">
+      <div class="card team-card" data-tc="${esc(tcOf(t))}">
         <div class="team-hero">${logo(t, "lg")}<div class="meta"><h1>${esc(t.name)}</h1>
           <div class="badges"><span class="pill acc">#${t.rank} Power</span>${isNum(t.rank_cfp) ? `<span class="pill acc">CFP #${t.rank_cfp}</span>` : ""}<span class="pill">${esc(CFB ? `${t.div} · ${t.conf}` : t.div)}</span><span class="pill">${rec(t)}</span>
           ${isNum(t.off_arch) && STYLE ? `<span class="tag o">${esc(arch("offense", t.off_arch).name)}</span><span class="tag d">${esc(arch("defense", t.def_arch).name)}</span>` : ""}</div></div>
@@ -492,7 +599,7 @@
       </div>
       <div class="section">${qbNote}<div class="tiles">${tiles}</div></div>
       <div class="section grid g2 top">
-        <div class="card"><h2>Power through the season</h2><p class="note" style="margin-top:-4px">Power before each week's games, from what was known then.</p><div class="chart" id="hist"></div></div>
+        <div class="card"><h2>Power through the season</h2><p class="note" style="margin-top:-4px">Power before each week's games, from what was known then.</p><div class="chart" id="hist" data-tc="${esc(tcOf(t))}"></div></div>
         <div class="card flush"><div style="padding:16px 20px 6px"><h2>Schedule</h2><p class="note" style="margin-top:-4px">Win probability for games to come; the forecast made before kickoff for games played.${d.schedule.some((g) => !isNum(g.home_pts)) ? " Each win probability opens that game in the Matchup Lab." : ""}</p></div>
           <div class="tbl-wrap"><table><tbody>${sched}</tbody></table></div></div>
       </div>
@@ -505,7 +612,7 @@
           <div class="tbl-wrap"><table><thead><tr><th class="l nosort">Season</th><th class="nosort" title="Wins and losses.">W-L</th><th class="nosort" title="Adjusted points per game, offense minus defense, at the end of the season.">Net</th><th class="nosort hide-sm" title="Expected points added per play on offense minus per play allowed on defense.">EPA net</th><th class="l nosort">Postseason</th></tr></thead><tbody>${hist}</tbody></table></div></div>
       </div>
       ${inj ? `<div class="section card"><h2>${CFB ? "Availability report" : "Injury report"}</h2><ul class="clean arrow">${inj}</ul><p class="note">Only the quarterback's status changes the forecast.</p></div>` : ""}`;
-    lineChart($("#hist"), d.power.map(([w, p]) => ({ x: w <= REG_WEEKS ? `Wk ${w}` : "Now", y: p })), color, "Power");
+    lineChart($("#hist"), d.power.map(([w, p]) => ({ x: w <= REG_WEEKS ? `Wk ${w}` : "Now", y: p })), "var(--tc, var(--accent))", "Power");
   }
 
   // ================================================================ PLAYERS
@@ -964,12 +1071,13 @@
     const A = TEAMS[st.a], B = TEAMS[st.b];
     const sa = (r.total + r.margin) / 2, sb = (r.total - r.margin) / 2;
     const maxAbs = Math.max(3, ...r.grp.map(([, v]) => Math.abs(v)));
-    const bd = r.grp.map(([l, v]) => `<div class="bd-row"><span>${esc(l)}</span><div class="bd-bar"><span class="zero"></span><i style="${v >= 0 ? `left:50%;width:${(v / maxAbs) * 50}%;background:var(--accent)` : `right:50%;width:${(-v / maxAbs) * 50}%;background:var(--hot)`}"></i></div><span class="num">${sgn(v)}</span></div>`).join("");
+    const bd = r.grp.map(([l, v]) => `<div class="bd-row"><span>${esc(l)}</span><div class="bd-bar"><span class="zero"></span><i style="${v >= 0 ? `left:50%;width:${(v / maxAbs) * 50}%;background:var(--ta, var(--accent))` : `right:50%;width:${(-v / maxAbs) * 50}%;background:var(--tb, var(--hot))`}"></i></div><span class="num">${sgn(v)}</span></div>`).join("");
     const duel = [["Power", "power", 1, false], ["Adj. points scored", "off", 1, false], ["Adj. points allowed", "def", 1, true], ["EPA/play, offense", "epa_o", 3, false], ["EPA/play, defense", "epa_d", 3, true],
       ["Pass EPA, offense", "pass_o", 3, false], ["Run EPA, offense", "rush_o", 3, false], ["QB value (EPA/db)", "qb_val", 3, false], ["Elo", "elo", 0, false]].map(([l, k, d, inv]) => {
       const a = A[k], b = B[k], better = inv ? a < b : a > b;
       return `<div class="duel"><span class="${better ? "best" : ""}">${fmt(a, d)}</span><span class="small muted" style="text-align:center">${l}</span><span class="r ${!better && a !== b ? "best" : ""}">${fmt(b, d)}</span></div>`;
     }).join("");
+    $("#mres").dataset.tc = tcPair(A, B, st.site === "a" ? "1" : st.site === "b" ? "2" : "");
     $("#mres").innerHTML = `
       <div class="section card"><div class="versus"><div class="side">${logo(A, "md")}<div><h2>${esc(A.name)}</h2><div class="small muted">${rec(A)} · QB ${esc(A.qb || "?")}</div></div></div>
         <div class="score"><b>${Math.round(sa)}</b><span class="faint">–</span><b>${Math.round(sb)}</b></div>
@@ -977,7 +1085,7 @@
         <div class="split" style="margin-top:16px"><div style="width:${Math.max(r.p * 100, 8)}%">${pct(r.p)}</div><div style="width:${Math.max((1 - r.p) * 100, 8)}%">${pct(1 - r.p)}</div></div>
         <p class="note" style="text-align:center">Predicted margin ${esc(A.team)} ${sgn(r.margin)} · total ${fmt(r.total)} · P(win) = Φ(margin / ${fmt(MODEL.sigma)})</p></div>
       <div class="section grid g2 top">
-        <div class="card"><h2>Where the margin comes from</h2><p class="note" style="margin-top:-4px">The linear model's terms (scaled by its share of the blend) plus the network's share. Blue favors ${esc(A.team)}, orange ${esc(B.team)}.</p><div class="breakdown">${bd}</div></div>
+        <div class="card"><h2>Where the margin comes from</h2><p class="note" style="margin-top:-4px">The linear model's terms (scaled by its share of the blend) plus the network's share. Each bar takes the color of the team it helps.</p><div class="breakdown">${bd}</div></div>
         <div class="card"><h2>Side by side</h2>${duel}</div></div>`;
   }
 
@@ -1012,7 +1120,7 @@
       const pw = isNum(w) ? w : g.p_home;
       return `<div class="game live" data-gid="${esc(g.id)}"><div class="g-meta"><span class="small faint ellip">${g.note ? `${esc(g.note.replace(/ Presented by.*| presented by.*/, ""))} · ` : ""}${dateFmt(g.date)}</span><span class="live-pill"><i></i>${esc(clk)}</span></div>
         ${tr("away", g.away)}${tr("home", g.home)}
-        <div class="prob${isNum(w) ? "" : " stale"}"><i style="width:${(1 - pw) * 100}%"></i><i style="width:${pw * 100}%"></i></div>
+        <div class="prob${isNum(w) ? "" : " stale"}" data-tc="${esc(tcPair(TEAMS[g.away], TEAMS[g.home], g.neutral ? "" : "2"))}"><i style="width:${(1 - pw) * 100}%"></i><i style="width:${pw * 100}%"></i></div>
         <div class="g-foot"><span class="small muted ellip${b.sit && b.sit.red ? " red" : ""}">${esc(sit || "Win probability after every play")}</span><a class="small lab-a stretch" href="#/game/${esc(g.id)}">Follow live →</a></div></div>`;
     };
     const gameCard = (g0) => {
@@ -1036,7 +1144,7 @@
       const big = nRanked(g) === 2;
       return `<div class="game${fin ? " final" : ""}${big ? " featured" : ""}" data-gid="${esc(g.id)}"><div class="g-meta"><span class="small faint ellip" title="${esc(g.note || "")}">${g.note ? `${esc(g.note.replace(/ Presented by.*| presented by.*/, ""))} · ` : ""}${dateFmt(g.date)} · <span class="g-time">${timeFmt(g.date)}</span>${g.neutral ? ` · ${esc(g.city || "neutral")}` : ""}</span>${fin ? `<span class="pill final-pill">Final${g.ot ? "/OT" : ""}</span>` : line}</div>
         ${tr(g.away, 1 - g.p_home, g.away_pts, g.qb_away, g.qb_away_p, g.qb_away_alt)}${tr(g.home, g.p_home, g.home_pts, g.qb_home, g.qb_home_p, g.qb_home_alt)}
-        <div class="prob"><i style="width:${(1 - g.p_home) * 100}%"></i><i style="width:${g.p_home * 100}%"></i></div>
+        <div class="prob" data-tc="${esc(tcPair(TEAMS[g.away], TEAMS[g.home], g.neutral ? "" : "2"))}"><i style="width:${(1 - g.p_home) * 100}%"></i><i style="width:${g.p_home * 100}%"></i></div>
         <div class="g-foot">${foot.replace(/<\/span>$/, `${pw2}</span>`)}${fin && !CFB ? `<a class="small lab-a stretch" href="#/game/${esc(g.id)}">Recap →</a>` : `<a class="small lab-a" href="${labHref(g.home, g.away, g.neutral ? "n" : "a", g.stype === 3)}">${LAB_ICON}Lab →</a>`}</div></div>`;
     };
     const byWk = (list) => { const m = new Map(); list.forEach((g) => { if (!m.has(g.label)) m.set(g.label, []); m.get(g.label).push(g); }); return [...m.entries()]; };
@@ -1128,7 +1236,6 @@
   const halfOf = (q) => (q <= 2 ? 1 : q <= 4 ? 2 : 3);
   const cleanText = (s) => String(s || "").replace(RE_LEAD, "").trim();
   const shortName = (s) => String(s || "").replace(/^([A-Z][A-Za-z]{0,3}\.)(?=[A-Z])/, "$1 ");
-  const teamColor = (c, fb) => (c && /^[0-9a-f]{6}$/i.test(c) && !/^(ffffff|000000)$/i.test(c) ? `#${c}` : fb);
 
   // The feed's summary of one game -> everything the page shows. pg: the pregame forecast from games.json, if any.
   function readGame(js, pg) {
@@ -1139,7 +1246,7 @@
     for (const c of comp.competitors || []) {
       const t = c.team || {};
       const o = { id: String(t.id), abbr: t.abbreviation, nick: t.name || t.shortDisplayName, name: t.displayName || t.name,
-        color: t.color, logo: (t.logos && t.logos[0] && t.logos[0].href) || t.logo, score: Number(c.score) || 0,
+        color: t.color, alt_color: t.alternateColor, logo: (t.logos && t.logos[0] && t.logos[0].href) || t.logo, score: Number(c.score) || 0,
         used: isNum(c.timeoutsUsed) ? +c.timeoutsUsed : null, poss: !!c.possession, side: c.homeAway,
         record: ((c.record || []).find((r) => r.type === "total") || {}).summary, lines: (c.linescores || []).map((l) => l.displayValue) };
       o.site = TEAMS[o.nick] || null;
@@ -1479,8 +1586,8 @@
       const rows = d.plays.map((p) => {
         if (p.kind === "other") return `<li class="pl other"><span class="pl-when mono">${esc(p.clk || "")}</span><span class="pl-text">${esc(cleanText(p.text) || p.ttext)}</span></li>`;
         const dwOff = isNum(p.dwp) && t ? (t.side === "home" ? p.dwp : -p.dwp) : null;   // the drive team's view, so the rows add up to the drive
-        const big = isNum(p.dwp) && Math.abs(p.dwp) >= 0.08;
-        return `<li class="pl${p.hs1 !== p.hs0 || p.as1 !== p.as0 ? " scoring" : ""}${big ? " big" : ""}">
+        const big = isNum(p.dwp) && Math.abs(p.dwp) >= 0.08;   // tinted with the color of the team it helped
+        return `<li class="pl${p.hs1 !== p.hs0 || p.as1 !== p.as0 ? " scoring" : ""}${big ? ` big ${p.dwp > 0 ? "h" : "a"}` : ""}">
           <span class="pl-when mono">${esc(p.clk || "")}${p.valid ? `<span>${playDD(p)}</span>` : ""}</span>
           <span class="pl-text">${esc(cleanText(p.text) || p.ttext)}</span>
           <span class="pl-epa num ${isNum(p.epa) ? (p.epa >= 0 ? "pos" : "neg") : ""}" title="Expected points added">${isNum(p.epa) ? sgn(p.epa, 1) : ""}</span>
@@ -1529,10 +1636,9 @@
       const title = `${G.away.abbr} ${G.state === "pre" ? "at" : `${G.away.score}, ${G.home.abbr} ${G.home.score}`}${G.state === "pre" ? ` ${G.home.abbr}` : ""}`;
       document.title = `${G.state === "in" ? "● " : ""}${title} · ${G.state === "post" ? "Final" : G.state === "in" ? `${qName(G.q)} ${G.status.displayClock || ""}` : "NFL"} · hike2vec`;
       if (!prev) {
-        const ca = teamColor(G.away.color, "var(--accent)"), ch = teamColor(G.home.color, "var(--hot)");
-        app.innerHTML = `
+        app.innerHTML = `<div class="lg-page" data-tc="${esc(tcPair(G.away, G.home, G.neutral ? "" : "2"))}">
           <div class="lg-top"><a class="back" href="#/games">← Games</a><span class="lg-state" id="lg-state"></span></div>
-          <section class="card lg-hero" id="lg-hero" style="--ca:${ca};--ch:${ch}" aria-label="Score"></section>
+          <section class="card lg-hero" id="lg-hero" aria-label="Score"></section>
           <div class="sr" aria-live="polite" id="lg-say"></div>
           <div class="lg-grid">
             <div class="lg-main">
@@ -1545,7 +1651,7 @@
               <div class="card lg-ingame"><h2>Players</h2><div id="lg-players"></div></div>
               <div id="lg-pre"></div>
             </aside>
-          </div>`;
+          </div></div>`;
         $("#lg-drives").addEventListener("toggle", (e) => {
           const d = e.target.closest && e.target.closest("details.drive"); if (!d) return;
           const cur = d.classList.contains("cur");
