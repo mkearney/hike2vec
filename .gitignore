@@ -14,3 +14,6 @@ __pycache__/
 /docs/robots.txt
 /docs/sitemap.xml
 /docs/llms.txt
+
+# study predictions (research/wp_calibration.py)
+research/results/

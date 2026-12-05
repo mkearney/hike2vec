@@ -142,7 +142,8 @@ def backtest(F: pd.DataFrame, sigma: float = 13.5) -> dict:
     """Season-ahead, play by play: each season from 2016 is predicted by a model trained only on earlier seasons.
     Compared with the same model without the pregame forecast, and with the pregame forecast alone (held fixed all
     game). (Scaling the log-odds by one number fitted on earlier seasons' out-of-sample predictions was tried, and
-    didn't help: the best number swings from season to season.)"""
+    didn't help: the best number swings from season to season. research/wp_calibration.md has that and the other
+    fixes tried.)"""
     from scipy.stats import norm
     F = F[F["won"].notna()]
     no_pre = [f for f in FEATURES if f != "pre"]
