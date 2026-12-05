@@ -72,6 +72,18 @@ def store_forecasts(rows: pd.DataFrame):
     return allx
 
 
+def _weather(r) -> dict | None:
+    """A game's kickoff conditions for the site: {"in": 1} indoors; otherwise temperature (F), wind (mph), chances of
+    rain and snow, and where they came from ("o" observed, "f" forecast). Normals aren't shown."""
+    src = getattr(r, "wx_source", None)
+    if src == "indoor":
+        return {"in": 1}
+    if src not in ("observed", "forecast") or not np.isfinite(getattr(r, "wx_temp", np.nan)):
+        return None
+    return {"t": int(round(r.wx_temp)), "w": int(round(r.wx_wind)) if np.isfinite(r.wx_wind) else None,
+            "r": round(float(r.wx_rain), 2), "s": round(float(r.wx_snow), 2), "src": src[0]}
+
+
 def publish(st: dict):
     S, G, up, T, M, meta, sigma = st["S_now"], st["G"], st["up"], st["T"], st["M"], st["meta"], st["sigma"]
     now = dt.datetime.now(dt.timezone.utc)
@@ -170,6 +182,9 @@ def publish(st: dict):
                 alt = st["starters"].get(getattr(r, f"{side}_team"), {})
                 d[f"qb_{k}_p"] = _r(pq, 3)
                 d[f"qb_{k}_alt"] = full.get(alt.get("alt_id")) or alt.get("alt_name")
+        wx = _weather(r)
+        if wx:
+            d["wx"] = wx
         note = getattr(r, "note", None)
         if COLLEGE and isinstance(note, str) and note:
             d["note"] = note
@@ -348,11 +363,12 @@ def publish(st: dict):
             log(f"  prospects skipped: {e!r}")
     # ---------------------------------------------------------------- matchup lab: model + team vectors
     lin = M["linear"]
-    write("model.json", {"lin": {"names": model.LIN_NAMES, "coef": [round(float(c), 6) for c in lin.coef]},
+    # the Matchup Lab's games have no weather, so it gets the coefficients without the weather inputs
+    write("model.json", {"lin": {"names": model.LIN_NAMES, "coef": [round(float(c), 6) for c in lin.coef[:len(model.LIN_NAMES)]]},
                          "net": M["net"].export(), "net_feats": model.NET_FEATS, "w_net": meta["w_net"], "sigma": sigma,
                          "g_div": 12.0, "wk_now": min(wk_now, regular_weeks(S)), "post_wk": regular_weeks(S) + (1 if COLLEGE else 2),
                          "sb_wk": regular_weeks(S) + 4,
-                         "total": {"coef": M["total"].m.coef_.round(6).tolist(), "b": float(M["total"].m.intercept_)},
+                         "total": M["total"].export(),
                          "lg_total": float(T[T["season"] == S]["lg_total"].iloc[0]) if (T["season"] == S).any() else 44.0})
     vec = {key[r["team"]]: {k: _r(v, 5) for k, v in r.items() if k != "team"} for r in states.to_dict("records") if r["team"] in key}
     from . import geo

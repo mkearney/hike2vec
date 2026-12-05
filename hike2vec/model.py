@@ -73,18 +73,33 @@ def net_X(t: pd.DataFrame, flip: bool = False) -> np.ndarray:
 
 
 # ------------------------------------------------------------------ models
+# College only: the weather inputs that made season-ahead forecasts better (weather.MATCHUP, research/weather.md)
+LIN_WX = ["d_coldshock", "d_heatshock", "wind_pass", "wind_rush"] if COLLEGE else []
+
+
 class Linear:
+    """lin_X, plus LIN_WX when the training table has them (weather.attach). A table without them (the Matchup Lab's
+    and the season simulations' made-up games) gets zeros: no weather effect."""
+
     def fit(self, t: pd.DataFrame):
         from sklearn.linear_model import RidgeCV
-        X = lin_X(t)
+        self.wx = LIN_WX if all(c in t for c in LIN_WX) else []
+        X = self._X(t)
         self.sd = X.std(0) + 1e-9
         self.m = RidgeCV(alphas=np.logspace(-1, 4, 21), fit_intercept=False).fit(X / self.sd, t["margin"].to_numpy(float),
                                                                                   sample_weight=recency(t))
         self.coef = self.m.coef_ / self.sd
         return self
 
+    def _X(self, t: pd.DataFrame) -> np.ndarray:
+        X = lin_X(t)
+        wx = getattr(self, "wx", [])      # models saved before weather was added have none
+        if wx:
+            X = np.column_stack([X] + [t[c].to_numpy(float) if c in t else np.zeros(len(t)) for c in wx])
+        return X
+
     def predict(self, t: pd.DataFrame) -> np.ndarray:
-        return lin_X(t) @ self.coef
+        return self._X(t) @ self.coef
 
 
 class Net:
@@ -139,12 +154,17 @@ class Rating:
 
 
 class Total:
-    """Expected combined score, for predicted final scores."""
+    """Expected combined score, for predicted final scores. With weather in the table (weather.attach), the roof,
+    temperature, wind, rain, snow, and elevation are inputs too."""
 
     def fit(self, t):
         from sklearn.linear_model import RidgeCV
+        from .weather import WX
+        self.wx = all(c in t for c in WX)
         X = self._X(t)
         self.m = RidgeCV(alphas=np.logspace(-1, 3, 9)).fit(X, t["total"].to_numpy(float), sample_weight=recency(t))
+        if self.wx:
+            self.wx_mean = t[WX].to_numpy(float).mean(0)
         return self
 
     def _X(self, t):
@@ -152,10 +172,22 @@ class Total:
         cur = t["a_pts_o"] + t["b_pts_d"] + t["b_pts_o"] + t["a_pts_d"]
         pri = t["a_p_pts_o"] + t["b_p_pts_d"] + t["b_p_pts_o"] + t["a_p_pts_d"]
         ep = t["a_epa_o"] + t["b_epa_d"] + t["b_epa_o"] + t["a_epa_d"]
-        return np.column_stack([cur, pri, g * cur, g * pri, ep, t["lg_total"]])
+        X = np.column_stack([cur, pri, g * cur, g * pri, ep, t["lg_total"]])
+        if getattr(self, "wx", False):    # models saved before weather was added have no wx
+            from .weather import WX
+            X = np.column_stack([X, t[WX].to_numpy(float)])
+        return X
 
     def predict(self, t):
         return self.m.predict(self._X(t))
+
+    def export(self) -> dict:
+        """The team-strength coefficients for the Matchup Lab, with average conditions folded into the intercept."""
+        k = 6
+        b = float(self.m.intercept_)
+        if getattr(self, "wx", False):
+            b += float(self.m.coef_[k:] @ self.wx_mean)
+        return {"coef": self.m.coef_[:k].round(6).tolist(), "b": round(b, 6)}
 
 
 # ------------------------------------------------------------------ scoring

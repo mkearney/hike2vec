@@ -16,7 +16,8 @@ BANNED = ["delve", "journey", "landscape", "navigate", "tapestry", "realm", "cru
           "at the end of the day", "it's worth noting", "here's the thing", "spoiler", "the kicker"]
 # The site describes its data by type (play-by-play, box scores) and never names where it came from.
 SOURCES = ["ESPN", "Torvik", "T-Rank", "barttorvik", "Basketball-Reference", "basketball-reference", "nflverse",
-           "Rotowire", "Covers.com", "DraftKings", "free public data", "public data"]
+           "Rotowire", "Covers.com", "DraftKings", "free public data", "public data", "Mesonet", "National Weather Service",
+           "Meteostat", "AccuWeather", "NOAA"]
 
 
 def py_strings(path: Path) -> list[str]:
