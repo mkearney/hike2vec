@@ -1166,7 +1166,9 @@
         <div class="g-foot">${foot.replace(/<\/span>$/, `${pw2}</span>`)}${fin && !CFB ? `<a class="small lab-a stretch" href="#/game/${esc(g.id)}">Recap →</a>` : `<a class="small lab-a" href="${labHref(g.home, g.away, g.neutral ? "n" : "a", g.stype === 3)}">${LAB_ICON}Lab →</a>`}</div></div>`;
     };
     const byWk = (list) => { const m = new Map(); list.forEach((g) => { if (!m.has(g.label)) m.set(g.label, []); m.get(g.label).push(g); }); return [...m.entries()]; };
-    const wkBlock = ([l, gs]) => { const nd = gs.filter((g) => g.final).length; return `<div class="wk-head"><h2>${esc(l)}</h2><span class="small faint">${gs.length} games${nd ? ` · ${nd} final` : ""}</span></div><div class="games">${gs.map(gameCard).join("")}</div>`; };
+    // finished games go to the bottom of the week, in kickoff order like the rest
+    const over = (g) => { if (g.final) return 1; const b = !CFB && SB.map.get(String(g.id)); return b && b.state === "post" ? 1 : 0; };
+    const wkBlock = ([l, gs]) => { const nd = gs.filter((g) => g.final).length; return `<div class="wk-head"><h2>${esc(l)}</h2><span class="small faint">${gs.length} games${nd ? ` · ${nd} final` : ""}</span></div><div class="games">${gs.slice().sort((a, b) => over(a) - over(b)).map(gameCard).join("")}</div>`; };
     // college: one week at a time, picked from a strip. The pros show the next two weeks.
     const upWks = CFB ? byWk(board) : byWk(board).slice(0, 2);
     if (!upWks.some(([l]) => l === GF.wk)) GF.wk = upWks.length ? upWks[0][0] : "";
