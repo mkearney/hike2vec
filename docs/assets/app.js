@@ -1102,7 +1102,11 @@
   }
 
   // ================================================================ GAMES
-  const GF = { conf: CFB ? "FBS" : "", ranked: false };
+  // the Games page's filters. College keeps its level or conference and the ranked switch between visits.
+  const GKEY = "hike2vec-games-cfb";
+  const GF = { conf: CFB ? "FBS" : "", ranked: CFB, wk: "", rwk: "", q: "" };
+  if (CFB) try { const v = JSON.parse(localStorage.getItem(GKEY) || "{}"); if (typeof v.conf === "string") GF.conf = v.conf; if (typeof v.ranked === "boolean") GF.ranked = v.ranked; } catch (e) { /* storage blocked */ }
+  const saveGF = () => { try { localStorage.setItem(GKEY, JSON.stringify({ conf: GF.conf, ranked: GF.ranked })); } catch (e) { /* ignore */ } };
   async function viewGames(_, params) {
     const d0 = await get("games.json");
     const s = d0.summary || {};
@@ -1112,14 +1116,16 @@
     const poll = (name) => { const t = CFB && TEAMS[name]; return t ? (cfpOn ? t.rank_cfp : t.rank_ap) ?? null : null; };
     const pollName = cfpOn ? "CFP ranking" : "AP poll";
     const nRanked = (g) => (poll(g.home) ? 1 : 0) + (poll(g.away) ? 1 : 0);
-    // college: show the games of one level or conference (either team in it), or only games with a ranked team
-    const keep = (g) => (!GF.conf || inConf(TEAMS[g.home] || {}, GF.conf) || inConf(TEAMS[g.away] || {}, GF.conf)) && (!GF.ranked || nRanked(g) > 0);
-    const d = { ...d0, upcoming: d0.upcoming.filter(keep), results: d0.results.filter(keep) };
+    // college: show the games of one level or conference (either team in it), or only games with a ranked team. A team
+    // search looks past both, at every week.
+    const keep = (g) => !CFB || ((!GF.conf || inConf(TEAMS[g.home] || {}, GF.conf) || inConf(TEAMS[g.away] || {}, GF.conf)) && (!GF.ranked || nRanked(g) > 0));
+    const tname = (t) => (TEAMS[t] ? TEAMS[t].name : t).toLowerCase();
+    const hit = (g, q) => tname(g.home).includes(q) || tname(g.away).includes(q) || g.home.toLowerCase().includes(q) || g.away.toLowerCase().includes(q);
     // finals from today stay on the board (with the score) until the day rolls over; they also go to the results list
     const today = boardDay();
-    const finals = d.results.filter((g) => !isNaN(new Date(g.date)) && dayKey(new Date(g.date)) === today).map((g) => ({ ...g, final: true }));
+    const finals = d0.results.filter((g) => !isNaN(new Date(g.date)) && dayKey(new Date(g.date)) === today).map((g) => ({ ...g, final: true }));
     const done = new Set(finals.map((g) => g.id));
-    const board = [...finals, ...d.upcoming.filter((g) => !done.has(g.id))].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    const board = [...finals, ...d0.upcoming.filter((g) => !done.has(g.id))].sort((a, b) => String(a.date).localeCompare(String(b.date)));
     const liveCard = (g, b) => {
       const w = boardWP(b, g);
       const tr = (side, name) => {
@@ -1160,30 +1166,59 @@
         <div class="g-foot">${foot.replace(/<\/span>$/, `${pw2}</span>`)}${fin && !CFB ? `<a class="small lab-a stretch" href="#/game/${esc(g.id)}">Recap →</a>` : `<a class="small lab-a" href="${labHref(g.home, g.away, g.neutral ? "n" : "a", g.stype === 3)}">${LAB_ICON}Lab →</a>`}</div></div>`;
     };
     const byWk = (list) => { const m = new Map(); list.forEach((g) => { if (!m.has(g.label)) m.set(g.label, []); m.get(g.label).push(g); }); return [...m.entries()]; };
-    const up = byWk(board).slice(0, 2).map(([l, gs]) => { const nd = gs.filter((g) => g.final).length; return `<div class="wk-head"><h2>${esc(l)}</h2><span class="small faint">${gs.length} games${nd ? ` · ${nd} final` : ""}</span></div><div class="games">${gs.map(gameCard).join("")}</div>`; }).join("");
+    const wkBlock = ([l, gs]) => { const nd = gs.filter((g) => g.final).length; return `<div class="wk-head"><h2>${esc(l)}</h2><span class="small faint">${gs.length} games${nd ? ` · ${nd} final` : ""}</span></div><div class="games">${gs.map(gameCard).join("")}</div>`; };
+    // college: one week at a time, picked from a strip. The pros show the next two weeks.
+    const upWks = CFB ? byWk(board) : byWk(board).slice(0, 2);
+    if (!upWks.some(([l]) => l === GF.wk)) GF.wk = upWks.length ? upWks[0][0] : "";
     const resRow = (g) => {
       const won = g.home_pts > g.away_pts ? g.home : g.away_pts > g.home_pts ? g.away : null;
       const pw = won === g.home ? g.p_home : 1 - g.p_home, hit = won && pw > 0.5;
       return `<div class="res-row"><span class="faint small">${dateFmt(g.date).split(",")[0]}</span><span class="ellip">${teamLink(g.away)}</span>${CFB ? `<span class="sc">${g.away_pts}–${g.home_pts}</span>` : `<a class="sc" href="#/game/${esc(g.id)}" title="Open the game: win probability and every play">${g.away_pts}–${g.home_pts}</a>`}<span class="ellip">${teamLink(g.home)}</span>
         <span class="r small pre ${hit ? "pos" : won ? "neg" : ""}" title="Forecast before kickoff (${esc(g.src)})">${won ? `${hit ? "✓" : "✗"} ${pct(pw)}` : "tie"}</span></div>`;
     };
-    const res = byWk(d.results.slice().reverse()).map(([l, gs]) => `<div class="wk-head"><h2>${esc(l)}</h2></div><div class="card flush">${gs.map(resRow).join("")}</div>`).join("");
+    const resWks = byWk(d0.results.slice().reverse());
+    if (!resWks.some(([l]) => l === GF.rwk)) GF.rwk = resWks.length ? resWks[0][0] : "";
+    const resBlock = ([l, gs]) => `<div class="wk-head"><h2>${esc(l)}</h2></div><div class="card flush">${gs.map(resRow).join("")}</div>`;
     const tzName = (inTZ(new Date(), { timeZoneName: "short" }).split(" ").pop() || "").replace(/[^A-Za-z0-9+\-:]/g, "");
     const ln = s.lines;
     app.innerHTML = `
       <div class="page-head"><div><h1>Games</h1><p class="sub">Win probabilities and predicted scores for the coming week, with the expected starting quarterbacks. This season's results sit next to the forecast made before kickoff.</p></div>${art("arc")}</div>
-      ${s.n ? `<div class="tiles"><div class="tile"><span class="k">Games graded</span><span class="v num">${s.n}</span><span class="r">${d.season} season</span></div>
+      ${s.n ? `<div class="tiles"><div class="tile"><span class="k">Games graded</span><span class="v num">${s.n}</span><span class="r">${d0.season} season</span></div>
         <div class="tile"><span class="k">Picked the winner</span><span class="v num">${pct(s.accuracy)}</span><span class="r">ties excluded</span></div>
         <div class="tile"><span class="k">Log loss</span><span class="v num">${fmt(s.log_loss, 3)}</span><span class="r">lower is better; coin flip 0.693</span></div>
         <div class="tile"><span class="k">Avg. miss</span><span class="v num">${fmt(s.mae)}</span><span class="r">points on the margin</span></div>
         ${ln ? `<div class="tile"><span class="k">vs closing line</span><span class="v num">${fmt(ln.model, 3)} / ${fmt(ln.line, 3)}</span><span class="r">model / line log loss, ${ln.n} games · ATS ${pct(ln.ats)}</span></div>` : ""}</div>` : ""}
-      ${CFB ? `<div class="controls">${confSelect("gconf", GF.conf, RATINGS.teams)}${seg("granked", [["0", "All games"], ["1", "Ranked teams"]], GF.ranked ? "1" : "0")}</div>` : ""}
-      <p class="note">Kickoff times are in your time zone${tzName ? ` (${esc(tzName)})` : ""}. Today's finals stay on the schedule until the day is over.${CFB ? "" : " Games in progress update on their own, with live scores and win probability. Open one to follow every play."}${CFB ? ` Numbers before team names are the ${cfpOn ? "College Football Playoff committee's latest top 25" : "latest AP top 25"}. Games between two ranked teams are highlighted. Power # is the model's own rank. The tiles above grade every Division I game.` : ""}</p>
-      ${up || `<div class="section card">No games scheduled.</div>`}
-      <div class="section"><h2>Results</h2><p class="note" style="margin-top:-4px">✓/✗ = the model's pick before kickoff, with its probability for the winner. Games the site forecast live show that forecast. Earlier games use the season-ahead model, trained only on past seasons.</p>${res}</div>`;
+      ${CFB ? `<div class="controls">${confSelect("gconf", GF.conf, RATINGS.teams)}${seg("granked", [["1", "Ranked teams"], ["0", "All games"]], GF.ranked ? "1" : "0")}<input type="search" id="gq" placeholder="Find a team…" aria-label="Find a team" value="${esc(GF.q)}"></div>
+        <div id="gwks" class="days" role="group" aria-label="Week"></div>` : ""}
+      <p class="note">Kickoff times are in your time zone${tzName ? ` (${esc(tzName)})` : ""}. Today's finals stay on the schedule until the day is over.${CFB ? "" : " Games in progress update on their own, with live scores and win probability. Open one to follow every play."}${CFB ? ` Numbers before team names are the ${cfpOn ? "College Football Playoff committee's latest top 25" : "latest AP top 25"}. Ranked teams shows games with at least one of them, and games between two are highlighted. Power # is the model's own rank. The tiles above grade every Division I game.` : ""}</p>
+      <div id="up"></div>
+      <div class="section"><div class="section-head"><h2 style="margin:0">Results</h2>${CFB ? `<select id="rwk" aria-label="Week">${resWks.map(([l]) => `<option ${l === GF.rwk ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>` : ""}</div>
+        <p class="note" style="margin-top:-4px">✓/✗ = the model's pick before kickoff, with its probability for the winner. Games the site forecast live show that forecast. Earlier games use the season-ahead model, trained only on past seasons.</p><div id="res"></div></div>`;
+    const draw = () => {
+      const q = (GF.q || "").trim().toLowerCase();
+      const f = (gs) => gs.filter((g) => (q ? hit(g, q) : keep(g)));
+      if (CFB) {
+        $("#gwks").innerHTML = q || upWks.length < 2 ? "" : upWks.map(([l, gs]) => `<button data-v="${esc(l)}" class="${l === GF.wk ? "on" : ""}${f(gs).length ? "" : " none"}" aria-pressed="${l === GF.wk}">${esc(l)}<span class="n num">${f(gs).length}</span></button>`).join("");
+        $("#rwk").disabled = !!q;
+      }
+      const shown = (CFB && !q ? upWks.filter(([l]) => l === GF.wk) : upWks).map(([l, gs]) => [l, f(gs)]).filter(([, gs]) => gs.length);
+      const hidden = CFB && !q && !shown.length && upWks.some(([l]) => l === GF.wk);
+      $("#up").innerHTML = shown.map(wkBlock).join("") || `<div class="section card">${q ? "No games coming up for that team." : hidden ? "No games for these filters this week." : "No games scheduled."}</div>`;
+      const rs = (CFB && !q ? resWks.filter(([l]) => l === GF.rwk) : resWks).map(([l, gs]) => [l, f(gs)]).filter(([, gs]) => gs.length);
+      $("#res").innerHTML = rs.map(resBlock).join("") || `<p class="faint">${q ? "No results for that team." : "No results for these filters."}</p>`;
+    };
+    draw();
     if (CFB) {
-      $("#gconf").addEventListener("change", (e) => { GF.conf = e.target.value; viewGames(_, params); });
-      onSeg("granked", (v) => { GF.ranked = v === "1"; viewGames(_, params); });
+      $("#gconf").addEventListener("change", (e) => {
+        GF.conf = e.target.value;
+        // a conference means all its games; a whole level (FBS, FCS) keeps the ranked switch
+        if (GF.conf.includes(":") && GF.ranked) { GF.ranked = false; $$("#granked button").forEach((x) => x.classList.toggle("on", x.dataset.v === "0")); }
+        saveGF(); draw();
+      });
+      onSeg("granked", (v) => { GF.ranked = v === "1"; saveGF(); draw(); });
+      $("#gq").addEventListener("input", (e) => { GF.q = e.target.value; draw(); });
+      $("#gwks").addEventListener("click", (e) => { const x = e.target.closest("button[data-v]"); if (x) { GF.wk = x.dataset.v; draw(); } });
+      $("#rwk").addEventListener("change", (e) => { GF.rwk = e.target.value; draw(); });
     } else {
       // live scores: redraw a card when the scoreboard has news for it
       const byId = new Map(board.map((g) => [String(g.id), g]));
