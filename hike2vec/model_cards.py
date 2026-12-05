@@ -408,27 +408,38 @@ CARDS = [
      "purpose": "Predicts the home margin from the gaps between the two teams.",
      "approach": "Ridge regression with no intercept, so swapping the teams flips the forecast. Penalty chosen by cross-validation.",
      "data": lambda c: f"{GAMES[c.lg]}. The live model sees completed seasons only.",
-     "features": ("Net points and EPA, this season and last (also scaled by games played), Elo, Kalman, quarterback "
-                  "value and gap, rest, travel, home field."),
+     "features": lambda c: ("Net points and EPA, this season and last (also scaled by games played), Elo, Kalman, "
+                            "quarterback value and gap, rest, travel, home field."
+                            + (" Two weather inputs: how much colder or warmer the game is than each team's home "
+                               "normal, and the wind times each side's passing and running edges." if c.lg == "cfb" else "")),
      "perf": perf_backtest("linear"),
      "eval": lambda c: game_eval(c, "linear", SEASON_AHEAD),
-     "limits": "Effects add in straight lines: no style matchups, no weather.",
+     "limits": lambda c: ("Effects add in straight lines, so style matchups are limited to the wind terms. The backtest "
+                          "uses the weather that happened; live forecasts use a forecast or the venue's normal weather."
+                          if c.lg == "cfb" else
+                          "Effects add in straight lines, so no style matchups. Weather, roofs, altitude, and how far a "
+                          "team is from its home climate were tested as inputs and didn't make forecasts better."),
      "inputs": ["adjusted", "elo", "kalman", "qb", "ep"],
      "trained": ("run", "game_models", "retrained monthly"),
-     "changes": [NEW_NFL, NEW_CFB, RECENT]},
+     "changes": [NEW_NFL, NEW_CFB, RECENT,
+                 ("minor", "2026-12-05", CFB, "A team playing far colder than its home normal loses about a point per 10 "
+                  "degrees, and in the wind a passing edge counts for less and a running edge for more.")]},
 
     {"id": "total", "group": "game", "leagues": ALL, "name": "Total points model",
      "purpose": "Predicts the combined score, which turns the margin into predicted final scores.",
      "approach": "Ridge regression, penalty chosen by cross-validation.",
      "data": lambda c: f"{GAMES[c.lg]}.",
      "features": ("Both teams' adjusted points scored and allowed (this season and last, scaled by games played), "
-                  "their EPA, and last season's league scoring."),
+                  "their EPA, last season's league scoring, and the conditions: roof, temperature, wind, rain, snow, "
+                  "and elevation."),
      "perf": perf_total,
      "eval": lambda c: game_eval(c, "linear", SEASON_AHEAD),
-     "limits": "No pace, weather, or betting total as inputs.",
+     "limits": ("No pace or betting total as inputs. Past games use the weather recorded at the nearest airport. Games "
+                "in the coming week use a forecast, and later games the venue's normal weather for that date."),
      "inputs": ["adjusted", "ep"],
      "trained": ("run", "game_models", "retrained monthly"),
-     "changes": [NEW_NFL, NEW_CFB, RECENT]},
+     "changes": [NEW_NFL, NEW_CFB, RECENT,
+                 ("minor", "2026-12-05", ALL, "Roof, temperature, wind, rain, snow, and elevation are inputs.")]},
 
     {"id": "wp", "group": "game", "leagues": NFL, "name": "In-game win probability",
      "purpose": "The live game page: before every play, the chance that the team with the ball wins.",

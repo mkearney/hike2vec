@@ -20,6 +20,17 @@ into a predicted margin. Power is a team's average predicted margin against ever
 Playoff odds come from playing out the rest of the season 10,000 times. College does the same with a stand-in for
 the CFP committee.
 
+Every game also gets its conditions: whether the stadium has a roof, the venue's elevation, and for open-air games
+the temperature, wind, rain, and snow over the first three and a half hours after kickoff. Past games use what the
+nearest airport weather station recorded. Games in the coming week use an hourly forecast, and later games use the
+venue's normal weather for that date and kickoff time. The conditions go into the total points model, which turns the
+margin into predicted final scores. In the NFL, each 10 mph of wind above 5 costs about 4 points of combined
+scoring, and rain about 3.5. Weather, altitude, turf, dome teams playing outside, and teams far from their home
+climate were also tested in the margin models. In the NFL none made the win probabilities better. In college, two
+did, a little: a team loses about a point per 10 degrees colder than its home normal, and in the wind a passing edge
+counts for less and a running edge for more. Those two are inputs to the college linear model
+(`research/weather.md`).
+
 The site's Method page has a card for every model, with its version, how it was tested, and how it did. The text and
 change logs live in `hike2vec/model_cards.py`, and the numbers come from the stored backtests. To change a model, add
 a line to its change log. `tests/test_model_cards.py` checks the cards against the backtests. `research/` has the
@@ -66,6 +77,13 @@ reports, standings, Total QBR, closing lines, NFL drafts, and recruiting classes
 benchmark, never an input. nflverse injury reports (2016 to 2025) show how often a quarterback listed Questionable
 actually started. The [US Cities Database](https://github.com/kelvins/US-Cities-Database) gives coordinates for
 travel distance.
+
+Weather for past games comes from the [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/request/download.phtml)
+archive of hourly airport (ASOS) reports. `hike2vec/stations.csv.gz` lists the stations with a long hourly record.
+US stations come from the Mesonet's own station lists, and stations abroad from
+[Meteostat](https://meteostat.net)'s. Forecasts come from the
+[National Weather Service](https://www.weather.gov/documentation/services-web-api), so games outside the US get the
+venue's normal weather instead. ESPN's schedule says which stadiums have a roof.
 
 Requests identify themselves as `hike2vec-research/1.0`.
 

@@ -46,6 +46,18 @@
     if (p < 1 - lim && p > 0) return "<" + (100 * (1 - lim)).toFixed(d) + "%";
     return (100 * p).toFixed(d) + "%";
   };
+  // kickoff weather from games.json ("wx"): indoors, or temperature, wind, and the chances of rain and snow
+  const wxText = (x) => {
+    if (!x) return "";
+    if (x.in) return "Indoors";
+    const parts = [`${x.t}°F`];
+    if (isNum(x.w)) parts.push(`wind ${x.w} mph`);
+    if (x.src === "o") { if (x.s) parts.push("snow"); else if (x.r) parts.push("rain"); }
+    else { const pr = Math.max(x.r || 0, x.s || 0); if (pr >= 0.2) parts.push(`${pct(pr)} chance of ${x.s >= x.r ? "snow" : "rain"}`); }
+    return parts.join(", ");
+  };
+  // weather worth a mention on a game card: strong wind, a likely rain or snow, freezing or very hot
+  const wxNotable = (x) => !!x && !x.in && ((x.w || 0) >= 15 || x.t <= 32 || x.t >= 90 || Math.max(x.r || 0, x.s || 0) >= 0.5);
   const ord = (n) => { n = Math.round(n); const s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
   const slugify = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   // team logos: ESPN's dark-background version when the page is dark (navy and black logos vanish otherwise), and the
@@ -1142,7 +1154,7 @@
         : `<span class="small muted">Model: ${esc(fav)} ${sgn(Math.abs(g.margin))} · ${Math.round(g.pts_away)}–${Math.round(g.pts_home)}</span>`;
       const pw2 = CFB && TEAMS[g.away] && TEAMS[g.home] ? ` · <span class="faint nowrap" title="Power rank among ${RATINGS.teams.length} Division I teams">Power #${TEAMS[g.away].rank} v #${TEAMS[g.home].rank}</span>` : "";
       const big = nRanked(g) === 2;
-      return `<div class="game${fin ? " final" : ""}${big ? " featured" : ""}" data-gid="${esc(g.id)}"><div class="g-meta"><span class="small faint ellip" title="${esc(g.note || "")}">${g.note ? `${esc(g.note.replace(/ Presented by.*| presented by.*/, ""))} · ` : ""}${dateFmt(g.date)} · <span class="g-time">${timeFmt(g.date)}</span>${g.neutral ? ` · ${esc(g.city || "neutral")}` : ""}</span>${fin ? `<span class="pill final-pill">Final${g.ot ? "/OT" : ""}</span>` : line}</div>
+      return `<div class="game${fin ? " final" : ""}${big ? " featured" : ""}" data-gid="${esc(g.id)}"><div class="g-meta"><span class="small faint ellip" title="${esc(g.note || "")}">${g.note ? `${esc(g.note.replace(/ Presented by.*| presented by.*/, ""))} · ` : ""}${dateFmt(g.date)} · <span class="g-time">${timeFmt(g.date)}</span>${g.neutral ? ` · ${esc(g.city || "neutral")}` : ""}${!fin && wxNotable(g.wx) ? ` · <span title="Forecast at kickoff">${esc(wxText(g.wx))}</span>` : ""}</span>${fin ? `<span class="pill final-pill">Final${g.ot ? "/OT" : ""}</span>` : line}</div>
         ${tr(g.away, 1 - g.p_home, g.away_pts, g.qb_away, g.qb_away_p, g.qb_away_alt)}${tr(g.home, g.p_home, g.home_pts, g.qb_home, g.qb_home_p, g.qb_home_alt)}
         <div class="prob" data-tc="${esc(tcPair(TEAMS[g.away], TEAMS[g.home], g.neutral ? "" : "2"))}"><i style="width:${(1 - g.p_home) * 100}%"></i><i style="width:${g.p_home * 100}%"></i></div>
         <div class="g-foot">${foot.replace(/<\/span>$/, `${pw2}</span>`)}${fin && !CFB ? `<a class="small lab-a stretch" href="#/game/${esc(g.id)}">Recap →</a>` : `<a class="small lab-a" href="${labHref(g.home, g.away, g.neutral ? "n" : "a", g.stype === 3)}">${LAB_ICON}Lab →</a>`}</div></div>`;
@@ -1610,8 +1622,9 @@
     const sc = isNum(g.pts_home) ? `${esc(a.abbr)} ${Math.round(g.pts_away)}, ${esc(h.abbr)} ${Math.round(g.pts_home)}` : "";
     const lab = h.site && a.site ? `<a class="lab-a small" href="${labHref(h.site.team, a.site.team, G.neutral ? "n" : "a", G.stype === 3)}">${LAB_ICON}Matchup Lab →</a>` : "";
     const qbs = g.qb_away && g.qb_home ? `<p class="small muted" style="margin:6px 0 0">Expected quarterbacks: ${esc(g.qb_away)} and ${esc(g.qb_home)}.</p>` : "";
+    const wx = g.wx ? `<p class="small muted" style="margin:6px 0 0">${g.wx.in ? "Indoors." : `${g.wx.src === "o" ? "Weather" : "Forecast"} at kickoff: ${esc(wxText(g.wx))}.`}</p>` : "";
     return `<div class="card lg-pre"><h2>Before kickoff</h2>
-      <p style="margin:0">${esc(fav.nick)} by ${fmt(Math.abs(g.margin), 1)}${sc ? `, ${sc}` : ""}. ${esc(fav.nick)} ${pct(Math.max(g.p_home, 1 - g.p_home))} to win.</p>${qbs}
+      <p style="margin:0">${esc(fav.nick)} by ${fmt(Math.abs(g.margin), 1)}${sc ? `, ${sc}` : ""}. ${esc(fav.nick)} ${pct(Math.max(g.p_home, 1 - g.p_home))} to win.</p>${qbs}${wx}
       <div class="g-foot" style="margin-top:10px"><span class="small faint">The game model's forecast, made before kickoff.</span>${lab}</div></div>`;
   }
 

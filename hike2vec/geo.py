@@ -41,6 +41,9 @@ CITY = {
     "Las Vegas": HOME["13"], "East Rutherford": HOME["19"], "Detroit": HOME["8"], "Jacksonville": HOME["30"],
     "Canton": (40.821, -81.398), "Honolulu": (21.373, -157.930), "Pasadena": (34.161, -118.168),
     "Ann Arbor": (42.266, -83.749), "Tempe": (33.426, -111.933), "Carson": (33.864, -118.261),
+    # college home and bowl cities the US cities table doesn't have
+    "USAF Academy": (38.997, -104.844), "Moon Township": (40.520, -80.216), "Foxborough": (42.091, -71.264),
+    "Brookville": (40.817, -73.593), "Landover": HOME["28"], "Nassau": (25.045, -77.367), "Sydney": (-33.847, 151.063),
 }
 
 

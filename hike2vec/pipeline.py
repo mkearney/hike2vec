@@ -19,7 +19,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import epa, espn, features, model, model_cards, parse, players, playoffs, qb, ratings, style, winprob
+from . import epa, espn, features, model, model_cards, parse, players, playoffs, qb, ratings, style, weather, winprob
 from .config import (ARTIFACTS, COLLEGE, FIRST_SEASON, FIRST_TRAIN_SEASON, HIST, PROC, current_season, regular_weeks,
                      today)
 
@@ -443,6 +443,9 @@ def run(mode: str = "daily"):
     sides = features.side_frame(allG, snaps_all, finals, pd.concat([elo_pre, up_elo]), pd.concat([kal_pre, up_kal]),
                                 pd.concat([qbp, up_qb], ignore_index=True))
     T = features.game_table(allG, sides)
+    # roofs and kickoff weather (observed, forecast, or the venue's normals) for the totals model, and in college
+    # the linear game model
+    T = weather.attach(T, weather.game_weather(allG, events, offline=mode == "publish"))
     lgt = G.assign(t=G["home_pts"] + G["away_pts"]).groupby("season")["t"].mean()
     T["lg_total"] = T["season"].map(lambda s: lgt.get(s - 1, lgt.get(s, 44.0)))
     log(f"  modelling table: {len(T)} games")
