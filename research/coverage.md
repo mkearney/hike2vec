@@ -21,6 +21,6 @@ targets, so one long touchdown can move a player 10 spots. Read the top and bott
 
 ## The images
 
-`corners_2026_ranking.png` is the full ranked list with targets, yards per target, and touchdowns against
+`corners_2026_ranking.png` is the full ranked list with team logos, targets, yards per target, and touchdowns against
 interceptions. `corners_2026_scatter.png` splits the number in two: how often a corner is thrown at, and what happens
 when he is. `corners_2026.csv` holds every number in both.
