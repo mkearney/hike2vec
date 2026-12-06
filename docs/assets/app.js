@@ -1134,7 +1134,7 @@
         return `<div class="g-team${t.score > o.score ? " fav" : ""}">${logo(TEAMS[name])}<a href="#/team/${slugify(name)}">${esc(TEAMS[name] ? TEAMS[name].name : name)}${poss ? `<span class="sr"> has the ball</span>${FOOTBALL}` : ""}</a><span class="small faint">${isNum(p) ? `${pct(p)} to win` : ""}</span><b>${t.score}</b></div>`;
       };
       const clk = /HALFTIME/.test(b.name || "") ? "Halftime" : /END_PERIOD/.test(b.name || "") ? `End of ${b.q >= 5 ? "OT" : ord(b.q)}` : `${b.q >= 5 ? qName(b.q) : ord(b.q)} ${b.disp || ""}`;
-      const sit = b.sit && !/HALFTIME|END_PERIOD/.test(b.name || "") ? `${b.sit.dd} at ${b.sit.spot}` : "";
+      const sit = b.sit && b.sit.dd && b.sit.spot && !/HALFTIME|END_PERIOD/.test(b.name || "") ? `${b.sit.dd} at ${b.sit.spot}` : "";
       const pw = isNum(w) ? w : g.p_home;
       return `<div class="game live" data-gid="${esc(g.id)}"><div class="g-meta"><span class="small faint ellip">${g.note ? `${esc(g.note.replace(/ Presented by.*| presented by.*/, ""))} · ` : ""}${dateFmt(g.date)}</span><span class="live-pill"><i></i>${esc(clk)}</span></div>
         ${tr("away", g.away)}${tr("home", g.home)}
@@ -1767,7 +1767,7 @@
 
   // ---------------------------------------------------------------- the scoreboard (Games page cards, nav dot)
   // Read only while a game could be on: from kickoff to five hours after, by the schedule in games.json.
-  const SB = { map: new Map(), at: 0, timer: 0, subs: new Set(), recv: new Map() };
+  const SB = { map: new Map(), at: 0, timer: 0, subs: new Set(), recv: new Map(), wp: new Map() };
   const gameWindow = (games) => {
     const now = Date.now();
     return (games ? games.upcoming : []).some((g) => { const k = new Date(g.date).getTime(); return k - 10 * 60e3 <= now && now <= k + 5 * 3600e3; });
@@ -1776,12 +1776,15 @@
     const m = new Map();
     for (const e of js.events || []) {
       const c = (e.competitions || [])[0] || {}, st = c.status || e.status || {}, sit = c.situation || {};
+      // the feed drops the team with the ball for a beat after kickoffs and some timeouts; the last play's end says who has it
+      const lp = sit.lastPlay || {}, poss = sit.possession || ((lp.end || {}).team || {}).id || "";
       const t = {};
       for (const x of c.competitors || []) t[x.homeAway] = { id: String(x.team.id), abbr: x.team.abbreviation, score: Number(x.score) || 0 };
       if (!t.home || !t.away) continue;
       m.set(String(e.id), { state: (st.type || {}).state, name: (st.type || {}).name, q: st.period, clock: secs(st.displayClock), disp: st.displayClock,
         detail: (st.type || {}).shortDetail, home: t.home, away: t.away, neutral: !!c.neutralSite,
-        sit: sit.down ? { down: sit.down, togo: sit.distance, poss: String(sit.possession || ""), spot: sit.possessionText || "", yardLine: sit.yardLine,
+        // down is -1 on kickoffs and extra points, with no spot: no line of scrimmage to show
+        sit: sit.down >= 1 && sit.down <= 4 ? { down: sit.down, togo: sit.distance, poss: String(poss), spot: sit.possessionText || "", yardLine: sit.yardLine,
           toH: sit.homeTimeouts, toA: sit.awayTimeouts, red: !!sit.isRedZone, dd: sit.shortDownDistanceText || "" } : null });
     }
     return m;
@@ -1799,8 +1802,14 @@
     } catch (e) { SB.recv.delete(id); }
     return SB.recv.get(id) ?? null;
   }
+  // between snaps (kickoffs, extra points, a gap in the feed) there's no spot to price, so the card keeps the last number
   function boardWP(b, g) {
     if (!LIVE || !b || b.state !== "in") return null;
+    const k = String(g ? g.id : ""), w = boardWP0(b, g);
+    if (isNum(w)) SB.wp.set(k, w);
+    return isNum(w) ? w : SB.wp.get(k) ?? null;
+  }
+  function boardWP0(b, g) {
     const s = b.sit, H = b.home, A = b.away;
     if (!s || !(s.poss === H.id || s.poss === A.id) || !isNum(b.clock) || !b.q) return null;
     const isH = s.poss === H.id, me = isH ? H : A;
