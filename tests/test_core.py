@@ -421,3 +421,19 @@ def test_home_punt_spots_flipped_back():
     assert bad["yl100"].tolist() == [70, 67, 60, 62, 75, 74]    # home punts flipped, away punt untouched
     good = parse.fix_punt_spots(game((67, 74)), "H")
     assert good["yl100"].tolist() == [70, 67, 60, 62, 75, 74]   # already right: left alone
+
+
+def test_closing_lines_replace_opening_consensus():
+    from hike2vec import lines as LN
+    odds = {"items": [{"provider": {"name": "Opening"}, "spread": 4.0}, {"provider": {"name": "consensus"}, "spread": 4.0},
+                      {"provider": {"name": "Westgate"}, "spread": -2.5}, {"provider": {"name": "5Dimes.eu"}, "spread": -2.0},
+                      {"provider": {"name": "BOVADA.lv"}, "spread": -2.5},
+                      {"provider": {"name": "Caesars - Live Odds"}, "spread": 9.5}]}
+    assert LN.book_close(odds) == -2.5
+    assert LN.book_close({"items": [{"provider": {"name": "consensus"}, "spread": 3.0}]}) is None
+    swapped = {"items": [{"provider": {"name": "Westgate"}, "spread": -14.0}, {"provider": {"name": "teamrankings"}, "spread": 14.0}]}
+    assert LN.book_close(swapped) is None
+    lines = pd.DataFrame({"event_id": ["1", "2", "3"], "home_line": [4.0, -6.0, 18.0], "line_provider": "consensus"})
+    out = LN.apply_close(lines, pd.DataFrame({"event_id": ["1", "3"], "home_line": [-2.5, np.nan]}))
+    assert out["home_line"].tolist()[:2] == [-2.5, -6.0] and np.isnan(out["home_line"].iloc[2])
+    assert lines["home_line"].tolist() == [4.0, -6.0, 18.0]

@@ -60,13 +60,14 @@ Season-ahead backtest, 2012 to 2025, on games with a closing line. Each season i
 on earlier seasons. Log loss scores each win probability, and confident misses cost the most. Lower is better, and a
 coin flip scores 0.693.
 
-| | NFL (3,095 games) | College (9,908 games) |
+| | NFL (3,092 games) | College (9,759 games) |
 |---|---|---|
-| hike2vec | 0.6197 | 0.4884 |
-| Elo | 0.6326 | 0.5205 |
-| Closing line | 0.6173 | 0.4807 |
+| hike2vec | 0.6202 | 0.4866 |
+| Elo | 0.6328 | 0.5192 |
+| Closing line | 0.6163 | 0.4757 |
 
-The line still wins, by a hair in the NFL and a bit more in college. Across all games the model picks the winner 65
+The line still wins, by 0.004 in the NFL and 0.011 in college. For 2014 to 2023 the closing line is the median of
+the sportsbooks in ESPN's odds list, because ESPN's consensus line in those years is sometimes the opener. Across all games the model picks the winner 65
 percent of the time in the NFL and 75 percent in college.
 
 ## Data

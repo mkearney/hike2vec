@@ -22,6 +22,7 @@ import pandas as pd
 from . import epa, espn, features, model, model_cards, parse, players, playoffs, qb, ratings, style, weather, winprob
 from .config import (ARTIFACTS, COLLEGE, FIRST_SEASON, FIRST_TRAIN_SEASON, HIST, PROC, current_season, regular_weeks,
                      today)
+from .lines import apply_close
 
 STATE = PROC / "state.pkl"
 FORECASTS = HIST / "forecasts.parquet"
@@ -114,6 +115,7 @@ def store_lines(G: pd.DataFrame, up: pd.DataFrame) -> pd.DataFrame:
     new = new[new["home_line"].notna()]
     allx = pd.concat([old, new], ignore_index=True).drop_duplicates("event_id", keep="last")
     allx["event_id"] = allx["event_id"].astype(str)
+    allx = apply_close(allx)  # sportsbook closes where the pickcenter line is an opener or garbled
     allx.to_parquet(LINES, index=False)
     return allx
 
