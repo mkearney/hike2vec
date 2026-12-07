@@ -78,7 +78,8 @@ the game itself shows up as edge, because the line is the one benchmark that can
 `hike2vec/edge.py` refits after every backtest and writes `artifacts/<league>/edge.json`: b, the residual's spread,
 a cap on the gap at its 99th percentile, and the replay. The simulated-bet record in hoop2vec reads that file. It
 logs one pick per game and market, flags the ones with positive expected return as bets, and grades them. With these
-slopes the NFL will flag few spread bets and no totals. A college bet needs a gap of about 6 points.
+slopes the NFL will flag few bets: a spread needs a gap near 7 points at −110, and a total only qualifies at a
+better price than that. A college bet needs a gap of about 6 points.
 
 The backtest slope is a starting point. It grades forecasts against closing lines, and the live record bets hours
 earlier against lines that are still moving. Once the market snapshots hold a few thousand graded games, b should be
