@@ -12,7 +12,7 @@
   Bowl, which is neutral. Games already played are locked in.
 * Settled seeds: once only the last regular-season week is left, every win/loss combination of the remaining games
   is seeded with the same rules (settled). A team that gets the same seed in all of them has nothing left to play
-  for and often rests starters, so its last game is priced REST_SHIFT points worse (research/rest.md).
+  for and often rests starters. The linear game model has an input for it (final_week_locks; research/rest.md).
 * Injured starters: a team whose regular quarterback is hurt gets that quarterback back on a date drawn for each simulated season
   from the quarterback's chance of being back by then (qb.p_back). Every game from that date on, playoffs included, is priced with
   the regular; every game before it with the fill-in.
@@ -123,9 +123,6 @@ def seed(R: Record, rng, n_seeds: int) -> dict[str, list[int]]:
     return out
 
 
-# A team with its seed settled lost its last regular-season game by 7.3 points more than the season-ahead forecast
-# said, 2012 to 2025 (27 teams; the closing line had already priced it in). research/rest.md.
-REST_SHIFT = -7.0
 MAX_ENUM = 20       # most remaining games touching one conference that settled() will enumerate (2^20 combinations)
 
 
@@ -314,3 +311,28 @@ def simulate(done: pd.DataFrame, remaining: pd.DataFrame, margin_fn, sigma: floa
     out["records"] = {TEAMS[i]: {"w": float(base.w[i]), "g": float(base.g[i]), "dw": float(base.dw[i]), "dg": float(base.dg[i]),
                                  "cw": float(base.cw[i]), "cg": float(base.cg[i])} for i in range(N)}
     return out
+
+
+# ------------------------------------------------------------------ final week: seeds that can't change
+def locked_seeds(done: pd.DataFrame, final: pd.DataFrame, season: int) -> set[str]:
+    """Teams whose playoff seed is the same however the final regular-season week goes, from every earlier game's
+    result (settled, every win/loss combination). These teams often rest starters: in the season-ahead backtest they
+    did about 7 points worse than forecast in the final week."""
+    return {t for t, s in settled(done, final, season).items() if s > 0}
+
+
+def final_week_locks(games: pd.DataFrame) -> pd.DataFrame:
+    """event_id, team, locked (1.0) for every final-regular-week game whose earlier regular-season games are all
+    played. ``games``: all games, finished (home_pts set) and upcoming, with season, stype, week, home_id, away_id."""
+    rows = []
+    reg = games[games["stype"] == 2]
+    for s, gs in reg.groupby("season"):
+        last = gs["week"].max()
+        before, final = gs[gs["week"] < last], gs[gs["week"] == last]
+        if before["home_pts"].isna().any() or len(final) < 8:
+            continue
+        done = before.assign(margin=before["home_pts"] - before["away_pts"])
+        locked = locked_seeds(done, final, int(s))
+        for e, h, a in zip(final["event_id"], final["home_id"], final["away_id"]):
+            rows += [(e, h, float(h in locked)), (e, a, float(a in locked))]
+    return pd.DataFrame(rows, columns=["event_id", "team", "locked"])

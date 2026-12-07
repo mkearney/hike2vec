@@ -10,13 +10,17 @@ from .ratings import STATS, week_index
 
 CUR = [f"{s}_{k}" for s in STATS for k in "od"]          # this season so far (adjusted)
 PRI = ["p_" + c for c in CUR]                          # last season's final (adjusted)
-TEAM_FEATS = CUR + PRI + ["gp", "elo", "kal", "kal_sd", "qb_val", "qb_delta", "rest", "travel"]
+TEAM_FEATS = CUR + PRI + ["gp", "elo", "kal", "kal_sd", "qb_val", "qb_delta", "rest", "travel", "talent", "roster", "locked"]
 CTX = ["home", "playoff", "wk"]
 
 
 def side_frame(games: pd.DataFrame, snaps: pd.DataFrame, finals: pd.DataFrame, elo_pre: pd.DataFrame,
-               kal_pre: pd.DataFrame, qbp: pd.DataFrame) -> pd.DataFrame:
-    """Per-team features for every game (finished or not, as long as its snapshot exists)."""
+               kal_pre: pd.DataFrame, qbp: pd.DataFrame, talent: pd.DataFrame | None = None,
+               roster: pd.DataFrame | None = None, locks: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Per-team features for every game (finished or not, as long as its snapshot exists). ``talent``: college
+    recruiting talent by season and team (talent.table); zero when not given. ``roster``: NFL healthy roster value by
+    game and team (roster.event_values); a team without one gets its season's average. ``locks``: NFL final-week
+    games of teams whose playoff seed can't change (playoffs.final_week_locks)."""
     g = games.copy()
     g["wk"] = week_index(g)
     rows = []
@@ -58,6 +62,18 @@ def side_frame(games: pd.DataFrame, snaps: pd.DataFrame, finals: pd.DataFrame, e
     from .qb import PRIOR
     s["qb_val"] = s["qb_val"].fillna(PRIOR)
     s["qb_delta"] = s["qb_delta"].fillna(0.0)
+    if talent is not None and len(talent):
+        tal = talent.assign(team=talent["team"].astype(str))[["season", "team", "talent"]]
+        s = s.merge(tal, on=["season", "team"], how="left")
+    s["talent"] = s["talent"].fillna(0.0) if "talent" in s else 0.0
+    if roster is not None and len(roster):
+        s = s.merge(roster[["event_id", "team", "roster"]].drop_duplicates(["event_id", "team"]), on=["event_id", "team"], how="left")
+        s["roster"] = s["roster"].fillna(s.groupby("season")["roster"].transform("mean")).fillna(0.0)
+    else:
+        s["roster"] = 0.0
+    if locks is not None and len(locks):
+        s = s.merge(locks[["event_id", "team", "locked"]].drop_duplicates(["event_id", "team"]), on=["event_id", "team"], how="left")
+    s["locked"] = s["locked"].fillna(0.0) if "locked" in s else 0.0
     return s
 
 

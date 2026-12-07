@@ -2,7 +2,8 @@
 
 Uses the season-ahead backtest (artifacts/nfl/backtest.pkl: every game 2012 to 2025 predicted by models trained only
 on earlier seasons) and research/rest/locks.csv. The flag shifts the forecast margin by k points against each locked
-team. k is fitted two ways: leaving out the test season, and from earlier seasons only.
+team. k is fitted two ways. The numbers in research/rest.md and artifacts/nfl/rest.json come from the backtest before the
+lock was a linear-model input; rerun on a backtest that has it, this measures what's left over: leaving out the test season, and from earlier seasons only.
 """
 from __future__ import annotations
 
@@ -15,7 +16,9 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from hike2vec import model, playoffs  # noqa: E402
+from hike2vec import model  # noqa: E402
+
+SHIFT = -7.0     # the round number tested as a fixed shift
 
 bt = pd.read_pickle(ROOT / "artifacts/nfl/backtest.pkl")
 bt["a_team"], bt["b_team"] = bt["a_team"].astype(str), bt["b_team"].astype(str)
@@ -68,7 +71,7 @@ v_lock = team_view("lock")
 k_all = fit_k(fw)
 res = {"seasons": [int(fw["season"].min()), int(fw["season"].max())], "teams": int(len(v_lock)),
        "won": float(v_lock["won"].mean()), "forecast": float(v_lock["blend"].mean()), "actual": float(v_lock["margin"].mean()),
-       "k_fit": k_all, "shift": playoffs.REST_SHIFT}
+       "k_fit": k_all, "shift": SHIFT}
 print(f"k on all seasons: {k_all:+.2f} points")
 for how in ("leave one season out", "earlier seasons only"):
     pred = fw["blend"].copy()
@@ -99,11 +102,11 @@ ls = model.sigma_line(bt)
 for nm, p in (("blend", model.prob(d["blend"], d["sigma"])), ("blend + k", model.prob(d["blend"] + k_all * d["d_lock"], d["sigma"])),
               ("line", model.prob(d["line"], ls))):
     print(f"  {nm:10s} log loss on locked games with a line (n={len(d)}): {model.log_loss(model.outcome(d['margin']), p).mean():.4f}")
-# the shipped shift, fixed at playoffs.REST_SHIFT
+# the shipped shift, fixed at SHIFT
 m = (fw["d_lock"] != 0).to_numpy()
-a = model.log_loss(y, model.prob(fw["blend"] + playoffs.REST_SHIFT * fw["d_lock"], fw["sigma"]))
+a = model.log_loss(y, model.prob(fw["blend"] + SHIFT * fw["d_lock"], fw["sigma"]))
 b = model.log_loss(y, model.prob(fw["blend"], fw["sigma"]))
 res["fixed"] = {"n": int(m.sum()), "before": float(b[m].mean()), "after": float(a[m].mean())}
-print(f"fixed shift {playoffs.REST_SHIFT:+.0f}: {res['fixed']}")
+print(f"fixed shift {SHIFT:+.0f}: {res['fixed']}")
 fw.to_csv(ROOT / "research/rest/last_week.csv", index=False)
 (ROOT / "artifacts/nfl/rest.json").write_text(json.dumps(res, indent=1) + "\n")

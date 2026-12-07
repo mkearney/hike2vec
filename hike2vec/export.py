@@ -96,7 +96,7 @@ def publish(st: dict):
     ref_i = np.array([TEAMS.index(t) for t in REF])
 
     # ---------------------------------------------------------------- current power
-    states = team_states(st["snap_now"], st["finals"], S, st["elo_now"], st["kal"], st["starters"], wk_now, TEAMS)
+    states = team_states(st["snap_now"], st["finals"], S, st["elo_now"], st["kal"], st["starters"], wk_now, TEAMS, st.get("talent"), st.get("roster_now"))
     MM = margin_matrices(M, meta, states, S, min(wk_now, regular_weeks(S)), TEAMS)
     is_ref = np.isin(np.arange(len(TEAMS)), ref_i)
     power = (MM["reg_neutral"][:, ref_i].sum(1)) / (len(REF) - is_ref)
@@ -141,16 +141,19 @@ def publish(st: dict):
         t["pred"] = blend_predict(Mx, meta, t)
         t["total_pred"] = Mx["total"].predict(t)
         return t
-    upT = _mix_questionable(M, meta, fc(M, upT), st["starters"])
-    # last regular-season week: a team with its seed settled may rest starters (playoffs.rest_flags)
+    # last regular-season week: a team with its seed settled may rest starters. The linear model's lock input prices
+    # it; this re-checks after every result, so a Saturday result can lock a team that plays Sunday (playoffs.rest_flags)
     rest = {}
     if not COLLEGE:
         reg_s = G[(G["season"] == S) & (G["stype"] == 2)]
         rest = playoffs.rest_flags(reg_s.assign(margin=reg_s["home_pts"] - reg_s["away_pts"]),
                                    up[(up["season"] == S) & (up["stype"] == 2)], S, regular_weeks(S))
-    if rest and len(upT):
-        lock = lambda c: upT[c].map(lambda t: 1.0 if t in rest else 0.0).to_numpy()  # noqa: E731
-        upT["pred"] = upT["pred"] + np.where(upT["stype"] == 2, playoffs.REST_SHIFT * (lock("a_team") - lock("b_team")), 0.0)
+    if rest and len(upT) and "a_locked" in upT:
+        for c in ("a", "b"):
+            upT[f"{c}_locked"] = np.where((upT["stype"] == 2) & upT[f"{c}_team"].isin(list(rest)), 1.0, 0.0)
+    lin = M["linear"]
+    lock_pts = (1 - meta["w_net"]) * float(lin.coef[-1]) if getattr(lin, "lock", False) else 0.0
+    upT = _mix_questionable(M, meta, fc(M, upT), st["starters"])
     doneT = fc(st["M_ahead"], doneT)
     if len(upT):
         # the projected starters go with each stored forecast, so "who starts" can be graded once games are played
@@ -226,7 +229,7 @@ def publish(st: dict):
                              "ats": float((np.sign(ln["pred"] + ln["home_line"]) == np.sign(ln["margin"] + ln["home_line"]))[
                                  (ln["margin"] + ln["home_line"]) != 0].mean())}
     write("games.json", {"season": S, "wk_now": wk_now, "label": week_label(S, wk_now), "sigma": sigma,
-                         "rest_shift": playoffs.REST_SHIFT if rest else None, "upcoming": upcoming, "results": results, "summary": summ})
+                         "rest_shift": round(lock_pts, 1) if rest else None, "upcoming": upcoming, "results": results, "summary": summ})
 
     # ---------------------------------------------------------------- playoffs
     I = {t: i for i, t in enumerate(TEAMS)}
@@ -248,7 +251,7 @@ def publish(st: dict):
         X = MMq[(bool(qh), bool(qa))]
         if playoff:
             return X["post_neutral" if neutral else "post_home"][I[h], I[a]]
-        return X["reg_neutral" if neutral else "reg_home"][I[h], I[a]] + playoffs.REST_SHIFT * ((h in rest) - (a in rest))
+        return X["reg_neutral" if neutral else "reg_home"][I[h], I[a]] + lock_pts * ((h in rest) - (a in rest))
     n_sims = 10000 if st.get("mode") != "fast" else 2000
     if COLLEGE:
         sim, ranks = _cfp(st, TEAMS, TM, P, states, margin_fn, sigma, n_sims)

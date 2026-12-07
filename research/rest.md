@@ -2,7 +2,7 @@
 
 Written 2026-12-07. Some NFL teams go into the last regular-season week with their playoff seed already settled. Their
 coaches often rest starters. The question was whether the game forecast should know that. The code is in
-`research/rest/`, and the shipped parts are `settled` and `rest_flags` in `hike2vec/playoffs.py`.
+`research/rest/`, and the shipped parts are `settled`, `rest_flags`, and `final_week_locks` in `hike2vec/playoffs.py`.
 
 ## Finding the locked teams
 
@@ -47,13 +47,18 @@ those 27 games scored worse than a coin flip. With it, they score about the same
 that have one (0.690 against 0.678). Over all 224 last-week games the gain is 0.017 to 0.020. Over the whole backtest
 it's 0.001, since these games are rare.
 
-The shipped shift is 7 points, close to the full-sample fit of 7.3. On the 27 games it scores 0.685.
+A fixed 7-point shift, close to the full-sample fit of 7.3, scores 0.685 on the 27 games.
 
 ## How it runs on the site
 
-Once every remaining regular-season game is in the last week, each update checks which teams are locked. A locked
-team's game is priced 7 points worse. The playoff odds use the same shifted margins for those games, which matters for
-the opponents still fighting for a spot. The game card says "seed locked" next to the team.
+The flag became an input to the NFL linear game model instead of a fixed shift (`research/roster.md` has that
+backtest, next to healthy roster value). The model prices a lock at about 8 points. Rerun on the backtest that
+includes the input, locked teams still did 2.8 points worse than forecast, but that interval crosses zero (-8.1 to
++2.3), so there's no second shift on top.
+
+Once every remaining regular-season game is in the last week, each update checks which teams are locked. The playoff
+odds use the same margins for those games, which matters for the opponents still fighting for a spot. The game card
+says "seed locked" next to the team.
 
 The check runs again as games finish. A Saturday result can lock a team that plays on Sunday.
 

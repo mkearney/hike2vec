@@ -19,7 +19,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import epa, espn, features, model, model_cards, parse, players, playoffs, qb, ratings, style, weather, winprob
+from . import epa, espn, features, model, model_cards, parse, players, playoffs, qb, ratings, roster, style, talent, weather, winprob
 from .config import (ARTIFACTS, COLLEGE, FIRST_SEASON, FIRST_TRAIN_SEASON, HIST, PROC, current_season, regular_weeks,
                      today)
 from .lines import apply_close
@@ -301,7 +301,8 @@ def _regular_out(h: list[tuple[int, str]], season: int) -> tuple[str | None, int
 
 
 def team_states(snap_now: pd.DataFrame, finals: pd.DataFrame, season: int, elo_now: dict, kal: dict,
-                starters: dict, wk_now: int, teams: list[str]) -> pd.DataFrame:
+                starters: dict, wk_now: int, teams: list[str], talent: dict | None = None,
+                roster_now: dict | None = None) -> pd.DataFrame:
     """Every team's current feature vector (the inputs of a game played now, at a neutral site, on normal rest)."""
     f = finals[finals["season"] == season - 1].set_index("team")
     s = snap_now.set_index("team")
@@ -327,6 +328,10 @@ def team_states(snap_now: pd.DataFrame, finals: pd.DataFrame, season: int, elo_n
         r["qb_val"] = st.get("qb_val", qb.PRIOR)
         r["qb_delta"] = st.get("qb_delta", 0.0)
         r["rest"], r["travel"] = 7.0, 0.0
+        r["talent"] = float((talent or {}).get(t, 0.0))
+        r["locked"] = 0.0
+        rv = roster_now or {}
+        r["roster"] = float(rv.get(t, np.mean(list(rv.values())) if rv else 0.0))
         rows.append(r)
     return pd.DataFrame(rows)
 
@@ -400,6 +405,14 @@ def run(mode: str = "daily"):
     qbp, book, hist = qb.pregame(qg, G, qb.draft_priors())
     # how fast injured regular starters come back (NFL; college has no league-wide injury report)
     qb_return = None if COLLEGE else qb.return_curve(qb.absences(qbp, G))
+    # college: recruiting talent over the last four classes (talent.py)
+    tal = talent.table(seasons) if COLLEGE else None
+    tal_now = dict(zip(tal.loc[tal["season"] == S_now, "team"], tal.loc[tal["season"] == S_now, "talent"])) if tal is not None else {}
+    # NFL: healthy roster value for every game, and each team's latest (roster.py)
+    allG0 = pd.concat([G, up], ignore_index=True)
+    ros = None if COLLEGE else roster.event_values(allG0, seasons)
+    ros_now = {} if COLLEGE else roster.latest(allG0, S_now)
+    locks = None if COLLEGE else playoffs.final_week_locks(allG0)
     log("  ratings, Elo, Kalman and quarterbacks done")
 
     # current-week snapshot (all finished games of the current season) for every week still to come
@@ -434,7 +447,7 @@ def run(mode: str = "daily"):
     # pre-game values for upcoming games
     up_elo = pd.DataFrame({"event_id": up["event_id"], "elo_h": up["home_id"].map(elo_now), "elo_a": up["away_id"].map(elo_now)})
     wk_now = int(fut["wk"].min()) if len(fut) else regular_weeks(S_now) + 5
-    st0 = team_states(snap_now, finals, S_now, elo_now, kal, starters, wk_now, teams_now).set_index("team")
+    st0 = team_states(snap_now, finals, S_now, elo_now, kal, starters, wk_now, teams_now, tal_now, ros_now).set_index("team")
     up_kal = pd.DataFrame({"event_id": up["event_id"], "kal_h": up["home_id"].map(st0["kal"]), "kal_a": up["away_id"].map(st0["kal"]),
                            "kal_sd_h": up["home_id"].map(st0["kal_sd"]), "kal_sd_a": up["away_id"].map(st0["kal_sd"])})
     up_qb = pd.concat([pd.DataFrame({"event_id": up["event_id"], "team": up[c],
@@ -443,7 +456,7 @@ def run(mode: str = "daily"):
                                      "qb_delta": up[c].map(lambda t: starters.get(t, {}).get("qb_delta", 0.0))})
                        for c in ("home_id", "away_id")], ignore_index=True)
     sides = features.side_frame(allG, snaps_all, finals, pd.concat([elo_pre, up_elo]), pd.concat([kal_pre, up_kal]),
-                                pd.concat([qbp, up_qb], ignore_index=True))
+                                pd.concat([qbp, up_qb], ignore_index=True), tal, ros, locks)
     T = features.game_table(allG, sides)
     # roofs and kickoff weather (observed, forecast, or the venue's normals) for the totals model, and in college
     # the linear game model
@@ -490,7 +503,7 @@ def run(mode: str = "daily"):
     state = dict(mode=mode, S_now=S_now, G=G, up=up, P=P, T=T, tg=tg, snaps=snaps, finals=finals, snap_now=snap_now,
                  lg_mu=lg_mu, hfa_pts=hfa_pts, elo_now=elo_now, kal=kal, qg=qg, qbp=qbp, book=book, hist=hist,
                  starters=starters, qb_return=qb_return, inj=inj, M=M, M_ahead=M_ahead, meta=meta, sigma=sigma, wk_now=wk_now, events=events,
-                 teams=teams_now, members=MEMBERS, rosters=rost)
+                 teams=teams_now, members=MEMBERS, rosters=rost, talent=tal_now, roster_now=ros_now)
     from . import export
     export.publish(state)
     log("done")

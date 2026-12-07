@@ -433,19 +433,28 @@ CARDS = [
      "features": lambda c: ("Net points and EPA, this season and last (also scaled by games played), Elo, Kalman, "
                             "quarterback value and gap, rest, travel, home field."
                             + (" Two weather inputs: how much colder or warmer the game is than each team's home "
-                               "normal, and the wind times each side's passing and running edges." if c.lg == "cfb" else "")),
+                               "normal, and the wind times each side's passing and running edges. Recruiting talent: "
+                               "the grades of each team's best signees over its last four classes, which counts most "
+                               "early in the season." if c.lg == "cfb" else
+                               " Healthy roster value: the share of the salary cap a team pays the non-quarterbacks "
+                               "on its roster that week, minus players listed out. In the last week of the regular "
+                               "season, whether a team's playoff seed is already settled.")),
      "perf": perf_backtest("linear"),
      "eval": lambda c: game_eval(c, "linear", SEASON_AHEAD),
      "limits": lambda c: ("Effects add in straight lines, so style matchups are limited to the wind terms. The backtest "
                           "uses the weather that happened; live forecasts use a forecast or the venue's normal weather."
                           if c.lg == "cfb" else
                           "Effects add in straight lines, so no style matchups. Weather, roofs, altitude, and how far a "
-                          "team is from its home climate were tested as inputs and didn't make forecasts better."),
+                          "team is from its home climate were tested as inputs and didn't make forecasts better. "
+                          "Roster value starts in 2016; earlier seasons get the league average."),
      "inputs": ["adjusted", "elo", "kalman", "qb", "ep"],
      "trained": ("run", "game_models", "retrained monthly"),
      "changes": [NEW_NFL, NEW_CFB, RECENT,
                  ("minor", "2026-12-05", CFB, "A team playing far colder than its home normal loses about a point per 10 "
-                  "degrees, and in the wind a passing edge counts for less and a running edge for more.")]},
+                  "degrees, and in the wind a passing edge counts for less and a running edge for more."),
+                 ("minor", "2026-12-07", NFL, "Two inputs: healthy roster value, and in the final regular-season week "
+                  "whether a team's seed is settled (those teams did about 7 points worse than forecast)."),
+                 ("minor", "2026-12-07", CFB, "Recruiting talent over the last four classes is an input.")]},
 
     {"id": "total", "group": "game", "leagues": ALL, "name": "Total points model",
      "purpose": "Predicts the combined score, which turns the margin into predicted final scores.",
@@ -465,10 +474,10 @@ CARDS = [
 
     {"id": "rest", "group": "game", "leagues": NFL, "name": "Locked-seed rest flag",
      "purpose": "Marks teams with nothing left to play for in the last regular-season week, since they often rest starters.",
-     "approach": lambda c: ("Once only the last week is left, the playoff odds' seeding rules run on every win/loss "
-                            "combination of the remaining games. A team that gets the same seed in all of them is "
-                            f"locked, and its game is priced {abs((c.A('rest.json') or {}).get('shift', 7)):g} points "
-                            "worse for it."),
+     "approach": ("Once only the last week is left, the playoff odds' seeding rules run on every win/loss "
+                  "combination of the remaining games. A team that gets the same seed in all of them is locked. The "
+                  "flag is an input to the linear game model, which prices it at about 8 points, and the playoff odds "
+                  "use the same margins."),
      "data": "Standings and the last week's schedule. The size of the shift comes from every last week since 2012.",
      "features": "Records, head-to-head, division and conference records, and the remaining games.",
      "perf": perf_rest,
@@ -476,8 +485,7 @@ CARDS = [
      "limits": ("Only 27 teams to learn from, so the size of the shift is rough. Coaches decide how much to rest, and "
                 "the flag can't see that. Only the last week is flagged, though a team locked earlier sometimes rests "
                 "a week sooner."),
-     "inputs": ["blend"],
-     "trained": ("run", "rest", "fit once on past seasons"),
+     "trained": ("run", "rest", "checked against past seasons once"),
      "changes": [("new", "2026-12-07", NFL, "First release.")]},
 
     {"id": "wp", "group": "game", "leagues": NFL, "name": "In-game win probability",
