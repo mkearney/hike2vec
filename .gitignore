@@ -14,6 +14,8 @@ __pycache__/
 /docs/robots.txt
 /docs/sitemap.xml
 /docs/llms.txt
+# the deployed copy of the track record (pages.yml), which the Track record tab falls back to
+/docs/data/
 
 # study predictions (research/wp_calibration.py)
 research/results/
