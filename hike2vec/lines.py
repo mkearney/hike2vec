@@ -56,6 +56,12 @@ def apply_close(lines: pd.DataFrame, close: pd.DataFrame | None = None) -> pd.Da
     ev = out["event_id"].astype(str)
     has = ev.isin(fix.keys())
     out.loc[has, "home_line"] = ev[has].map(fix).astype(float)
+    # games the pickcenter never priced (most of 2023, a few hundred college games a season) get the close too
+    seen = set(ev)
+    miss = [(e, v) for e, v in fix.items() if v == v and e not in seen]
+    if miss:
+        add = pd.DataFrame({"event_id": [e for e, _ in miss], "home_line": [v for _, v in miss], "line_provider": "books"})
+        out = pd.concat([out, add.reindex(columns=out.columns)], ignore_index=True)
     return out
 
 

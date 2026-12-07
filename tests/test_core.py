@@ -452,3 +452,6 @@ def test_closing_lines_replace_opening_consensus():
     out = LN.apply_close(lines, pd.DataFrame({"event_id": ["1", "3"], "home_line": [-2.5, np.nan]}))
     assert out["home_line"].tolist()[:2] == [-2.5, -6.0] and np.isnan(out["home_line"].iloc[2])
     assert lines["home_line"].tolist() == [4.0, -6.0, 18.0]
+    # a game the pickcenter never priced still gets its close; one with no usable close stays out
+    out = LN.apply_close(lines, pd.DataFrame({"event_id": ["1", "4", "5"], "home_line": [-2.5, 7.0, np.nan]}))
+    assert len(out) == 4 and out.set_index("event_id").loc["4", "home_line"] == 7.0

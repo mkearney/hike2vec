@@ -81,6 +81,11 @@ The line still wins, by 0.002 in the NFL and 0.006 in college. For 2014 to 2023 
 the sportsbooks in ESPN's odds list, because ESPN's consensus line in those years is sometimes the opener. Across all games the model picks the winner 65
 percent of the time in the NFL and 75 percent in college.
 
+Stacking the five models differently, other ways of turning margins into probabilities, and ratings shrunk toward
+last season all scored within 0.0006 of the current blend (`research/architecture.md`). In the NFL the neural
+network's share of the blend has been zero since 2014. 2024 has no closing lines yet, and 2025 has about a hundred
+games' worth in each league.
+
 ## Data
 
 Almost all of it comes from ESPN's public API, and live game pages read its game and scoreboard feeds straight from
