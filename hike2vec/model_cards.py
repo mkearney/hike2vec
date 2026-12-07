@@ -411,19 +411,28 @@ CARDS = [
      "features": lambda c: ("Net points and EPA, this season and last (also scaled by games played), Elo, Kalman, "
                             "quarterback value and gap, rest, travel, home field."
                             + (" Two weather inputs: how much colder or warmer the game is than each team's home "
-                               "normal, and the wind times each side's passing and running edges." if c.lg == "cfb" else "")),
+                               "normal, and the wind times each side's passing and running edges. Recruiting talent: "
+                               "the grades of each team's best signees over its last four classes, which counts most "
+                               "early in the season." if c.lg == "cfb" else
+                               " Healthy roster value: the share of the salary cap a team pays the non-quarterbacks "
+                               "on its roster that week, minus players listed out. In the last week of the regular "
+                               "season, whether a team's playoff seed is already settled.")),
      "perf": perf_backtest("linear"),
      "eval": lambda c: game_eval(c, "linear", SEASON_AHEAD),
      "limits": lambda c: ("Effects add in straight lines, so style matchups are limited to the wind terms. The backtest "
                           "uses the weather that happened; live forecasts use a forecast or the venue's normal weather."
                           if c.lg == "cfb" else
                           "Effects add in straight lines, so no style matchups. Weather, roofs, altitude, and how far a "
-                          "team is from its home climate were tested as inputs and didn't make forecasts better."),
+                          "team is from its home climate were tested as inputs and didn't make forecasts better. "
+                          "Roster value starts in 2016; earlier seasons get the league average."),
      "inputs": ["adjusted", "elo", "kalman", "qb", "ep"],
      "trained": ("run", "game_models", "retrained monthly"),
      "changes": [NEW_NFL, NEW_CFB, RECENT,
                  ("minor", "2026-12-05", CFB, "A team playing far colder than its home normal loses about a point per 10 "
-                  "degrees, and in the wind a passing edge counts for less and a running edge for more.")]},
+                  "degrees, and in the wind a passing edge counts for less and a running edge for more."),
+                 ("minor", "2026-12-07", NFL, "Two inputs: healthy roster value, and in the final regular-season week "
+                  "whether a team's seed is settled (those teams did about 7 points worse than forecast)."),
+                 ("minor", "2026-12-07", CFB, "Recruiting talent over the last four classes is an input.")]},
 
     {"id": "total", "group": "game", "leagues": ALL, "name": "Total points model",
      "purpose": "Predicts the combined score, which turns the margin into predicted final scores.",

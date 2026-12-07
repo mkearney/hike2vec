@@ -20,6 +20,12 @@ into a predicted margin. Power is a team's average predicted margin against ever
 Playoff odds come from playing out the rest of the season 10,000 times. College does the same with a stand-in for
 the CFP committee.
 
+The NFL linear model has two more inputs. The first is healthy roster value: what a team pays its 30 best-paid
+non-quarterbacks on the 53-man roster, as a share of the salary cap, minus anyone listed Out or Doubtful that week.
+The second flags teams in the last regular-season week whose playoff seed can't change. Those teams played about 7.5
+points worse than forecast, which fits teams resting starters (`research/roster.md`). The college linear model counts
+recruiting talent, the grades of the recruits a team signed in its last four classes (`research/talent.md`).
+
 Every game also gets its conditions: whether the stadium has a roof, the venue's elevation, and for open-air games
 the temperature, wind, rain, and snow over the first three and a half hours after kickoff. Past games use what the
 nearest airport weather station recorded. Games in the coming week use an hourly forecast, and later games use the
@@ -50,9 +56,9 @@ points model, as plain decision trees in `artifacts/nfl/live_model.json` (about 
 trees, so each play gets its EPA and its change in win probability right in the browser. `tests/test_winprob.py`
 checks that the exported trees match the fitted models.
 
-In a season-ahead backtest from 2016 to 2025 (405,155 plays), the model's log loss is 0.455 per play. Holding the
-pregame forecast all game scores 0.621, and the same model without the pregame forecast scores 0.483. The forecast
-matters most early: in the first quarter it's 0.595 against 0.620 for the forecast alone.
+In a season-ahead backtest from 2016 to 2025 (405,155 plays), the model's log loss is 0.454 per play. Holding the
+pregame forecast all game scores 0.619, and the same model without the pregame forecast scores 0.483. The forecast
+matters most early: in the first quarter it's 0.593 against 0.617 for the forecast alone.
 
 ## How it does
 
@@ -62,11 +68,11 @@ coin flip scores 0.693.
 
 | | NFL (3,092 games) | College (9,759 games) |
 |---|---|---|
-| hike2vec | 0.6202 | 0.4866 |
-| Elo | 0.6328 | 0.5192 |
+| hike2vec | 0.6182 | 0.4821 |
+| Elo | 0.6329 | 0.5192 |
 | Closing line | 0.6163 | 0.4757 |
 
-The line still wins, by 0.004 in the NFL and 0.011 in college. For 2014 to 2023 the closing line is the median of
+The line still wins, by 0.002 in the NFL and 0.006 in college. For 2014 to 2023 the closing line is the median of
 the sportsbooks in ESPN's odds list, because ESPN's consensus line in those years is sometimes the opener. Across all games the model picks the winner 65
 percent of the time in the NFL and 75 percent in college.
 
@@ -75,8 +81,9 @@ percent of the time in the NFL and 75 percent in college.
 Almost all of it comes from ESPN's public API, and live game pages read its game and scoreboard feeds straight from
 the browser: schedules, play-by-play, box scores, rosters, depth charts, injury
 reports, standings, Total QBR, closing lines, NFL drafts, and recruiting classes. ESPN's prospect big board is a
-benchmark, never an input. nflverse injury reports (2016 to 2025) show how often a quarterback listed Questionable
-actually started. The [US Cities Database](https://github.com/kelvins/US-Cities-Database) gives coordinates for
+benchmark, never an input. Each recruit's ESPN page says where he signed. nflverse injury reports (2016 to 2025)
+show how often a quarterback listed Questionable actually started. nflverse also has the contract history, weekly
+rosters, and injury reports behind the NFL roster value. The [US Cities Database](https://github.com/kelvins/US-Cities-Database) gives coordinates for
 travel distance.
 
 Weather for past games comes from the [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/request/download.phtml)

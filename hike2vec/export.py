@@ -96,7 +96,7 @@ def publish(st: dict):
     ref_i = np.array([TEAMS.index(t) for t in REF])
 
     # ---------------------------------------------------------------- current power
-    states = team_states(st["snap_now"], st["finals"], S, st["elo_now"], st["kal"], st["starters"], wk_now, TEAMS)
+    states = team_states(st["snap_now"], st["finals"], S, st["elo_now"], st["kal"], st["starters"], wk_now, TEAMS, st.get("talent"), st.get("roster_now"))
     MM = margin_matrices(M, meta, states, S, min(wk_now, regular_weeks(S)), TEAMS)
     is_ref = np.isin(np.arange(len(TEAMS)), ref_i)
     power = (MM["reg_neutral"][:, ref_i].sum(1)) / (len(REF) - is_ref)

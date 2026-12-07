@@ -262,3 +262,44 @@ def simulate(done: pd.DataFrame, remaining: pd.DataFrame, margin_fn, sigma: floa
     out["records"] = {TEAMS[i]: {"w": float(base.w[i]), "g": float(base.g[i]), "dw": float(base.dw[i]), "dg": float(base.dg[i]),
                                  "cw": float(base.cw[i]), "cg": float(base.cg[i])} for i in range(N)}
     return out
+
+
+# ------------------------------------------------------------------ final week: seeds that can't change
+def locked_seeds(done: pd.DataFrame, final: pd.DataFrame, season: int, n_sims: int = 2000, seed_rng: int = 0) -> set[str]:
+    """Teams whose playoff seed is the same however the final regular-season week goes (each final game a coin flip),
+    from every earlier game's result. These teams often rest starters: in the season-ahead backtest they did about 7
+    points worse than forecast in the final week."""
+    from .config import playoff_seeds
+    n_seeds = playoff_seeds(season)
+    rng = np.random.default_rng(seed_rng)
+    base = Record()
+    for r in done.itertuples():
+        if r.home_id in IDX and r.away_id in IDX:
+            base.add(IDX[r.home_id], IDX[r.away_id], 1.0 if r.margin > 0 else 0.0 if r.margin < 0 else 0.5)
+    rem = [(IDX[h], IDX[a]) for h, a in zip(final["home_id"], final["away_id"]) if h in IDX and a in IDX]
+    seen: dict[int, set] = {i: set() for i in range(N)}
+    for _ in range(n_sims):
+        R = base.copy()
+        for h, a in rem:
+            R.add(h, a, float(rng.random() < 0.5))
+        pos = {i: k + 1 for lst in seed(R, rng, n_seeds).values() for k, i in enumerate(lst)}
+        for i in range(N):
+            seen[i].add(pos.get(i, 0))
+    return {TEAMS[i] for i, v in seen.items() if len(v) == 1 and 0 not in v}
+
+
+def final_week_locks(games: pd.DataFrame) -> pd.DataFrame:
+    """event_id, team, locked (1.0) for every final-regular-week game whose earlier regular-season games are all
+    played. ``games``: all games, finished (home_pts set) and upcoming, with season, stype, week, home_id, away_id."""
+    rows = []
+    reg = games[games["stype"] == 2]
+    for s, gs in reg.groupby("season"):
+        last = gs["week"].max()
+        before, final = gs[gs["week"] < last], gs[gs["week"] == last]
+        if before["home_pts"].isna().any() or len(final) < 8:
+            continue
+        done = before.assign(margin=before["home_pts"] - before["away_pts"])
+        locked = locked_seeds(done, final, int(s))
+        for e, h, a in zip(final["event_id"], final["home_id"], final["away_id"]):
+            rows += [(e, h, float(h in locked)), (e, a, float(a in locked))]
+    return pd.DataFrame(rows, columns=["event_id", "team", "locked"])

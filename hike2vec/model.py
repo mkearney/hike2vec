@@ -79,11 +79,15 @@ LIN_WX = ["d_coldshock", "d_heatshock", "wind_pass", "wind_rush"] if COLLEGE els
 
 class Linear:
     """lin_X, plus LIN_WX when the training table has them (weather.attach). A table without them (the Matchup Lab's
-    and the season simulations' made-up games) gets zeros: no weather effect."""
+    and the season simulations' made-up games) gets zeros: no weather effect. In college, also recruiting talent
+    (talent.lin_cols) when the table has it; team states carry it, so made-up games get it too."""
 
     def fit(self, t: pd.DataFrame):
         from sklearn.linear_model import RidgeCV
         self.wx = LIN_WX if all(c in t for c in LIN_WX) else []
+        self.tal = bool(COLLEGE and "a_talent" in t and "b_talent" in t)
+        self.ros = bool(not COLLEGE and "a_roster" in t and t["a_roster"].abs().sum() > 0)
+        self.lock = bool(not COLLEGE and "a_locked" in t and t["a_locked"].sum() > 0)
         X = self._X(t)
         self.sd = X.std(0) + 1e-9
         self.m = RidgeCV(alphas=np.logspace(-1, 4, 21), fit_intercept=False).fit(X / self.sd, t["margin"].to_numpy(float),
@@ -96,6 +100,13 @@ class Linear:
         wx = getattr(self, "wx", [])      # models saved before weather was added have none
         if wx:
             X = np.column_stack([X] + [t[c].to_numpy(float) if c in t else np.zeros(len(t)) for c in wx])
+        if getattr(self, "tal", False):  # models saved before talent was added have none
+            from .talent import lin_cols
+            X = np.column_stack([X] + (lin_cols(t) if "a_talent" in t else [np.zeros(len(t))] * 2))
+        if getattr(self, "ros", False):  # NFL healthy roster value (roster.py), home minus away
+            X = np.column_stack([X, (t["a_roster"] - t["b_roster"]).to_numpy(float) if "a_roster" in t else np.zeros(len(t))])
+        if getattr(self, "lock", False):  # NFL final week: seed locked in (playoffs.final_week_locks), home minus away
+            X = np.column_stack([X, (t["a_locked"] - t["b_locked"]).to_numpy(float) if "a_locked" in t else np.zeros(len(t))])
         return X
 
     def predict(self, t: pd.DataFrame) -> np.ndarray:
