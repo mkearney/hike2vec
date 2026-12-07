@@ -477,6 +477,9 @@ def run(mode: str = "daily"):
         (ARTIFACTS / "backtest.json").write_text(json.dumps(summ, indent=1, default=str))
         (ARTIFACTS / "ablation.json").write_text(json.dumps(model.ablation(bt), indent=1))
         model_cards.stamp("game_backtest")
+        from . import edge          # what our forecasts say beyond the betting line (edge.py); never a model input
+        e = edge.run()
+        log("  edge model: " + ", ".join(f"{m} b {e[m]['b']:.2f}" for m in ("spread", "total") if m in e))
         meta = {**(meta or {}), **bmeta}
     if M is None or mode in ("train", "backtest", "all"):
         log("  training live models")
