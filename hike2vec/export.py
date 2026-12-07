@@ -142,6 +142,15 @@ def publish(st: dict):
         t["total_pred"] = Mx["total"].predict(t)
         return t
     upT = _mix_questionable(M, meta, fc(M, upT), st["starters"])
+    # last regular-season week: a team with its seed settled may rest starters (playoffs.rest_flags)
+    rest = {}
+    if not COLLEGE:
+        reg_s = G[(G["season"] == S) & (G["stype"] == 2)]
+        rest = playoffs.rest_flags(reg_s.assign(margin=reg_s["home_pts"] - reg_s["away_pts"]),
+                                   up[(up["season"] == S) & (up["stype"] == 2)], S, regular_weeks(S))
+    if rest and len(upT):
+        lock = lambda c: upT[c].map(lambda t: 1.0 if t in rest else 0.0).to_numpy()  # noqa: E731
+        upT["pred"] = upT["pred"] + np.where(upT["stype"] == 2, playoffs.REST_SHIFT * (lock("a_team") - lock("b_team")), 0.0)
     doneT = fc(st["M_ahead"], doneT)
     if len(upT):
         # the projected starters go with each stored forecast, so "who starts" can be graded once games are played
@@ -176,6 +185,10 @@ def publish(st: dict):
              "pts_away": _r(pa, 1), "line": _r(r.home_line, 1), "total_line": _r(r.total_line, 1),
              "qb_home": full.get(r.a_qb_id) or names.get(r.a_qb_id), "qb_away": full.get(r.b_qb_id) or names.get(r.b_qb_id),
              "qb_home_delta": _r(r.a_qb_delta, 3), "qb_away_delta": _r(r.b_qb_delta, 3)}
+        if not done and r.stype == 2:
+            for t, k in ((r.home_id, "home"), (r.away_id, "away")):
+                if t in rest:
+                    d[f"settled_{k}"] = int(rest[t])
         for side, k in (("a", "home"), ("b", "away")):
             pq = getattr(r, f"p_qb_{side}", 1.0)
             if not done and pq == pq and pq < 1:
@@ -213,7 +226,7 @@ def publish(st: dict):
                              "ats": float((np.sign(ln["pred"] + ln["home_line"]) == np.sign(ln["margin"] + ln["home_line"]))[
                                  (ln["margin"] + ln["home_line"]) != 0].mean())}
     write("games.json", {"season": S, "wk_now": wk_now, "label": week_label(S, wk_now), "sigma": sigma,
-                         "upcoming": upcoming, "results": results, "summary": summ})
+                         "rest_shift": playoffs.REST_SHIFT if rest else None, "upcoming": upcoming, "results": results, "summary": summ})
 
     # ---------------------------------------------------------------- playoffs
     I = {t: i for i, t in enumerate(TEAMS)}
@@ -235,7 +248,7 @@ def publish(st: dict):
         X = MMq[(bool(qh), bool(qa))]
         if playoff:
             return X["post_neutral" if neutral else "post_home"][I[h], I[a]]
-        return X["reg_neutral" if neutral else "reg_home"][I[h], I[a]]
+        return X["reg_neutral" if neutral else "reg_home"][I[h], I[a]] + playoffs.REST_SHIFT * ((h in rest) - (a in rest))
     n_sims = 10000 if st.get("mode") != "fast" else 2000
     if COLLEGE:
         sim, ranks = _cfp(st, TEAMS, TM, P, states, margin_fn, sigma, n_sims)
