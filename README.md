@@ -93,6 +93,11 @@ percent in the NFL and 51.7 percent in college. A bettor needs 52.4 percent to b
 a line, and this layer doesn't change that. A public record of simulated bets, with no money involved, tests it going
 forward at [hoop2vec.net/bets](https://hoop2vec.net/bets/). `research/edge.md` has the details.
 
+Each league's Track record tab grades our forecasts against the line on games we haven't seen yet. A forecast is
+locked two days before kickoff and never edited, so later model changes can't touch it. The tab shows how often our
+margin was closer to the final than the spread, the average miss for each, and our side against the spread. The
+record is kept in hoop2vec's `bets` branch, which saves football picks too, and the tab reads its `track.json`.
+
 ## Data
 
 Almost all of it comes from ESPN's public API, and live game pages read its game and scoreboard feeds straight from
