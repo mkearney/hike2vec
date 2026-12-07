@@ -54,7 +54,24 @@ Against the hike2vec forecast, 2015 to 2025 (3,028 games), nothing helped. Added
 raised log loss from 0.6223 to about 0.624, and that's outside chance: they made the win probabilities worse.
 Coach history built from the line's misses did the same, by a smaller amount that's within chance.
 
+## Other situations
+
+The line size is one way to split games. `research/expectations/angles.py` runs the same forward test on 21
+situations: the four line sizes, home, away, road favorite, home underdog, division games, off a bye, a short week, a
+rest edge of 3 or more days, primetime, after a loss, after a 14+ point loss, after a 14+ point win, after failing to
+cover, after covering by 10+, week 13 or later, playoffs, and cold outdoor games (35 F or less). Each one gets a
+coach, team, and quarterback version. Each is scored three ways: against the closing spread, against the hike2vec
+forecast, and against the closing total (over/under). That's 189 tests, in `research/expectations/angles.csv`.
+
+The question for each is whether the in-situation average adds anything to the overall one, on games in that
+situation. With 189 tests, chance alone should produce about 5 that look like they help and 5 that look like they
+hurt. There were 3 that helped and 16 that hurt.
+
+None of the 3 holds up. Coaches as road favorites helped against the forecast but not against the line. Quarterbacks'
+home and away splits helped the over/under by 0.2 out of 177 in squared error. Splitting by situation mostly adds
+noise, which is why it hurts more often than it helps.
+
 ## What ships
 
-Nothing. Records like Vrabel's are what 86 coaches and a few thousand games produce by luck, and none of these
-inputs made the forecasts better on seasons they hadn't seen.
+Nothing. Records like Vrabel's are what 86 coaches and a few thousand games produce by luck. None of these inputs
+made the forecasts better on seasons they hadn't seen.
