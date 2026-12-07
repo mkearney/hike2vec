@@ -186,6 +186,7 @@ def league_page(league: str, S: dict | None = None) -> str:
   <footer class="wrap footer">
     <span>hike2vec · {L['full']} · refreshed daily · free, no ads</span>
     <span class="updated" id="updated">{("Updated " + html.escape(str(S["updated"]))) if S.get("updated") else ""}</span>
+    <a href="https://hoop2vec.net/bets/">simulated bets</a>
     <a href="https://github.com/mkearney/hike2vec">open source</a>
   </footer>
   <div id="tooltip" class="tooltip" role="tooltip"></div>
@@ -283,7 +284,7 @@ def chooser_page(summaries: dict | None = None) -> str:
       <a class="how-more" href="{first}/#/method">Read the full method →</a>
     </section>
   </main>
-  <footer class="wrap footer"><span>hike2vec · free, no ads</span><a href="https://github.com/mkearney/hike2vec">open source</a></footer>
+  <footer class="wrap footer"><span>hike2vec · free, no ads</span><a href="https://hoop2vec.net/bets/">simulated bets</a><a href="https://github.com/mkearney/hike2vec">open source</a></footer>
   <script>
   (() => {{
     const root = document.documentElement;

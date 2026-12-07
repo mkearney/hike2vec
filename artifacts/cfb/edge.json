@@ -1,0 +1,68 @@
+{
+ "league": "cfb",
+ "fit": "2026-12-07",
+ "price": -110.0,
+ "what": "residual = b * (our forecast - the line), fit on the season-ahead backtest against sportsbook lines",
+ "spread": {
+  "b": 0.152,
+  "b_se": 0.0361,
+  "sd": 15.72,
+  "cap": 13.0,
+  "n": 11439,
+  "seasons": [
+   2014,
+   2025
+  ],
+  "replay": {
+   "seasons": [
+    2017,
+    2025
+   ],
+   "bets": {
+    "n": 1148,
+    "w": 594,
+    "l": 554,
+    "win": 0.5174,
+    "roi": -0.0122
+   },
+   "picks": {
+    "n": 8694,
+    "w": 4406,
+    "l": 4288,
+    "win": 0.5068,
+    "roi": -0.0325
+   }
+  }
+ },
+ "total": {
+  "b": 0.1562,
+  "b_se": 0.0469,
+  "sd": 16.48,
+  "cap": 13.0,
+  "n": 5968,
+  "seasons": [
+   2017,
+   2025
+  ],
+  "replay": {
+   "seasons": [
+    2020,
+    2025
+   ],
+   "bets": {
+    "n": 834,
+    "w": 446,
+    "l": 388,
+    "win": 0.5348,
+    "roi": 0.0209
+   },
+   "picks": {
+    "n": 3207,
+    "w": 1601,
+    "l": 1606,
+    "win": 0.4992,
+    "roi": -0.0469
+   }
+  }
+ }
+}

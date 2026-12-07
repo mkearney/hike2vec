@@ -71,13 +71,13 @@ Season-ahead backtest, 2012 to 2025, on games with a closing line. Each season i
 on earlier seasons. Log loss scores each win probability, and confident misses cost the most. Lower is better, and a
 coin flip scores 0.693.
 
-| | NFL (3,092 games) | College (9,759 games) |
+| | NFL (3,361 games) | College (12,287 games) |
 |---|---|---|
-| hike2vec | 0.6182 | 0.4821 |
-| Elo | 0.6329 | 0.5192 |
-| Closing line | 0.6163 | 0.4757 |
+| hike2vec | 0.6224 | 0.4909 |
+| Elo | 0.6345 | 0.5254 |
+| Closing line | 0.6167 | 0.4825 |
 
-The line still wins, by 0.002 in the NFL and 0.006 in college. For 2014 to 2023 the closing line is the median of
+The line still wins, by 0.006 in the NFL and 0.008 in college. For 2014 to 2023 the closing line is the median of
 the sportsbooks in ESPN's odds list, because ESPN's consensus line in those years is sometimes the opener. Across all games the model picks the winner 65
 percent of the time in the NFL and 75 percent in college.
 
@@ -85,6 +85,13 @@ Stacking the five models differently, other ways of turning margins into probabi
 last season all scored within 0.0006 of the current blend (`research/architecture.md`). In the NFL the neural
 network's share of the blend has been zero since 2014. 2024 has no closing lines yet, and 2025 has about a hundred
 games' worth in each league.
+
+`hike2vec/edge.py` asks whether the forecasts know anything the line doesn't. On the backtest it fits one slope per
+market: result minus line, on our forecast minus line. A slope of 0 means the line already knows everything we do.
+It's 0.12 for NFL spreads and 0.15 for college spreads. Replayed season by season at −110, the bets it flags won 48.7
+percent in the NFL and 51.7 percent in college. A bettor needs 52.4 percent to break even. The game models never see
+a line, and this layer doesn't change that. A public record of simulated bets, with no money involved, tests it going
+forward at [hoop2vec.net/bets](https://hoop2vec.net/bets/). `research/edge.md` has the details.
 
 ## Data
 
