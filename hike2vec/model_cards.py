@@ -593,7 +593,10 @@ CARDS = [
                  ("minor", "2026-12-01", ALL, "Quarterback runs count, half the value comes from Total QBR, and the "
                                               "baseline covers the last 12 starts."),
                  ("minor", "2026-12-01", NFL, "A starter listed Questionable gets the historical chance to start, and "
-                                              "the next game is priced with both quarterbacks.")]},
+                                              "the next game is priced with both quarterbacks."),
+                 ("patch", "2026-12-07", ALL, "In the backtest, the starter is the quarterback who took the first "
+                                              "dropback. It used to be whoever threw the most, which is only known "
+                                              "after the game.")]},
 
     {"id": "qb_return", "group": "players", "leagues": NFL, "name": "Quarterback return odds",
      "purpose": "The chance an injured regular starter is back by a given week, for playoff odds.",
