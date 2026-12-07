@@ -204,6 +204,28 @@ def perf_total(c: Ctx):
             "text": "Only the error of the predicted total is stored; there's no comparison with the betting total yet."}
 
 
+def perf_rest(c: Ctx):
+    r = c.A("rest.json")
+    if not r:
+        return {"kind": "none", "text": "Not tested yet."}
+    f = r["forward"]
+    return {"kind": "oos", "tiles": [
+        {"k": "Teams", "v": num(r["teams"]), "h": "Teams with a locked seed going into the last week."},
+        {"k": "Off by", "v": f"{r['actual'] - r['forecast']:+.1f}".replace("-", "−"),
+         "h": "How far their margins fell short of the forecast without the flag, in points."},
+        {"k": "Log loss", "v": f4(f["after"]), "h": f"Those games, with the shift fit on earlier seasons. Without it: {f4(f['before'])}."}],
+        "text": (f"With the shift fit on earlier seasons only, log loss on those games falls from {f4(f['before'])} to "
+                 f"{f4(f['after'])} (95% CI {sgn(f['lo'])} to {sgn(f['hi'])}). Closing lines had already priced it in.")}
+
+
+def eval_rest(c: Ctx):
+    r = c.A("rest.json")
+    if not r:
+        return None
+    return {"method": "Season-ahead forecasts of last-week games, shifted for teams with a locked seed",
+            "period": f"seasons {span(*r['seasons'])}", "n": f"{num(r['teams'])} teams", "run": c.run("rest")}
+
+
 def perf_none(text):
     return lambda c: {"kind": "none", "text": text}
 
@@ -441,6 +463,23 @@ CARDS = [
      "changes": [NEW_NFL, NEW_CFB, RECENT,
                  ("minor", "2026-12-05", ALL, "Roof, temperature, wind, rain, snow, and elevation are inputs.")]},
 
+    {"id": "rest", "group": "game", "leagues": NFL, "name": "Locked-seed rest flag",
+     "purpose": "Marks teams with nothing left to play for in the last regular-season week, since they often rest starters.",
+     "approach": lambda c: ("Once only the last week is left, the playoff odds' seeding rules run on every win/loss "
+                            "combination of the remaining games. A team that gets the same seed in all of them is "
+                            f"locked, and its game is priced {abs((c.A('rest.json') or {}).get('shift', 7)):g} points "
+                            "worse for it."),
+     "data": "Standings and the last week's schedule. The size of the shift comes from every last week since 2012.",
+     "features": "Records, head-to-head, division and conference records, and the remaining games.",
+     "perf": perf_rest,
+     "eval": eval_rest,
+     "limits": ("Only 27 teams to learn from, so the size of the shift is rough. Coaches decide how much to rest, and "
+                "the flag can't see that. Only the last week is flagged, though a team locked earlier sometimes rests "
+                "a week sooner."),
+     "inputs": ["blend"],
+     "trained": ("run", "rest", "fit once on past seasons"),
+     "changes": [("new", "2026-12-07", NFL, "First release.")]},
+
     {"id": "wp", "group": "game", "leagues": NFL, "name": "In-game win probability",
      "purpose": "The live game page: before every play, the chance that the team with the ball wins.",
      "approach": ("Gradient-boosted classifier (scikit-learn HistGradientBoosting, 200 trees). More points, better field "
@@ -604,9 +643,10 @@ CARDS = [
      "perf": perf_none("Not backtested."),
      "eval": None,
      "limits": "Simplified tiebreakers: no common games or strength of victory.",
-     "inputs": ["blend", "qb_return"],
+     "inputs": ["blend", "qb_return", "rest"],
      "trained": ("data", "recomputed with every update"),
-     "changes": [NEW_NFL, ("minor", "2026-11-30", NFL, "Injured regular quarterbacks come back on dates drawn from the return curve.")]},
+     "changes": [NEW_NFL, ("minor", "2026-11-30", NFL, "Injured regular quarterbacks come back on dates drawn from the return curve."),
+                 ("minor", "2026-12-07", NFL, "Teams with a locked seed are priced for resting starters in the last week.")]},
 
     {"id": "cfp", "group": "post", "leagues": CFB, "name": "CFP odds",
      "purpose": "Conference title, playoff, and round-by-round odds for FBS teams from 10,000 simulated seasons.",

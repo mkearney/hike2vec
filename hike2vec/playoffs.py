@@ -10,11 +10,16 @@
 * Bracket: since 2020 only the 1 seed gets a bye (2 v 7, 3 v 6, 4 v 5); before, the top two did. The top
   remaining seed plays the lowest one in the divisional round; the higher seed hosts every game until the Super
   Bowl, which is neutral. Games already played are locked in.
+* Settled seeds: once only the last regular-season week is left, every win/loss combination of the remaining games
+  is seeded with the same rules (settled). A team that gets the same seed in all of them has nothing left to play
+  for and often rests starters, so its last game is priced REST_SHIFT points worse (research/rest.md).
 * Injured starters: a team whose regular quarterback is hurt gets that quarterback back on a date drawn for each simulated season
   from the quarterback's chance of being back by then (qb.p_back). Every game from that date on, playoffs included, is priced with
   the regular; every game before it with the fill-in.
 """
 from __future__ import annotations
+
+import itertools
 
 import numpy as np
 import pandas as pd
@@ -116,6 +121,53 @@ def seed(R: Record, rng, n_seeds: int) -> dict[str, list[int]]:
             rest += o[1:]
         out[conf] = rank(winners, R, rng, False) + rank(rest, R, rng, False)[: n_seeds - 4]
     return out
+
+
+# A team with its seed settled lost its last regular-season game by 7.3 points more than the season-ahead forecast
+# said, 2012 to 2025 (27 teams; the closing line had already priced it in). research/rest.md.
+REST_SHIFT = -7.0
+MAX_ENUM = 20       # most remaining games touching one conference that settled() will enumerate (2^20 combinations)
+
+
+def settled(done: pd.DataFrame, remaining: pd.DataFrame, season: int, seed_rng: int = 11) -> dict[str, int]:
+    """Teams whose seed can't change: team -> seed (1..n_seeds, or 0 for out of the playoffs). Every win/loss
+    combination of the remaining regular-season games is seeded. A conference is checked only when its teams have
+    MAX_ENUM or fewer games left. Ties within the remaining games aren't tried, and a tie broken by a coin flip
+    counts as not settled."""
+    from .config import playoff_seeds
+    n_seeds = playoff_seeds(season)
+    rng = np.random.default_rng(seed_rng)
+    base = Record()
+    for r in done.itertuples():
+        if r.home_id in IDX and r.away_id in IDX:
+            base.add(IDX[r.home_id], IDX[r.away_id], 1.0 if r.margin > 0 else 0.0 if r.margin < 0 else 0.5)
+    rem = [(IDX[h], IDX[a]) for h, a in zip(remaining["home_id"], remaining["away_id"]) if h in IDX and a in IDX]
+    out = {}
+    for conf in ("AFC", "NFC"):
+        games = [(h, a) for h, a in rem if CONF[TEAMS[h]] == conf or CONF[TEAMS[a]] == conf]
+        if len(games) > MAX_ENUM:
+            continue
+        members = [IDX[t] for t in TEAMS if CONF[t] == conf]
+        seen = {i: set() for i in members}
+        for res in itertools.product((1.0, 0.0), repeat=len(games)):
+            R = base.copy()
+            for (h, a), x in zip(games, res):
+                R.add(h, a, x)
+            got = dict.fromkeys(members, 0)
+            for k, t in enumerate(seed(R, rng, n_seeds)[conf]):
+                got[t] = k + 1
+            for i in members:
+                seen[i].add(got[i])
+        out.update({TEAMS[i]: s.pop() for i, s in seen.items() if len(s) == 1})
+    return out
+
+
+def rest_flags(done: pd.DataFrame, remaining: pd.DataFrame, season: int, last_week: int) -> dict[str, int]:
+    """Teams with a settled playoff seed (team -> seed 1..n_seeds) when every remaining regular-season game is in the
+    last week, else nothing. Teams settled out of the playoffs aren't flagged: they don't play worse than forecast."""
+    if not len(remaining) or (remaining["week"] != last_week).any():
+        return {}
+    return {t: s for t, s in settled(done, remaining, season).items() if s > 0}
 
 
 ROUND_DAYS = (7, 14, 21, 35)      # wild card, divisional, conference, Super Bowl: days after the last regular week
