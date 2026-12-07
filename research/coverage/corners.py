@@ -11,6 +11,7 @@ net yards per attempt. Snaps are all defensive snaps, run plays included, since 
 """
 from __future__ import annotations
 
+import re
 import sys
 import urllib.request
 from pathlib import Path
@@ -76,7 +77,7 @@ def build(season: int, min_snaps: int) -> tuple[pd.DataFrame, dict]:
 
 
 def short(name: str) -> str:
-    return name.replace(" Jr.", "").replace(" II", "").replace(" III", "")
+    return re.sub(r" (Jr\.|Sr\.|II|III|IV)$", "", name)
 
 
 ESPN_ABBR = {"LA": "lar", "WAS": "wsh"}            # where the charting's team codes differ from the logo files

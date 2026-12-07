@@ -1147,11 +1147,12 @@
       const g = b && b.state === "post" && !g0.final ? { ...g0, final: true, home_pts: b.home.score, away_pts: b.away.score } : g0;
       const fav = g.p_home >= 0.5 ? g.home : g.away;
       const fin = !!g.final, won = fin ? (g.home_pts > g.away_pts ? g.home : g.away_pts > g.home_pts ? g.away : null) : null;
-      const tr = (t, p, pts, qb, qp, alt) => {
+      const tr = (t, p, pts, qb, qp, alt, seed) => {
         const cls = fin ? (won === t ? "won" : won ? "lost" : "") : (t === fav ? "fav" : "");
         const rk = poll(t);
         const odds = !fin && isNum(qp) ? ` <span title="The call hangs on a Questionable listing. ${esc(alt || "The next quarterback")} otherwise.">· ${pct(qp)} to start</span>` : "";
-        return `<div class="g-team ${cls}">${logo(TEAMS[t])}<a href="#/team/${slugify(t)}">${rk ? `<span class="g-rk" title="${pollName}">${rk}</span>` : ""}${esc(TEAMS[t] ? TEAMS[t].name : t)}</a><span class="small faint">${won === t ? `<span class="win-check" title="Winner">✓</span> ` : ""}${esc(qb || "")}${odds}</span><b>${isNum(pts) ? pts : pct(p)}</b></div>`;
+        const rest = !fin && isNum(seed) ? ` <span title="Locked into the ${ord(seed)} seed, so it may rest starters. The forecast takes ${Math.abs(d0.rest_shift || 7)} points off its margin.">· seed locked</span>` : "";
+        return `<div class="g-team ${cls}">${logo(TEAMS[t])}<a href="#/team/${slugify(t)}">${rk ? `<span class="g-rk" title="${pollName}">${rk}</span>` : ""}${esc(TEAMS[t] ? TEAMS[t].name : t)}</a><span class="small faint">${won === t ? `<span class="win-check" title="Winner">✓</span> ` : ""}${esc(qb || "")}${odds}${rest}</span><b>${isNum(pts) ? pts : pct(p)}</b></div>`;
       };
       const line = isNum(g.line) ? `<span class="pill" title="Closing line">line ${g.line === 0 ? "PK" : (g.line < 0 ? `${esc(g.home)} ` : `${esc(g.away)} `) + "−" + Math.abs(g.line)}</span>` : "";
       const pw = won === g.home ? g.p_home : 1 - g.p_home, hit = won && pw > 0.5;
@@ -1161,7 +1162,7 @@
       const pw2 = CFB && TEAMS[g.away] && TEAMS[g.home] ? ` · <span class="faint nowrap" title="Power rank among ${RATINGS.teams.length} Division I teams">Power #${TEAMS[g.away].rank} v #${TEAMS[g.home].rank}</span>` : "";
       const big = nRanked(g) === 2;
       return `<div class="game${fin ? " final" : ""}${big ? " featured" : ""}" data-gid="${esc(g.id)}"><div class="g-meta"><span class="small faint ellip" title="${esc(g.note || "")}">${g.note ? `${esc(g.note.replace(/ Presented by.*| presented by.*/, ""))} · ` : ""}${dateFmt(g.date)} · <span class="g-time">${timeFmt(g.date)}</span>${g.neutral ? ` · ${esc(g.city || "neutral")}` : ""}${!fin && wxNotable(g.wx) ? ` · <span title="Forecast at kickoff">${esc(wxText(g.wx))}</span>` : ""}</span>${fin ? `<span class="pill final-pill">Final${g.ot ? "/OT" : ""}</span>` : line}</div>
-        ${tr(g.away, 1 - g.p_home, g.away_pts, g.qb_away, g.qb_away_p, g.qb_away_alt)}${tr(g.home, g.p_home, g.home_pts, g.qb_home, g.qb_home_p, g.qb_home_alt)}
+        ${tr(g.away, 1 - g.p_home, g.away_pts, g.qb_away, g.qb_away_p, g.qb_away_alt, g.settled_away)}${tr(g.home, g.p_home, g.home_pts, g.qb_home, g.qb_home_p, g.qb_home_alt, g.settled_home)}
         <div class="prob" data-tc="${esc(tcPair(TEAMS[g.away], TEAMS[g.home], g.neutral ? "" : "2"))}"><i style="width:${(1 - g.p_home) * 100}%"></i><i style="width:${g.p_home * 100}%"></i></div>
         <div class="g-foot">${foot.replace(/<\/span>$/, `${pw2}</span>`)}${fin && !CFB ? `<a class="small lab-a stretch" href="#/game/${esc(g.id)}">Recap →</a>` : `<a class="small lab-a" href="${labHref(g.home, g.away, g.neutral ? "n" : "a", g.stype === 3)}">${LAB_ICON}Lab →</a>`}</div></div>`;
     };

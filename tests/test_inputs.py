@@ -52,7 +52,7 @@ def test_a_runaway_one_seed_is_locked():
     rng = np.random.default_rng(1)
     s = _season(rng)
     done, final = s[s["week"] < 16], s[s["week"] == 16]
-    locked = playoffs.locked_seeds(done, final, 2019, n_sims=200)
+    locked = playoffs.locked_seeds(done, final, 2019)
     assert "2" in locked
     assert len(locked) < 8
 

@@ -37,6 +37,11 @@ did, a little: a team loses about a point per 10 degrees colder than its home no
 counts for less and a running edge for more. Those two are inputs to the college linear model
 (`research/weather.md`).
 
+In the NFL's last regular-season week, some teams already know their playoff seed and rest starters. Those teams
+lost their last game by 7.3 points more than the forecast said, 2012 to 2025 (27 teams). Once only that week is left,
+the site seeds every win/loss combination of the remaining games. A team with the same seed in all of them is
+flagged, and the flag is an input to the linear game model (`research/rest.md`).
+
 The site's Method page has a card for every model, with its version, how it was tested, and how it did. The text and
 change logs live in `hike2vec/model_cards.py`, and the numbers come from the stored backtests. To change a model, add
 a line to its change log. `tests/test_model_cards.py` checks the cards against the backtests. `research/` has the

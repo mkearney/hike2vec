@@ -128,6 +128,21 @@ def test_seeding_and_head_to_head():
     assert len(set(seeds["AFC"]) | set(seeds["NFC"])) == 14
 
 
+def test_settled_seeds_from_the_last_week():
+    """2024 before week 18: Kansas City had the AFC 1 seed and Philadelphia the NFC 2 seed locked; Pittsburgh could
+    still move. A remaining game outside the last week means no flags yet."""
+    from pathlib import Path
+    bt = pd.read_pickle(Path(__file__).resolve().parents[1] / "artifacts/nfl/backtest.pkl")
+    g = bt[(bt["season"] == 2024) & (bt["stype"] == 2)].rename(columns={"a_team": "home_id", "b_team": "away_id"})
+    g = g.assign(home_id=g["home_id"].astype(str), away_id=g["away_id"].astype(str), week=g["wk"])
+    done, rem = g[g["wk"] < 18], g[g["wk"] == 18]
+    flags = playoffs.rest_flags(done, rem, 2024, 18)
+    assert flags["12"] == 1 and flags["21"] == 2 and "23" not in flags
+    assert all(s > 0 for s in flags.values())
+    assert playoffs.settled(done, rem, 2024)["29"] == 0          # Carolina was already out
+    assert playoffs.rest_flags(g[g["wk"] < 17], g[g["wk"] >= 17], 2024, 18) == {}
+
+
 def test_live_activity_and_new_finals(monkeypatch):
     import datetime as dt
     from hike2vec import live

@@ -24,8 +24,9 @@ files list only game-day actives, so the input starts in 2016 and earlier season
 
 ## Final week: seeds that can't change
 
-Before the last regular-season week, every final-week game is played out 2,000 times as a coin flip, with the site's
-own tiebreakers. A team is locked when it gets the same seed every time. From 2012 to 2025 that happened 27 times,
+Before the last regular-season week, every win/loss combination of the final-week games is seeded with the site's
+own tiebreakers (`playoffs.settled`; this first used 2,000 coin-flip runs, which found the same teams). A team is
+locked when it gets the same seed every time. From 2012 to 2025 that happened 27 times,
 one to four teams a season. Against the season-ahead forecast, locked teams did about 7.5 points worse (standard
 error 2.5). Teams already eliminated did no worse than forecast. The roster value catches some of this when a team
 lists its resting starters as Out, but the lock still adds about as much on top of it as it does alone.
