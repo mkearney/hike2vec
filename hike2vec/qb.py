@@ -9,9 +9,9 @@ quarterbacks without a track record are backups or rookies). It blends two measu
   per 1.0 EPA per play, fit from player-seasons). QBR credits the passer with what charting sees and play-by-play
   doesn't: drops, throwaways, pressure, yards after the catch. ESPN has college QBR for FBS games only.
 
-Past seasons count less: last season at 60 percent, the one before at 36 percent. The starter is the passer with the
-most dropbacks in the game; before a game that hasn't happened, the starter comes from the latest starter and the injury
-report. A starter listed Questionable doesn't always play, so the next game is priced with both quarterbacks, weighted
+Past seasons count less: last season at 60 percent, the one before at 36 percent. A finished game's starter is the
+quarterback who took the team's first dropback (``starters``); before a game that hasn't happened, the starter comes
+from the quarterback the team finished its last game with and the injury report. A starter listed Questionable doesn't always play, so the next game is priced with both quarterbacks, weighted
 by how often such starters have played (``P_START_QUESTIONABLE``, ``P_RETURN_QUESTIONABLE``).
 
 The game models get ``qb_delta``: the starter's value minus the average value of the team's recent starters, in
@@ -88,9 +88,12 @@ def qb_games(plays: pd.DataFrame, games: pd.DataFrame, box: pd.DataFrame | None 
     the plays it covers, ``qbr_n``)."""
     o = offense_plays(plays)
     d = o[(o["kind"] == "pass") & o["passer_id"].notna()]
+    if "i" not in d:                      # play number within the game; without one, the rows' order
+        d = d.assign(i=np.arange(len(d)))
     lg = d.groupby("season")["epa"].mean()
     keys = ["season", "event_id", "off", "passer_id"]
-    q = d.groupby(keys).agg(db=("epa", "size"), epa=("epa", "sum"), name=("passer", "first")).reset_index()
+    q = d.groupby(keys).agg(db=("epa", "size"), epa=("epa", "sum"), name=("passer", "first"),
+                            first_i=("i", "min")).reset_index()   # first_i: the play number of the first dropback
     q["epa_rel"] = q["epa"] - q["db"] * q["season"].map(lg)
     # designed runs by quarterbacks (scrambles are already dropbacks; college text doesn't flag them, so there they
     # count as runs)
@@ -177,12 +180,28 @@ class QBBook:
         return v, n
 
 
+def starters(qg: pd.DataFrame, by: str = "first") -> pd.DataFrame:
+    """Each team's quarterback in each game. ``by="first"``: the one who took its first dropback, which is known at
+    kickoff. ``by="most"``: the one with the most dropbacks, which is only known afterward. When a starter is hurt
+    or benched early, the backup ends up with more, and a model told the backup "started" has been told how the
+    game went. So a game's own inputs use "first", and the team's history going into later games uses "most" (the
+    quarterback the team finished with is the better guess for next week). For "first", a player with fewer than
+    MIN_QB_DROPBACKS career dropbacks (a trick play) doesn't count."""
+    q = qg[qg["db"] > 0]
+    most = q.sort_values("db", ascending=False)
+    if by == "most" or "first_i" not in q:
+        return most.drop_duplicates(["event_id", "off"])
+    career = q.groupby("passer_id")["db"].sum()
+    first = q[q["passer_id"].map(career) >= MIN_QB_DROPBACKS].sort_values("first_i")
+    return pd.concat([first, most]).drop_duplicates(["event_id", "off"])
+
+
 def pregame(qg: pd.DataFrame, games: pd.DataFrame, priors: dict | None = None) -> tuple[pd.DataFrame, QBBook, dict]:
     """For every team-game: the starter, the starter's pre-game value, the recent-starter baseline and qb_delta.
     Also returns the book (values as of now) and each team's recent starter history."""
     book = QBBook(priors, qbr_scale(qg))
-    starters = qg[qg["db"] > 0].sort_values("db", ascending=False).drop_duplicates(["event_id", "off"])
-    st = {(r.event_id, r.off): r.passer_id for r in starters.itertuples()}
+    st = {(r.event_id, r.off): r.passer_id for r in starters(qg).itertuples()}               # known at kickoff
+    ended = {(r.event_id, r.off): r.passer_id for r in starters(qg, "most").itertuples()}   # known afterward
     by_game = {k: v for k, v in qg.groupby("event_id")}
     hist: dict[str, list[tuple[int, str]]] = defaultdict(list)   # team -> [(season, starter)]
     rows = []
@@ -203,7 +222,7 @@ def pregame(qg: pd.DataFrame, games: pd.DataFrame, priors: dict | None = None) -
         for x in by_game.get(r.event_id, pd.DataFrame()).itertuples():
             book.add(x.passer_id, r.season, x.db + x.runs, x.epa_rel + x.run_rel, x.qbr_n, x.qbr_rel)
         for team in (r.home_id, r.away_id):
-            pid = st.get((r.event_id, team))
+            pid = ended.get((r.event_id, team))
             if pid:
                 hist[team].append((r.season, pid))
     return pd.DataFrame(rows), book, hist

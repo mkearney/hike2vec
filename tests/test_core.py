@@ -95,6 +95,17 @@ def test_qb_games_counts_designed_runs_and_box_score_qbr():
     assert q.loc["Q", "qbr_n"] == 13 and np.isclose(q.loc["Q", "qbr_rel"], 0.0)   # the only QBR is the average
 
 
+def test_starter_is_the_first_dropback_not_the_most():
+    # the starter throws 3 passes and is hurt; the backup throws 20; a receiver's trick pass opens the next game
+    qg = pd.DataFrame({"event_id": ["1", "1", "2", "2"], "off": ["H"] * 4, "passer_id": ["S", "B", "W", "B"],
+                       "db": [3, 20, 1, 30], "first_i": [2, 40, 1, 5]})
+    qg = pd.concat([qg, pd.DataFrame({"event_id": ["0"], "off": ["H"], "passer_id": ["S"], "db": [30], "first_i": [1]})])
+    first = qb.starters(qg).set_index("event_id")["passer_id"]
+    most = qb.starters(qg, "most").set_index("event_id")["passer_id"]
+    assert first["1"] == "S" and most["1"] == "B"      # known at kickoff vs known afterward
+    assert first["2"] == "B"                            # one career pass isn't a quarterback
+
+
 def test_linear_model_is_antisymmetric():
     rng = np.random.default_rng(0)
     n = 300
