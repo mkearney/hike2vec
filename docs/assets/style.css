@@ -208,6 +208,15 @@ tbody tr.xdetail:hover td { background: var(--surface-2); }
 .logo.md { width: 32px; height: 32px; }
 .logo.lg { width: 66px; height: 66px; }
 .rankcol { width: 44px; color: var(--text-2); font-weight: 600; }
+.rownum { width: 28px; color: var(--text-3); font-size: 11.5px; font-weight: 400; font-variant-numeric: tabular-nums; }
+th.rownum { text-decoration: none !important; }
+td.rownum { opacity: .8; }
+/* player filters: a menu moved off its default is tinted, so a filter that hides players is easy to spot */
+.filters select.set { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: var(--accent-soft); color: var(--accent-ink); }
+.filters select[hidden] { display: none; }
+.filters input[type=search] { width: 200px; }
+.fsum { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.fsum .chip[hidden] { display: none; }
 .ratings-table .teamcell { min-width: 150px; }
 
 /* bars */
@@ -417,6 +426,10 @@ h2.day { margin: 22px 0 10px; font-size: 16px; }
   /* keep the team visible while scrolling the wide ratings table sideways */
   .ratings-table th:nth-child(2), .ratings-table td:nth-child(2) { position: sticky; left: 0; z-index: 2; background: var(--surface); }
   .ratings-table tbody tr:hover td:nth-child(2) { background: var(--surface-2); }
+  /* players: the name stays put (after the row number) while the stats scroll */
+  .players-table th:nth-child(2), .players-table td:nth-child(2) { position: sticky; left: 0; z-index: 2; background: var(--surface); }
+  .players-table thead th:nth-child(2) { z-index: 3; }
+  .players-table tbody tr:hover td:nth-child(2) { background: var(--surface-2); }
   .profile-row { grid-template-columns: 92px minmax(0, 1fr) 38px minmax(0, 1fr) 38px; gap: 6px; }
   .res-row { grid-template-columns: 44px minmax(0, 1fr) 54px minmax(0, 1fr); }
   .res-row .pre { display: none; }
@@ -438,6 +451,12 @@ h2.day { margin: 22px 0 10px; font-size: 16px; }
   .seg { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .seg::-webkit-scrollbar { display: none; }
   .seg button { flex: none; padding: 5px 9px; }
+  /* filters: two menus a row, under a full-width search box */
+  .filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+  .filters input[type=search] { grid-column: 1 / -1; width: 100%; }
+  .filters select { width: 100%; }
+  .fsum { grid-column: 1 / -1; justify-content: flex-end; }
+  .rownum { width: 20px; font-size: 11px; }
   .topbar { position: static; }       /* a phone keeps its screen for the page; the menu is a scroll away */
   .nav { margin-left: -9px; }
   .nav a { padding: 6px 9px; }
