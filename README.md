@@ -97,6 +97,11 @@ last season all scored within 0.0006 of the current blend (`research/architectur
 network's share of the blend has been zero since 2014. 2024 has no closing lines yet, and 2025 has about a hundred
 games' worth in each league.
 
+A home-built version of DVOA didn't help either. It grades every play against the league average for its down,
+distance, field position, score, and time left, counts every fumble the same whoever recovers it, and adjusts for
+the opponent. On its own it forecasts about as well as adjusted EPA, which it correlates with at 0.91. Added to the
+NFL linear model it changed log loss by −0.0002, well inside the noise (`research/dvoa.md`).
+
 Team style vectors, built from play-by-play and from public charting of personnel, formation, box counts, and
 blitzes, don't improve the NFL forecast, alone or as offense-against-defense matchups (`research/embeddings.md`).
 The same data makes good usage comps for running backs, receivers, and tight ends. Defensive comps need tracking
