@@ -118,6 +118,25 @@ if (leagues.includes("nfl")) {
   }, (page) => page.route(/site\.api\.espn\.com\/.*\/summary/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify(GAME) })));
 }
 
+// a live college game page (the SEC title game, cut off midway through the third quarter)
+const CGAME = JSON.parse(await readFile(new URL("fixtures/cfb_game.json", import.meta.url), "utf8"));
+if (leagues.includes("cfb")) {
+  const id = CGAME.header.id;
+  await visit(`cfb #/game/${id}`, `${base}/cfb/#/game/${id}`, async (page) => {
+    await page.waitForSelector("#lg-hero .lg-score", { timeout: 30000 });
+    const score = (await page.locator("#lg-hero .lg-score").allInnerTexts()).join(" ");
+    if (!/24/.test(score) || !/10/.test(score)) throw new Error(`hero score reads "${score}"`);
+    const drives = await page.locator("#lg-drives details.drive").count();
+    if (drives < 5) throw new Error(`${drives} drives`);
+    try { await stat(join(ROOT, "cfb", "data", "live_model.json")); } catch { return; }   // no model: no chart
+    await page.waitForSelector("#lg-chart svg.wp-svg path.wp-line", { timeout: 10000 });
+    const wp = await page.locator("#lg-hero .lg-wp-nums").innerText();
+    if (!/\d+%/.test(wp)) throw new Error(`win probability reads "${wp}"`);
+    const players = await page.locator("#lg-players tbody tr").count();   // college play text names players its own way
+    if (players < 3) throw new Error(`${players} player rows`);
+  }, (page) => page.route(/site\.api\.espn\.com\/.*\/summary/, (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify(CGAME) })));
+}
+
 await browser.close();
 server.close();
 console.log(`\n${checked - failures.length}/${checked} passed`);

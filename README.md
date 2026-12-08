@@ -1,7 +1,7 @@
 # hike2vec
 
 Power ratings, game forecasts, quarterback and player values, team styles, and playoff odds for the NFL and Division
-I college football (FBS and FCS), plus live win probability for NFL games. The site is [hike2vec.com](https://hike2vec.com). It's free, has no ads, and
+I college football (FBS and FCS), plus live win probability for NFL games and the bigger college games. The site is [hike2vec.com](https://hike2vec.com). It's free, has no ads, and
 everything that runs it is in this repository. It's the football sibling of
 [hoop2vec](https://github.com/mkearney/hoop2vec).
 
@@ -64,6 +64,17 @@ checks that the exported trees match the fitted models.
 In a season-ahead backtest from 2016 to 2025 (405,155 plays), the model's log loss is 0.454 per play. Holding the
 pregame forecast all game scores 0.619, and the same model without the pregame forecast scores 0.483. The forecast
 matters most early: in the first quarter it's 0.593 against 0.617 for the forecast alone.
+
+College games get the same page when a ranked team plays, and for conference title games, bowls, and the playoffs
+(FBS and FCS). The ranking is the College Football Playoff committee's top 25 once it's out, and the AP poll before
+that. College has its own model, trained on 2.2 million Division I plays, in `artifacts/cfb/live_model.json`. Two
+things differ from the NFL version. College play text names the team that called a timeout by school, so callers are
+matched by name. Overtime has no clock and each team gets the ball at the 25, so the trees priced it worse than a coin
+flip. Overtime plays get a small logistic regression instead, on the score, expected points, and the pregame forecast.
+
+In the same kind of backtest, 2016 to 2025, the college model's log loss is 0.363 per play. Holding the pregame
+forecast all game scores 0.506, and the model without the forecast scores 0.418. In overtime it's 0.664, against 0.693
+for a coin flip.
 
 ## How it does
 

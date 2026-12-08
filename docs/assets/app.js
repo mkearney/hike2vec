@@ -1,7 +1,7 @@
 /* hike2vec front end: one static SPA for ratings, players, playoffs, the matchup lab, games, styles and method.
    Each league's data lives in docs/<league>/data (body[data-league]): meta, ratings, teams/<slug>, players, players/<slug>,
    games, playoffs, power_history, style, model + vectors (in-browser game model), live_model (in-game win probability
-   and expected points, NFL), backtest. Design shared with hoop2vec. */
+   and expected points, one per league), backtest. Design shared with hoop2vec. */
 (() => {
   "use strict";
   const $ = (s, el = document) => el.querySelector(s);
@@ -331,6 +331,12 @@
     return TEAMS;
   }
   async function style() { if (!STYLE) STYLE = await get("style.json", true); return STYLE; }
+  // college: a team's poll number, from the committee's top 25 once it's out and the AP poll before that
+  const cfpOn = () => !!RATINGS && RATINGS.teams.some((t) => isNum(t.rank_cfp));
+  const pollRank = (name) => { const t = CFB && TEAMS[name]; return t ? (cfpOn() ? t.rank_cfp : t.rank_ap) ?? null : null; };
+  // the games with live pages: every NFL game; in college, games with a ranked team, conference title games, bowls,
+  // and the playoffs (FBS and FCS)
+  const liveOK = (g) => !CFB || (!!g && (g.stype === 3 || /championship|playoff/i.test(g.note || "") || !!pollRank(g.home) || !!pollRank(g.away)));
   const arch = (blk, i) => (STYLE && isNum(i) ? STYLE.names[blk].archetypes[i] : null);
   const teamLink = (name, t = TEAMS[name]) => `<a href="#/team/${slugify(name)}" class="teamcell" title="${esc(t ? t.name : name)}">${logo(t)}<span class="nm">${esc(name)}</span></a>`;
   // the Matchup Lab's symbol, a flask: on every link into the Lab, so a win chance with a flask reads as "open in the Lab"
@@ -570,7 +576,7 @@
     if (isNum(g.home_pts)) {
       const a = home ? g.home_pts : g.away_pts, b = home ? g.away_pts : g.home_pts;
       res = `<span class="${a > b ? "pos" : a < b ? "neg" : ""}"><b>${a > b ? "W" : a < b ? "L" : "T"}</b> ${a}-${b}${g.ot ? " OT" : ""}</span>`;
-      if (!CFB && g.id) res = `<a class="game-a" href="#/game/${esc(g.id)}" title="Open the game: win probability and every play">${res}</a>`;
+      if (g.id && liveOK(g)) res = `<a class="game-a" href="#/game/${esc(g.id)}" title="Open the game: win probability and every play">${res}</a>`;
     }
     return `<tr><td class="l faint">${esc(g.label.replace("Week ", "Wk "))}</td><td class="l faint">${where}</td><td class="l">${TEAMS[opp] ? teamLink(opp) : esc(opp)}</td>
       <td>${res}</td><td class="hide-sm faint small">${isNum(g.home_pts) ? `pre-game ${pct(p)}` : sgn(m)}</td></tr>`;
@@ -1122,9 +1128,9 @@
     const s = d0.summary || {};
     // college: the committee's top 25 once it's out, the AP poll before that. One source at a time, so a team the AP
     // ranks but the committee doesn't never shows up with a number.
-    const cfpOn = CFB && RATINGS.teams.some((t) => isNum(t.rank_cfp));
-    const poll = (name) => { const t = CFB && TEAMS[name]; return t ? (cfpOn ? t.rank_cfp : t.rank_ap) ?? null : null; };
-    const pollName = cfpOn ? "CFP ranking" : "AP poll";
+    const cfpNow = CFB && cfpOn();
+    const poll = pollRank;
+    const pollName = cfpNow ? "CFP ranking" : "AP poll";
     const nRanked = (g) => (poll(g.home) ? 1 : 0) + (poll(g.away) ? 1 : 0);
     // college: show the games of one level or conference (either team in it), or only games with a ranked team. A team
     // search looks past both, at every week.
@@ -1141,7 +1147,8 @@
       const tr = (side, name) => {
         const t = b[side], o = b[side === "home" ? "away" : "home"], poss = b.sit && b.sit.poss === t.id;
         const p = isNum(w) ? (side === "home" ? w : 1 - w) : null;
-        return `<div class="g-team${t.score > o.score ? " fav" : ""}">${logo(TEAMS[name])}<a href="#/team/${slugify(name)}">${esc(TEAMS[name] ? TEAMS[name].name : name)}${poss ? `<span class="sr"> has the ball</span>${FOOTBALL}` : ""}</a><span class="small faint">${isNum(p) ? `${pct(p)} to win` : ""}</span><b>${t.score}</b></div>`;
+        const rk = poll(name);
+        return `<div class="g-team${t.score > o.score ? " fav" : ""}">${logo(TEAMS[name])}<a href="#/team/${slugify(name)}">${rk ? `<span class="g-rk" title="${pollName}">${rk}</span>` : ""}${esc(TEAMS[name] ? TEAMS[name].name : name)}${poss ? `<span class="sr"> has the ball</span>${FOOTBALL}` : ""}</a><span class="small faint">${isNum(p) ? `${pct(p)} to win` : ""}</span><b>${t.score}</b></div>`;
       };
       const clk = /HALFTIME/.test(b.name || "") ? "Halftime" : /END_PERIOD/.test(b.name || "") ? `End of ${b.q >= 5 ? "OT" : ord(b.q)}` : `${b.q >= 5 ? qName(b.q) : ord(b.q)} ${b.disp || ""}`;
       const sit = b.sit && b.sit.dd && b.sit.spot && !/HALFTIME|END_PERIOD/.test(b.name || "") ? `${b.sit.dd} at ${b.sit.spot}` : "";
@@ -1152,7 +1159,7 @@
         <div class="g-foot"><span class="small muted ellip${b.sit && b.sit.red ? " red" : ""}">${esc(sit || "Win probability after every play")}</span><a class="small lab-a stretch" href="#/game/${esc(g.id)}">Follow live →</a></div></div>`;
     };
     const gameCard = (g0) => {
-      const b = !CFB && SB.map.get(String(g0.id));
+      const b = liveOK(g0) && SB.map.get(String(g0.id));
       if (b && b.state === "in") return liveCard(g0, b);
       const g = b && b.state === "post" && !g0.final ? { ...g0, final: true, home_pts: b.home.score, away_pts: b.away.score } : g0;
       const fav = g.p_home >= 0.5 ? g.home : g.away;
@@ -1174,11 +1181,11 @@
       return `<div class="game${fin ? " final" : ""}${big ? " featured" : ""}" data-gid="${esc(g.id)}"><div class="g-meta"><span class="small faint ellip" title="${esc(g.note || "")}">${g.note ? `${esc(g.note.replace(/ Presented by.*| presented by.*/, ""))} · ` : ""}${dateFmt(g.date)} · <span class="g-time">${timeFmt(g.date)}</span>${g.neutral ? ` · ${esc(g.city || "neutral")}` : ""}${!fin && wxNotable(g.wx) ? ` · <span title="Forecast at kickoff">${esc(wxText(g.wx))}</span>` : ""}</span>${fin ? `<span class="pill final-pill">Final${g.ot ? "/OT" : ""}</span>` : line}</div>
         ${tr(g.away, 1 - g.p_home, g.away_pts, g.qb_away, g.qb_away_p, g.qb_away_alt, g.settled_away)}${tr(g.home, g.p_home, g.home_pts, g.qb_home, g.qb_home_p, g.qb_home_alt, g.settled_home)}
         <div class="prob" data-tc="${esc(tcPair(TEAMS[g.away], TEAMS[g.home], g.neutral ? "" : "2"))}"><i style="width:${(1 - g.p_home) * 100}%"></i><i style="width:${g.p_home * 100}%"></i></div>
-        <div class="g-foot">${foot.replace(/<\/span>$/, `${pw2}</span>`)}${fin && !CFB ? `<a class="small lab-a stretch" href="#/game/${esc(g.id)}">Recap →</a>` : `<a class="small lab-a" href="${labHref(g.home, g.away, g.neutral ? "n" : "a", g.stype === 3)}">${LAB_ICON}Lab →</a>`}</div></div>`;
+        <div class="g-foot">${foot.replace(/<\/span>$/, `${pw2}</span>`)}${fin && liveOK(g) ? `<a class="small lab-a stretch" href="#/game/${esc(g.id)}">Recap →</a>` : `<a class="small lab-a" href="${labHref(g.home, g.away, g.neutral ? "n" : "a", g.stype === 3)}">${LAB_ICON}Lab →</a>`}</div></div>`;
     };
     const byWk = (list) => { const m = new Map(); list.forEach((g) => { if (!m.has(g.label)) m.set(g.label, []); m.get(g.label).push(g); }); return [...m.entries()]; };
     // finished games go to the bottom of the week, in kickoff order like the rest
-    const over = (g) => { if (g.final) return 1; const b = !CFB && SB.map.get(String(g.id)); return b && b.state === "post" ? 1 : 0; };
+    const over = (g) => { if (g.final) return 1; const b = liveOK(g) && SB.map.get(String(g.id)); return b && b.state === "post" ? 1 : 0; };
     const wkBlock = ([l, gs]) => { const nd = gs.filter((g) => g.final).length; return `<div class="wk-head"><h2>${esc(l)}</h2><span class="small faint">${gs.length} games${nd ? ` · ${nd} final` : ""}</span></div><div class="games">${gs.slice().sort((a, b) => over(a) - over(b)).map(gameCard).join("")}</div>`; };
     // college: one week at a time, picked from a strip. The pros show the next two weeks.
     const upWks = CFB ? byWk(board) : byWk(board).slice(0, 2);
@@ -1186,7 +1193,7 @@
     const resRow = (g) => {
       const won = g.home_pts > g.away_pts ? g.home : g.away_pts > g.home_pts ? g.away : null;
       const pw = won === g.home ? g.p_home : 1 - g.p_home, hit = won && pw > 0.5;
-      return `<div class="res-row"><span class="faint small">${dateFmt(g.date).split(",")[0]}</span><span class="ellip">${teamLink(g.away)}</span>${CFB ? `<span class="sc">${g.away_pts}–${g.home_pts}</span>` : `<a class="sc" href="#/game/${esc(g.id)}" title="Open the game: win probability and every play">${g.away_pts}–${g.home_pts}</a>`}<span class="ellip">${teamLink(g.home)}</span>
+      return `<div class="res-row"><span class="faint small">${dateFmt(g.date).split(",")[0]}</span><span class="ellip">${teamLink(g.away)}</span>${!liveOK(g) ? `<span class="sc">${g.away_pts}–${g.home_pts}</span>` : `<a class="sc" href="#/game/${esc(g.id)}" title="Open the game: win probability and every play">${g.away_pts}–${g.home_pts}</a>`}<span class="ellip">${teamLink(g.home)}</span>
         <span class="r small pre ${hit ? "pos" : won ? "neg" : ""}" title="Forecast before kickoff (${esc(g.src)})">${won ? `${hit ? "✓" : "✗"} ${pct(pw)}` : "tie"}</span></div>`;
     };
     const resWks = byWk(d0.results.slice().reverse());
@@ -1203,7 +1210,7 @@
         ${ln ? `<div class="tile"><span class="k">vs closing line</span><span class="v num">${fmt(ln.model, 3)} / ${fmt(ln.line, 3)}</span><span class="r">model / line log loss, ${ln.n} games · ATS ${pct(ln.ats)}</span></div>` : ""}</div>` : ""}
       ${CFB ? `<div class="controls">${confSelect("gconf", GF.conf, RATINGS.teams)}${seg("granked", [["1", "Ranked teams"], ["0", "All games"]], GF.ranked ? "1" : "0")}<input type="search" id="gq" placeholder="Find a team…" aria-label="Find a team" value="${esc(GF.q)}"></div>
         <div id="gwks" class="days" role="group" aria-label="Week"></div>` : ""}
-      <p class="note">Kickoff times are in your time zone${tzName ? ` (${esc(tzName)})` : ""}. Today's finals stay on the schedule until the day is over.${CFB ? "" : " Games in progress update on their own, with live scores and win probability. Open one to follow every play."}${CFB ? ` Numbers before team names are the ${cfpOn ? "College Football Playoff committee's latest top 25" : "latest AP top 25"}. Ranked teams shows games with at least one of them, and games between two are highlighted. Power # is the model's own rank. The tiles above grade every Division I game.` : ""}</p>
+      <p class="note">Kickoff times are in your time zone${tzName ? ` (${esc(tzName)})` : ""}. Today's finals stay on the schedule until the day is over.${CFB ? " Games with a ranked team, conference title games, bowls, and playoff games update on their own while they're on, with live scores and win probability. Open one to follow every play." : " Games in progress update on their own, with live scores and win probability. Open one to follow every play."}${CFB ? ` Numbers before team names are the ${cfpNow ? "College Football Playoff committee's latest top 25" : "latest AP top 25"}. Ranked teams shows games with at least one of them, and games between two are highlighted. Power # is the model's own rank. The tiles above grade every Division I game.` : ""}</p>
       <div id="up"></div>
       <div class="section"><div class="section-head"><h2 style="margin:0">Results</h2>${CFB ? `<select id="rwk" aria-label="Week">${resWks.map(([l]) => `<option ${l === GF.rwk ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>` : ""}</div>
         <p class="note" style="margin-top:-4px">✓/✗ = the model's pick before kickoff, with its probability for the winner. Games the site forecast live show that forecast. Earlier games use the season-ahead model, trained only on past seasons.</p><div id="res"></div></div>`;
@@ -1232,14 +1239,13 @@
       $("#gq").addEventListener("input", (e) => { GF.q = e.target.value; draw(); });
       $("#gwks").addEventListener("click", (e) => { const x = e.target.closest("button[data-v]"); if (x) { GF.wk = x.dataset.v; draw(); } });
       $("#rwk").addEventListener("change", (e) => { GF.rwk = e.target.value; draw(); });
-    } else {
-      // live scores: redraw a card when the scoreboard has news for it
-      const byId = new Map(board.map((g) => [String(g.id), g]));
-      const upd = () => $$(".game[data-gid]").forEach((el) => { const g = byId.get(el.dataset.gid); if (g && SB.map.has(el.dataset.gid)) el.outerHTML = gameCard(g); });
-      SB.subs.add(upd);
-      teardown = () => SB.subs.delete(upd);
-      if (Date.now() - SB.at > 25000) sbTick(); else upd();
     }
+    // live scores: redraw a card when the scoreboard has news for it
+    const byId = new Map(board.map((g) => [String(g.id), g]));
+    const upd = () => $$("#up .game[data-gid]").forEach((el) => { const g = byId.get(el.dataset.gid); if (g && liveOK(g) && SB.map.has(el.dataset.gid)) el.outerHTML = gameCard(g); });
+    SB.subs.add(upd);
+    teardown = () => SB.subs.delete(upd);
+    if (Date.now() - SB.at > 25000) sbTick(); else upd();
   }
 
   // ================================================================ TRACK RECORD
@@ -1363,13 +1369,14 @@
     draw();
   }
 
-  // ================================================================ LIVE (NFL)
+  // ================================================================ LIVE
   // A game's own page (#/game/<id>): score, situation, win probability before every play, EPA on every play, the
   // biggest swings, team and player numbers, and every drive. Win probability and EPA come from the site's own
   // models, run here in the browser from data/live_model.json (hike2vec/winprob.py writes it, as plain trees). While
   // a game is on, the page re-reads the play-by-play feed every 20 seconds, only while the tab is visible. The Games
-  // page reads the scoreboard feed the same way, for live scores and win probability on its cards.
-  const FEED = "https://site.api.espn.com/apis/site/v2/sports/football/nfl";
+  // page reads the scoreboard feed the same way, for live scores and win probability on its cards. College has its own
+  // models, trained on college plays, and live pages only for its bigger games (liveOK).
+  const FEED = `https://site.api.espn.com/apis/site/v2/sports/football/${CFB ? "college-football" : "nfl"}`;
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const secs = (s) => { const m = /^(\d+):(\d+)/.exec(String(s || "")); return m ? +m[1] * 60 + +m[2] : NaN; };
   let LIVE = null;   // the models: {ep, wp}, false when there are none
@@ -1380,6 +1387,10 @@
     return s;
   }
   const hsecOf = (q, c) => (q === 1 || q === 3 ? 900 + c : q >= 5 ? Math.min(c, 600) : c);
+  // college overtime has no clock: the models price every overtime play as if 10:00 were left, with one timeout a side
+  // (hike2vec/winprob.py does the same)
+  const wclk = (q, c) => (CFB && q >= 5 ? 600 : c);
+  const toCap = (q) => (q >= 5 ? (CFB ? 1 : 2) : 3);
   const gsecOf = (q, c) => (q >= 5 ? c : (4 - clamp(q, 1, 4)) * 900 + c);
   function epOf(down, togo, yl, hsec) {
     togo = clamp(togo, 1, 30); yl = clamp(yl, 1, 99); hsec = clamp(hsec, 0, 1800);
@@ -1387,6 +1398,10 @@
   }
   // the offense's chance to win. s: {diff, pre, q, clock, down, togo, yl, toPos, toDef, home, recv2}, all from its view
   function wpOf(s) {
+    if (CFB && s.q >= 5 && LIVE.ot) {   // college overtime: its own small logistic model (score, expected points, forecast)
+      const c = LIVE.ot.coef, ep = epOf(s.down, s.togo, s.yl, hsecOf(s.q, wclk(s.q, s.clock)));
+      return 1 / (1 + Math.exp(-(LIVE.ot.intercept + c[0] * clamp(s.diff, -8, 8) + c[1] * ep + c[2] * s.pre)));
+    }
     const ot = s.q >= 5 ? 1 : 0, g = gsecOf(s.q, s.clock), h = hsecOf(s.q, s.clock);
     const played = ot ? 1 : clamp(1 - g / 3600, 0, 1);
     const x = [s.diff, s.pre, s.diff * Math.exp(4 * played), epOf(s.down, s.togo, s.yl, h), g, h, s.down, clamp(s.togo, 1, 30),
@@ -1412,6 +1427,29 @@
   const RE_ACTOR = new RegExp(`^(${NAME})\\s+(pass|sacked|scrambles|up the middle|left|right|rush|for|to|kneels|spiked|FUMBLES|Aborted|steps|ran|runs|middle|end)`);
   const RE_TARGET = new RegExp(`pass (?:incomplete )?(?:(?:short|deep) )?(?:(?:left|middle|right) )?(?:intended for |to )(${NAME})`);
   const RE_TO = /Timeout #\d+ by ([A-Z]{2,4})/;
+  // college: "Timeout Texas, clock 02:00", matched to a team by name (winprob.caller_side)
+  const RE_TO_C = /^\s*Timeout\s+(?:#\d+\s+by\s+)?(.+?)\s*(?:,|\bclock\b|$)/i;
+  const normName = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const dice = (a, b) => {
+    const pairs = (x) => { const o = new Set(); for (let i = 0; i < x.length - 1; i++) o.add(x.slice(i, i + 2)); return o; };
+    const A = pairs(a), B = pairs(b);
+    if (!A.size || !B.size) return 0;
+    let n = 0; A.forEach((x) => { if (B.has(x)) n++; });
+    return (2 * n) / (A.size + B.size);
+  };
+  function callerOf(text, home, away) {    // the id of the team that called a timeout, or null
+    if (!CFB) {
+      const tm = RE_TO.exec(text); if (!tm) return null;
+      const ab = alias(tm[1]);
+      return ab === alias(home.abbr) ? home.id : ab === alias(away.abbr) ? away.id : null;
+    }
+    const m = RE_TO_C.exec(text); if (!m) return null;
+    const c = normName(m[1]); if (!c) return null;
+    if (home.names.includes(c)) return home.id;
+    if (away.names.includes(c)) return away.id;
+    const sh = Math.max(0, ...home.names.map((x) => dice(c, x))), sa = Math.max(0, ...away.names.map((x) => dice(c, x)));
+    return Math.max(sh, sa) < 0.5 || sh === sa ? null : sh > sa ? home.id : away.id;
+  }
   const ABBR_ALIAS = { HST: "HOU", BLT: "BAL", ARZ: "ARI", CLV: "CLE", SL: "STL", WAS: "WSH", JAC: "JAX", LA: "LAR" };
   const alias = (a) => ABBR_ALIAS[a] || a;
   const halfOf = (q) => (q <= 2 ? 1 : q <= 4 ? 2 : 3);
@@ -1426,11 +1464,13 @@
     let home = null, away = null;
     for (const c of comp.competitors || []) {
       const t = c.team || {};
-      const o = { id: String(t.id), abbr: t.abbreviation, nick: t.name || t.shortDisplayName, name: t.displayName || t.name,
+      const o = { id: String(t.id), abbr: t.abbreviation, nick: CFB ? t.location || t.shortDisplayName || t.name : t.name || t.shortDisplayName, name: t.displayName || t.name,
         color: t.color, alt_color: t.alternateColor, logo: (t.logos && t.logos[0] && t.logos[0].href) || t.logo, score: Number(c.score) || 0,
         used: isNum(c.timeoutsUsed) ? +c.timeoutsUsed : null, poss: !!c.possession, side: c.homeAway,
         record: ((c.record || []).find((r) => r.type === "total") || {}).summary, lines: (c.linescores || []).map((l) => l.displayValue) };
-      o.site = TEAMS[o.nick] || null;
+      o.site = CFB ? Object.values(TEAMS).find((x) => String(x.id) === o.id) || null : TEAMS[o.nick] || null;
+      if (CFB && o.site) o.nick = o.site.team;
+      o.names = [t.location, t.displayName, t.shortDisplayName, t.abbreviation, t.name].filter(Boolean).map(normName);
       T[o.id] = o;
       if (c.homeAway === "home") home = o; else away = o;
     }
@@ -1439,8 +1479,8 @@
     const G = { id: String(comp.id || (js.header || {}).id), T, home, away, state, status: st, stype, date: comp.date,
       neutral: !!comp.neutralSite, venue: ((js.gameInfo || {}).venue || {}).fullName, pg, plays: [], drives: [], points: [] };
     G.q = st.period || 0; G.clock = secs(st.displayClock);
-    G.otLen = stype === 3 ? 900 : 600;
-    G.tAt = (q, c) => (q <= 4 ? (q - 1) * 900 + (900 - c) : 3600 + (q - 5) * G.otLen + (G.otLen - Math.min(c, G.otLen)));
+    G.otLen = CFB ? 450 : stype === 3 ? 900 : 600;   // college: each overtime period gets a fixed width on the chart
+    G.tAt = (q, c) => (q <= 4 ? (q - 1) * 900 + (900 - c) : CFB ? 3600 + (q - 4.5) * G.otLen : 3600 + (q - 5) * G.otLen + (G.otLen - Math.min(c, G.otLen)));
     // drives in order; the drive in progress shows up twice, and its newer copy wins
     const dm = new Map();
     for (const d of [...((js.drives || {}).previous || []), ...((js.drives || {}).current ? [js.drives.current] : [])]) dm.set(String(d.id), d);
@@ -1482,7 +1522,8 @@
     const used = {};                                       // half -> team -> timeouts used so far
     const state = (team, q, clock, down, togo, yl, hs, as, toH, toA) => {
       const isH = team === home.id;
-      return { diff: isH ? hs - as : as - hs, pre: isH ? m : -m, q, clock, down, togo, yl, toPos: isH ? toH : toA, toDef: isH ? toA : toH,
+      if (CFB && q >= 5) { toH = 1; toA = 1; }
+      return { diff: isH ? hs - as : as - hs, pre: isH ? m : -m, q, clock: wclk(q, clock), down, togo, yl, toPos: isH ? toH : toA, toDef: isH ? toA : toH,
         home: G.neutral ? 0.5 : isH ? 1 : 0, recv2: halfOf(q) === 1 && team !== opener ? 1 : 0 };
     };
     const wpHome = (team, s) => { const w = wpOf(s); return team === home.id ? w : 1 - w; };
@@ -1492,23 +1533,24 @@
       const h = halfOf(p.q || 1), u = (used[h] = used[h] || { [home.id]: 0, [away.id]: 0 });
       const cap = h === 3 ? 2 : 3;
       const tH = clamp(cap - u[home.id], 0, 3), tA = clamp(cap - u[away.id], 0, 3);
-      const tm = RE_TO.exec(p.text);
-      if (tm) { const ab = alias(tm[1]); if (ab === alias(home.abbr)) u[home.id]++; else if (ab === alias(away.abbr)) u[away.id]++; }
+      const caller = callerOf(p.text, home, away);
+      if (caller) u[caller]++;
       p.off = p.s.team === home.id || p.s.team === away.id ? p.s.team : null;
       p.valid = ok(p.s) && p.kind !== "other" && isNum(p.q) && isNum(p.clock);
       if (p.valid) {
         const s = state(p.off, p.q, p.clock, p.s.down, p.s.togo, p.s.yl, p.hs0, p.as0, tH, tA);
-        p.ep0 = epOf(p.s.down, p.s.togo, p.s.yl, hsecOf(p.q, p.clock));
+        p.ep0 = epOf(p.s.down, p.s.togo, p.s.yl, hsecOf(p.q, wclk(p.q, p.clock)));
         pts.push({ i, t: G.tAt(p.q, p.clock), wp: wpHome(p.off, s), h: halfOf(p.q) });
       }
       // a score: the next kickoff, as a first down at the receiving team's 25 (after a safety, the team that scored
-      // gets the ball)
+      // gets the ball; in college overtime, the other team gets it at the 25)
       const dh = p.hs1 - p.hs0, da = p.as1 - p.as0;
       if ((dh || da) && isNum(p.q) && isNum(p.clock)) {
         const scorer = dh > da ? home.id : away.id, other = scorer === home.id ? away.id : home.id;
         const safety = Math.max(dh, da) === 2 && /safety/.test(p.low);
         const recv = safety ? scorer : other;
-        const s = state(recv, p.q, p.clock, 1, 10, 75, p.hs1, p.as1, tH, tA);
+        // college overtime has no kickoff: the other team starts at the 25, or the next period does when it's tied
+        const s = state(recv, p.q, p.clock, 1, 10, CFB && p.q >= 5 ? 25 : 75, p.hs1, p.as1, tH, tA);
         pts.push({ i: i + 0.5, t: G.tAt(p.q, p.clock), wp: wpHome(recv, s), score: scorer, h: halfOf(p.q) });
       }
       // points the offense scored on the play, as for EPA in hike2vec/epa.py: a touchdown counts 7, the try 0
@@ -1528,19 +1570,27 @@
       const nx = j >= 0 ? plays[j] : null;
       if (nx && halfOf(nx.q) === halfOf(p.q)) ep1 = nx.off === p.off ? nx.ep0 : -nx.ep0;
       else if (nx || G.state === "post" || plays.slice(i + 1).some((x) => isNum(x.q) && halfOf(x.q) > halfOf(p.q))) ep1 = 0;
-      else if (ok(p.e)) { const v = epOf(p.e.down, p.e.togo, p.e.yl, hsecOf(p.q, p.clock)); ep1 = p.e.team === p.off ? v : -v; }
+      else if (ok(p.e)) { const v = epOf(p.e.down, p.e.togo, p.e.yl, hsecOf(p.q, wclk(p.q, p.clock))); ep1 = p.e.team === p.off ? v : -v; }
       p.epa = p.ptsOff !== 0 ? p.ptsOff - p.ep0 : ep1 === null ? null : ep1 - p.ep0;
     }
     // now: from where the last play left the ball, with the current clock and timeouts
     const last = plays[plays.length - 1];
     if (G.state === "in" && last && ok(last.e) && last.hs1 === last.hs0 && last.as1 === last.as0 && isNum(G.clock) && G.q) {
-      const to = (t) => (isNum(t.used) ? clamp((G.q >= 5 ? 2 : 3) - t.used, 0, 3) : 3);
+      const to = (t) => (isNum(t.used) ? clamp(toCap(G.q) - t.used, 0, 3) : 3);
       const s = state(last.e.team, G.q, G.clock, last.e.down, last.e.togo, last.e.yl, home.score, away.score, to(home), to(away));
       pts.push({ i: plays.length - 0.25, t: G.tAt(G.q, G.clock), wp: wpHome(last.e.team, s), now: true, h: halfOf(G.q) });
     }
     if (G.final) {
       const lastT = pts.length ? pts[pts.length - 1].t : 3600;
       pts.push({ i: plays.length, t: Math.max(lastT, G.q >= 5 ? G.tAt(G.q, 0) : 3600), wp: G.final.hs > G.final.as ? 1 : G.final.hs < G.final.as ? 0 : 0.5, end: true, h: 9 });
+    }
+    // college overtime: no clock, so its points are spread evenly across each period's slot on the chart
+    if (CFB) {
+      const byQ = new Map();
+      pts.forEach((x) => { const pl = plays[Math.min(plays.length - 1, Math.floor(x.i))]; const q = x.end ? null : pl && pl.q; if (q >= 5) { if (!byQ.has(q)) byQ.set(q, []); byQ.get(q).push(x); } });
+      byQ.forEach((xs, q) => xs.forEach((x, k) => { x.t = 3600 + (q - 5 + (k + 1) / (xs.length + 1)) * G.otLen; }));
+      const end = pts.find((x) => x.end), qMax = Math.max(G.q || 0, ...byQ.keys());   // the feed's period can lag at the final
+      if (end && qMax >= 5) end.t = 3600 + (qMax - 4) * G.otLen;
     }
     G.points = pts;
     // each play's change in win probability (home team's view): the last point at or before it to the next one after.
@@ -1559,6 +1609,34 @@
     G.wp = pts.length ? pts[pts.length - 1].wp : null;
   }
 
+  // college play text: full names ("Rocco Becht pass complete to ..."), initials on some plays, and the stats crews'
+  // "Shotgun #16 A.Manning pass complete short left to #11 M.Terry III" (hike2vec/parse.py college_actors)
+  const C_PASS = /^(.+?) pass(?:es)?\b/, C_SACK = /^(.+?) sacked\b/, C_RUSH = /^(.+?) (?:run|rush|rushed|runs|scrambles?)\b/;
+  const C_TARGET = /\bpass(?: complete| incomplete)?(?: short| deep)?(?: left| middle| right)? (?:to|intended for) (.+?)(?= for |,| \(|\.\s*$|\s*$| caught| dropped| thrown)/;
+  const C_FORMATION = /^(?:No Huddle-Shotgun|No Huddle|Shotgun|Pistol)\s+/i, C_JERSEY = /#\d+\s*/g;
+  const C_TD_PASS = /^(.+?) \d+ (?:Yd|Yard|Yds) [Pp]ass [Ff]rom (.+?)(?= \(|,|\.?\s*$)/, C_TD_RUSH = /^(.+?) \d+ (?:Yd|Yard|Yds) (?:Run|Rush)\b/;
+  const C_LASTFIRST = /^([A-Z][\w'\-]+(?: (?:Jr\.|Sr\.|II|III|IV|[A-Z][\w'\-]+))*), ([A-Z][\w'.\-]+(?: [A-Z][\w'.\-]+)*)$/;
+  const cName = (x) => {
+    if (!x) return null;
+    x = x.trim().replace(/[.,]+$/, "");
+    const m = C_LASTFIRST.exec(x); if (m) x = `${m[2]} ${m[1]}`;
+    return !x || !/^[A-Z]/.test(x) || x.length > 40 || /^(team|penalty)/i.test(x) ? null : x;
+  };
+  function collegeActors(body, kind) {
+    body = body.replace(C_JERSEY, "").replace(C_FORMATION, "").trim();
+    let m = C_TD_PASS.exec(body);
+    if (m) return { passer: cName(m[2]), target: cName(m[1]) };
+    m = C_TD_RUSH.exec(body);
+    if (m) return { rusher: cName(m[1]) };
+    if (kind === "pass") {
+      m = C_SACK.exec(body) || C_PASS.exec(body) || C_RUSH.exec(body);
+      const t = C_TARGET.exec(body);
+      return { passer: m ? cName(m[1]) : null, target: t ? cName(t[1]) : null };
+    }
+    if (kind === "rush") { m = C_RUSH.exec(body); return { rusher: m ? cName(m[1]) : null }; }
+    return {};
+  }
+
   // team numbers and player EPA from the plays, as on the rest of the site: passes (with sacks and scrambles) and
   // runs, without kneel-downs, spikes, and plays wiped out by a penalty
   function liveStats(G) {
@@ -1568,22 +1646,27 @@
       if (!p.off || !(p.kind === "pass" || p.kind === "rush")) continue;
       if (/kneels|takes a knee|kneel down|spiked|no play/.test(p.low)) continue;
       const t = tm[p.off];
-      const lost = /intercepted/.test(p.low) || (/fumbles/.test(p.low) && (() => { const r = /recovered by ([A-Z]{2,4})/.exec(p.text); return r && alias(r[1]) !== alias(G.T[p.off].abbr); })());
+      const lost = /intercepted/.test(p.low) || (/fumble/.test(p.low) && (() => { const r = /recovered by ([A-Z][A-Z&]{1,5})\b/.exec(p.text); return r && alias(r[1]) !== alias(G.T[p.off].abbr); })());
       if (lost) t.to++;
       if (isNum(p.yds)) { t.yds += +p.yds; if (+p.yds >= (p.kind === "pass" ? 20 : 10)) t.expl++; }
       if (!isNum(p.epa)) continue;
       t.n++; t.epa += p.epa; t.succ += p.epa > 0 ? 1 : 0;
       if (p.kind === "pass") { t.db++; t.dbE += p.epa; } else { t.ru++; t.ruE += p.epa; }
       const body = cleanText(p.text);
-      const a = RE_ACTOR.exec(body), g = p.kind === "pass" ? RE_TARGET.exec(body) : null;
       const add = (nm, role) => {
         if (!nm) return;
         const key = `${p.off}|${nm}`;
         const r = pl.get(key) || { name: shortName(nm), team: p.off, epa: 0, db: 0, ru: 0, tg: 0 };
         r.epa += p.epa; r[role]++; pl.set(key, r);
       };
-      if (a) add(a[1], p.kind === "pass" ? "db" : "ru");
-      if (g) add(g[1], "tg");
+      if (CFB) {
+        const c = collegeActors(body, p.kind);
+        add(c.passer, "db"); add(c.rusher, "ru"); add(c.target, "tg");
+      } else {
+        const a = RE_ACTOR.exec(body), g = p.kind === "pass" ? RE_TARGET.exec(body) : null;
+        if (a) add(a[1], p.kind === "pass" ? "db" : "ru");
+        if (g) add(g[1], "tg");
+      }
     }
     return { tm, players: [...pl.values()] };
   }
@@ -1603,7 +1686,7 @@
   }
   const FOOTBALL = `<svg class="poss" viewBox="0 0 20 12" aria-hidden="true"><ellipse cx="10" cy="6" rx="9" ry="5.2"/><path d="M6.5 6h7M8.2 4.6v2.8M10 4.6v2.8M11.8 4.6v2.8"/></svg>`;
   function heroSide(G, t) {
-    const to = G.state === "in" && isNum(t.used) ? clamp((G.q >= 5 ? 2 : 3) - t.used, 0, 3) : null;
+    const to = G.state === "in" && isNum(t.used) && !(CFB && G.q >= 5) ? clamp(toCap(G.q) - t.used, 0, 3) : null;
     const name = t.site ? `<a href="#/team/${slugify(t.site.team)}">${esc(t.nick)}</a>` : esc(t.nick);
     const ball = G.state === "in" && t.poss ? `<span class="sr">has the ball</span>${FOOTBALL}` : "";
     const won = G.final && ((t.side === "home" && G.final.hs > G.final.as) || (t.side === "away" && G.final.as > G.final.hs));
@@ -1801,7 +1884,6 @@
   let teardown = null;
   const POLL = { in: 20000, pre: 60000 };
   async function viewGame(id) {
-    if (CFB) { location.hash = "#/games"; return; }
     const [games] = await Promise.all([get("games.json", true), liveModel()]);
     const pg = games ? [...games.upcoming, ...games.results].find((g) => String(g.id) === String(id)) || null : null;
     let G = null, timer = 0, ticker = 0, fails = 0, lastOk = 0, alive = true, ro = null;
@@ -1817,7 +1899,7 @@
       G = readGame(js, pg);
       const S = liveStats(G);
       const title = `${G.away.abbr} ${G.state === "pre" ? "at" : `${G.away.score}, ${G.home.abbr} ${G.home.score}`}${G.state === "pre" ? ` ${G.home.abbr}` : ""}`;
-      document.title = `${G.state === "in" ? "● " : ""}${title} · ${G.state === "post" ? "Final" : G.state === "in" ? `${qName(G.q)} ${G.status.displayClock || ""}` : "NFL"} · hike2vec`;
+      document.title = `${G.state === "in" ? "● " : ""}${title} · ${G.state === "post" ? "Final" : G.state === "in" ? `${qName(G.q)} ${G.status.displayClock || ""}` : LG} · hike2vec`;
       if (!prev) {
         app.innerHTML = `<div class="lg-page" data-tc="${esc(tcPair(G.away, G.home, G.neutral ? "" : "2"))}">
           <div class="lg-top"><a class="back" href="#/games">← Games</a><span class="lg-state" id="lg-state"></span></div>
@@ -1900,9 +1982,22 @@
   // ---------------------------------------------------------------- the scoreboard (Games page cards, nav dot)
   // Read only while a game could be on: from kickoff to five hours after, by the schedule in games.json.
   const SB = { map: new Map(), at: 0, timer: 0, subs: new Set(), recv: new Map(), wp: new Map() };
-  const gameWindow = (games) => {
+  const inWindow = (games) => {
     const now = Date.now();
-    return (games ? games.upcoming : []).some((g) => { const k = new Date(g.date).getTime(); return k - 10 * 60e3 <= now && now <= k + 5 * 3600e3; });
+    return (games ? games.upcoming : []).filter((g) => { const k = new Date(g.date).getTime(); return liveOK(g) && k - 10 * 60e3 <= now && now <= k + 5 * 3600e3; });
+  };
+  const gameWindow = (games) => inWindow(games).length > 0;
+  // the scoreboard pages to read: the NFL's is one page; college reads the day (Eastern time) of each big game that
+  // could be on, from the FBS board, and from the FCS board for games between two FCS teams
+  const sbUrls = (games) => {
+    if (!CFB) return [`${FEED}/scoreboard`];
+    const out = new Set();
+    for (const g of inWindow(games)) {
+      const d = new Date(g.date).toLocaleDateString("en-CA", { timeZone: "America/New_York" }).replace(/-/g, "");
+      const fcs = [g.home, g.away].every((t) => TEAMS[t] && TEAMS[t].conf === "FCS");
+      out.add(`${FEED}/scoreboard?dates=${d}&groups=${fcs ? 81 : 80}&limit=300`);
+    }
+    return [...out];
   };
   function readBoard(js) {
     const m = new Map();
@@ -1945,27 +2040,35 @@
     const s = b.sit, H = b.home, A = b.away;
     if (!s || !(s.poss === H.id || s.poss === A.id) || !isNum(b.clock) || !b.q) return null;
     const isH = s.poss === H.id, me = isH ? H : A;
-    const sp = /^([A-Z]{2,4})\s+(\d+)$/.exec(s.spot), n = sp ? +sp[2] : s.spot === "50" || /50$/.test(s.spot) ? 50 : null;
+    const sp = /^(\S+)\s+(\d+)$/.exec(s.spot), n = sp ? +sp[2] : s.spot === "50" || /50$/.test(s.spot) ? 50 : null;
     if (!isNum(n)) return null;
     const yl = sp && alias(sp[1]) === alias(me.abbr) ? 100 - n : n;
     const m = isNum(g && g.margin) ? g.margin : 0, rv = SB.recv.get(String(g ? g.id : ""));
     const st = { diff: isH ? H.score - A.score : A.score - H.score, pre: isH ? m : -m, q: b.q, clock: b.clock, down: s.down, togo: s.togo, yl,
       toPos: isH ? s.toH : s.toA, toDef: isH ? s.toA : s.toH, home: b.neutral ? 0.5 : isH ? 1 : 0, recv2: halfOf(b.q) === 1 && rv && rv !== s.poss ? 1 : 0 };
     if (![st.toPos, st.toDef].every(isNum)) { st.toPos = 3; st.toDef = 3; }
+    if (CFB && b.q >= 5) { st.toPos = 1; st.toDef = 1; st.clock = wclk(b.q, b.clock); }
     const w = wpOf(st);
     return isH ? w : 1 - w;
   }
   async function sbTick() {
     clearTimeout(SB.timer);
-    if (CFB) return;
     const games = await get("games.json", true).catch(() => null);
+    if (CFB) await teams().catch(() => null);      // poll ranks and levels pick the college games
     const on = () => gameWindow(games) || [...SB.map.values()].some((b) => b.state === "in");
     if (!on()) { setNavLive(false); return; }
     if (!document.hidden) {
-      try {
-        const r = await fetch(`${FEED}/scoreboard`);
-        if (r.ok) { SB.map = readBoard(await r.json()); SB.at = Date.now(); }
-      } catch (e) { /* keep the last copy */ }
+      const big = new Set((games ? games.upcoming : []).filter(liveOK).map((g) => String(g.id)));
+      const urls = sbUrls(games);
+      const got = await Promise.all(urls.map(async (u) => {
+        try { const r = await fetch(u); return r.ok ? readBoard(await r.json()) : null; } catch (e) { return null; }
+      }));
+      if (got.some(Boolean)) {   // a page that didn't load keeps its games from the last copy
+        const m = new Map(SB.map);
+        got.forEach((x) => x && x.forEach((b, k) => m.set(k, b)));
+        if (CFB) [...m.keys()].forEach((k) => { if (!big.has(k)) m.delete(k); });
+        SB.map = m; SB.at = Date.now();
+      }
       const live = [...SB.map.values()].filter((b) => b.state === "in");
       if (live.length) await liveModel();
       await Promise.all([...SB.map.entries()].filter(([, b]) => b.state === "in" && halfOf(b.q) === 1).map(([k]) => opener(k)));

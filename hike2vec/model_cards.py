@@ -488,22 +488,35 @@ CARDS = [
      "trained": ("run", "rest", "checked against past seasons once"),
      "changes": [("new", "2026-12-07", NFL, "First release.")]},
 
-    {"id": "wp", "group": "game", "leagues": NFL, "name": "In-game win probability",
-     "purpose": "The live game page: before every play, the chance that the team with the ball wins.",
-     "approach": ("Gradient-boosted classifier (scikit-learn HistGradientBoosting, 200 trees). More points, better field "
-                  "position, a better pregame forecast, and more timeouts can only raise a team's chance. It runs in "
-                  "the reader's browser, on the same plays the page shows."),
-     "data": "Every NFL play with a down since 2012, each with that game's pregame forecast from the season-ahead backtest.",
+    {"id": "wp", "group": "game", "leagues": ALL, "name": "In-game win probability",
+     "purpose": {"cfb": ("The live game pages for games with a ranked team, conference title games, bowls, and the "
+                         "playoffs: before every play, the chance that the team with the ball wins."),
+                 "*": "The live game page: before every play, the chance that the team with the ball wins."},
+     "approach": {"cfb": ("Gradient-boosted classifier (scikit-learn HistGradientBoosting, 200 trees), fit on college "
+                          "plays only. More points, better field position, a better pregame forecast, and more timeouts "
+                          "can only raise a team's chance. Overtime gets a small logistic regression of its own, since "
+                          "each team gets the ball at the 25 in turn and a lead there is far from safe. Both run in the "
+                          "reader's browser, on the same plays the page shows."),
+                  "*": ("Gradient-boosted classifier (scikit-learn HistGradientBoosting, 200 trees). More points, better field "
+                        "position, a better pregame forecast, and more timeouts can only raise a team's chance. It runs in "
+                        "the reader's browser, on the same plays the page shows.")},
+     "data": {"cfb": ("Every play with a down in a Division I game since 2012, each with that game's pregame forecast "
+                      "from the season-ahead backtest."),
+              "*": "Every NFL play with a down since 2012, each with that game's pregame forecast from the season-ahead backtest."},
      "features": ("Score difference (also scaled up as the clock runs down), the pregame predicted margin, expected "
                   "points, seconds left in the game and the half, down, distance, yard line, both teams' timeouts, "
                   "home field, who gets the second-half kickoff, and overtime."),
      "perf": perf_wp,
      "eval": eval_wp,
-     "limits": ("Doesn't see injuries during the game, weather, or who's kicking. Overtime has only a few dozen games "
-                "to learn from, and its rules changed in 2022 and 2024."),
+     "limits": {"cfb": ("Doesn't see injuries during the game, weather, or who's kicking. The overtime model learns "
+                        "from about 700 games and sees only the score, expected points, and the pregame forecast, so "
+                        "its numbers are rough. The clock rule on first downs changed in 2023, and the model learns "
+                        "from seasons on both sides of it."),
+                "*": ("Doesn't see injuries during the game, weather, or who's kicking. Overtime has only a few dozen games "
+                      "to learn from, and its rules changed in 2022 and 2024.")},
      "inputs": ["blend", "ep"],
      "trained": ("run", "wp", "retrained monthly"),
-     "changes": [("new", "2026-12-04", NFL, "First release.")]},
+     "changes": [("new", "2026-12-04", NFL, "First release."), ("new", "2026-12-08", CFB, "First release.")]},
 
     # ------------------------------------------------------------- team ratings
     {"id": "ep", "group": "ratings", "leagues": ALL, "name": "Expected points (EPA)",
