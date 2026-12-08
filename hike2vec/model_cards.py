@@ -530,7 +530,10 @@ CARDS = [
      "eval": None,
      "limits": "Ignores the score, timeouts, and team strength, like most public EP models.",
      "trained": ("run", "ep", "refit at the monthly retrain"),
-     "changes": [NEW_NFL, NEW_CFB]},
+     "changes": [NEW_NFL, NEW_CFB,
+                 ("patch", "2026-12-08", ALL, "Touchdowns count on the play that scored them. A 0-0 score shown on a "
+                  "timeout late in a game no longer wipes out the points before it (10 NFL games in 2026). Points the "
+                  "running score shows a play early or late move to the scoring play.")]},
 
     {"id": "adjusted", "group": "ratings", "leagues": ALL, "name": "Adjusted ratings",
      "purpose": "Opponent-adjusted offense and defense: points, EPA per play, pass and run EPA, success rate.",

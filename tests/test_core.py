@@ -51,6 +51,28 @@ def test_score_blips_are_cleaned_and_touchdowns_count_seven():
     assert list(p["next_score"][:4]) == [7, 7, 7, 7]
 
 
+def test_late_zero_zero_timeout_row_does_not_erase_earlier_scores():
+    # 2026 feeds: a timeout row late in the game shows 0-0, which used to wipe out the touchdown before it
+    rows = [dict(q=1, clock=800, off="H", hs=0, as_=0), dict(q=1, clock=700, off="H", hs=7, as_=0, text="X pass to Y, TOUCHDOWN."),
+            dict(q=1, clock=700, off="A", hs=7, as_=0), dict(q=2, clock=120, off="A", hs=0, as_=0, kind="other", text="Two-Minute Warning"),
+            dict(q=2, clock=110, off="A", hs=7, as_=0)]
+    for r in rows:
+        r["as"] = r.pop("as_")
+    p = _game(rows)
+    assert list(p["pts_off"]) == [0, 7, 0, 0, 0]
+
+
+def test_points_move_to_the_scoring_play():
+    # older feeds: the running score changes on the play before the touchdown
+    rows = [dict(q=1, clock=800, off="H", hs=0, as_=0, scoring=False), dict(q=1, clock=760, off="H", hs=6, as_=0, scoring=False),
+            dict(q=1, clock=740, off="H", hs=6, as_=0, scoring=True, text="X rush for a 1 yard Touchdown."),
+            dict(q=1, clock=740, off="H", hs=7, as_=0, type="61", kind="special", scoring=True, text="Extra Point")]
+    for r in rows:
+        r["as"] = r.pop("as_")
+    p = _game(rows)
+    assert list(p["pts_off"]) == [0, 0, 7, 0]
+
+
 def test_epa_flips_on_change_of_possession():
     class Flat:  # EP = 1 everywhere
         def predict(self, X):

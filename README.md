@@ -107,6 +107,14 @@ blitzes, don't improve the NFL forecast, alone or as offense-against-defense mat
 The same data makes good usage comps for running backs, receivers, and tight ends. Defensive comps need tracking
 data, which isn't public for full seasons.
 
+Our quarterback EPA ranks passers about the way public nflverse tables do (rank correlation 0.95 with Unexpected
+Points' 2026 table). Our expected-points model is steeper: 4.6 points for 1st-and-10 at the opponent's 10, where
+nflverse's says 3.8, and this season's scoring sides with ours. Which plays count barely changes how well a
+quarterback's first half predicts the second. Pulling thin samples toward a backup and counting last season does: for
+quarterbacks with under 150 first-half plays, the correlation goes from 0.19 to 0.39. The comparison also turned up a
+bug. A 0-0 score shown on a late timeout erased every point before it, so 45 touchdowns in 2026 counted as zero.
+That's fixed (`research/qb_epa.md`).
+
 `hike2vec/edge.py` asks whether the forecasts know anything the line doesn't. On the backtest it fits one slope per
 market: result minus line, on our forecast minus line. A slope of 0 means the line already knows everything we do.
 It's 0.12 for NFL spreads and 0.15 for college spreads. Replayed season by season at −110, the bets it flags won 48.7
