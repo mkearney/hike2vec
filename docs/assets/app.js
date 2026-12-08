@@ -1046,7 +1046,9 @@
     const total = tx.reduce((s, v, i) => s + v * MODEL.total.coef[i], MODEL.total.b);
     const contrib = lx.map((v, i) => v * MODEL.lin.coef[i]);
     const at = (n) => MODEL.lin.names.indexOf(n);
-    const grp = [["This season's ratings", [0, 1, 2, 3]], ["Last season's ratings", [4, 5, 6, 7]], ["Elo", [8]], ["Dynamic rating", [9]], ["Quarterbacks", [10, 11]], ["Rest and travel", [12, 13]], ["Home field", [14, 15]],
+    // this season's and last season's ratings, Elo, and the dynamic rating overlap, so the model's weights on them only
+    // make sense together: one of them can pull against the team it rates higher. One bar for all four.
+    const grp = [["Team strength", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]], ["Quarterbacks", [10, 11]], ["Rest and travel", [12, 13]], ["Home field", [14, 15]],
       ["Recruiting talent", [at("d_talent"), at("d_talent/wk")]], ["Roster value", [at("d_roster")]]]
       .map(([l, ix]) => [l, ix.filter((i) => i >= 0)]).filter(([, ix]) => ix.length)
       .map(([l, ix]) => [l, (1 - MODEL.w_net) * ix.reduce((s, i) => s + contrib[i], 0)]);
@@ -1086,12 +1088,14 @@
   }
   function renderMatchup(st) {
     const r = predict(st.a, st.b, st.site, st.po);
-    const A = TEAMS[st.a], B = TEAMS[st.b];
+    const last = (v) => v.p_pts_o - v.p_pts_d;
+    const A = { ...TEAMS[st.a], last: last(r.A) }, B = { ...TEAMS[st.b], last: last(r.B) };
     const sa = (r.total + r.margin) / 2, sb = (r.total - r.margin) / 2;
     const maxAbs = Math.max(3, ...r.grp.map(([, v]) => Math.abs(v)));
     const bd = r.grp.map(([l, v]) => `<div class="bd-row"><span>${esc(l)}</span><div class="bd-bar"><span class="zero"></span><i style="${v >= 0 ? `left:50%;width:${(v / maxAbs) * 50}%;background:var(--ta, var(--accent))` : `right:50%;width:${(-v / maxAbs) * 50}%;background:var(--tb, var(--hot))`}"></i></div><span class="num">${sgn(v)}</span></div>`).join("");
     const duel = [["Power", "power", 1, false], ["Adj. points scored", "off", 1, false], ["Adj. points allowed", "def", 1, true], ["EPA/play, offense", "epa_o", 3, false], ["EPA/play, defense", "epa_d", 3, true],
-      ["Pass EPA, offense", "pass_o", 3, false], ["Run EPA, offense", "rush_o", 3, false], ["QB value (EPA/db)", "qb_val", 3, false], ["Elo", "elo", 0, false]].map(([l, k, d, inv]) => {
+      ["Pass EPA, offense", "pass_o", 3, false], ["Run EPA, offense", "rush_o", 3, false], ["QB value (EPA/db)", "qb_val", 3, false], ["Elo", "elo", 0, false], ["Dynamic rating", "kal", 1, false],
+      ["Last season, adj. margin", "last", 1, false]].map(([l, k, d, inv]) => {
       const a = A[k], b = B[k], better = inv ? a < b : a > b;
       return `<div class="duel"><span class="${better ? "best" : ""}">${fmt(a, d)}</span><span class="small muted" style="text-align:center">${l}</span><span class="r ${!better && a !== b ? "best" : ""}">${fmt(b, d)}</span></div>`;
     }).join("");
@@ -1103,7 +1107,7 @@
         <div class="split" style="margin-top:16px"><div style="width:${Math.max(r.p * 100, 8)}%">${pct(r.p)}</div><div style="width:${Math.max((1 - r.p) * 100, 8)}%">${pct(1 - r.p)}</div></div>
         <p class="note" style="text-align:center">Predicted margin ${esc(A.team)} ${sgn(r.margin)} · total ${fmt(r.total)} · P(win) = Φ(margin / ${fmt(MODEL.sigma)})</p></div>
       <div class="section grid g2 top">
-        <div class="card"><h2>Where the margin comes from</h2><p class="note" style="margin-top:-4px">The linear model's terms (scaled by its share of the blend) plus the network's share. Each bar takes the color of the team it helps. Elo and the dynamic rating already carry over much of last season. After about four games, the last-season term pulls the other way so it isn't counted twice.</p><div class="breakdown">${bd}</div></div>
+        <div class="card"><h2>Where the margin comes from</h2><p class="note" style="margin-top:-4px">The linear model's terms (scaled by its share of the blend) plus the network's share. Each bar takes the color of the team it helps. Team strength combines this season's and last season's ratings, Elo, and the dynamic rating. They overlap, so the model weighs them together.</p><div class="breakdown">${bd}</div></div>
         <div class="card"><h2>Side by side</h2>${duel}</div></div>`;
   }
 
