@@ -105,7 +105,7 @@ NFL linear model it changed log loss by −0.0002, well inside the noise (`resea
 Team style vectors, built from play-by-play and from public charting of personnel, formation, box counts, and
 blitzes, don't improve the NFL forecast, alone or as offense-against-defense matchups (`research/embeddings.md`).
 The same data makes good usage comps for running backs, receivers, and tight ends. Defensive comps need tracking
-data, which isn't public.
+data, which isn't public for full seasons.
 
 `hike2vec/edge.py` asks whether the forecasts know anything the line doesn't. On the backtest it fits one slope per
 market: result minus line, on our forecast minus line. A slope of 0 means the line already knows everything we do.
