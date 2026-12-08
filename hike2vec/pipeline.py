@@ -70,12 +70,13 @@ def league_teams(season: int) -> list[str]:
     return sorted(MEMBERS.get(season) or MEMBERS[max(MEMBERS)])
 
 
-def level_prior(teams_by_season: dict[int, dict[str, dict]]) -> dict[str, float]:
-    """College: team -> its level's average (0 for FBS, LEVEL_MEAN["FCS"] for FCS), from its latest season."""
-    out = {}
+def level_prior(teams_by_season: dict[int, dict[str, dict]]) -> dict[str, dict[int, float]]:
+    """College: team -> season -> its level's average that season (0 for FBS, LEVEL_MEAN["FCS"] for FCS). Per season,
+    so a team that changed level (19 since 2008) is rated at the level it had then (ratings.level)."""
+    out: dict[str, dict[int, float]] = {}
     for s in sorted(teams_by_season):
         for t, m in teams_by_season[s].items():
-            out[t] = LEVEL_MEAN.get(m["level"], LEVEL_MEAN["FCS"])
+            out.setdefault(t, {})[s] = LEVEL_MEAN.get(m["level"], LEVEL_MEAN["FCS"])
     return out
 
 
@@ -314,7 +315,7 @@ def team_states(snap_now: pd.DataFrame, finals: pd.DataFrame, season: int, elo_n
             r[c] = float(s.loc[t, c]) if t in s.index else 0.0
             r["p_" + c] = float(f.loc[t, c]) if t in f.index else 0.0
         r["gp"] = float(s.loc[t, "gp"]) if t in s.index else 0.0
-        mu = prior.get(t, 0.0)
+        mu = ratings.level(prior, t, season)
         r["elo"] = float(elo_now.get(t, 1505.0 + 25 * mu))
         M, V, last = kal["M"], kal["V"], kal["last"]
         m, v = M.get(t, mu), V.get(t, ratings.KAL["init_sd"] ** 2)
@@ -443,7 +444,7 @@ def run(mode: str = "daily"):
         rosters.setdefault(r["team_id"], set()).add(r["id"])
     starters = project_starters(book, hist, inj, qg, S_now, depth, teams_now, rosters)
     season_rolled = bool(len(G)) and G["season"].max() < S_now
-    elo_now = ratings.elo_now(elo_R, season_rolled, prior)
+    elo_now = ratings.elo_now(elo_R, season_rolled, prior, S_now)
 
     # pre-game values for upcoming games
     up_elo = pd.DataFrame({"event_id": up["event_id"], "elo_h": up["home_id"].map(elo_now), "elo_a": up["away_id"].map(elo_now)})

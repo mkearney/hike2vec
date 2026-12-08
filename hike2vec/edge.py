@@ -12,7 +12,7 @@ the line adds nothing; b = 0 would mean the line already holds everything our fo
 the residual, so P(our side beats the line) = Phi(b * |gap| / sd). cap is the 99th percentile of |gap|: past it,
 a bigger gap is more likely missing news than a bigger edge.
 
-fit() also replays the rule season by season (b from earlier seasons only) and counts wins and losses at -110, for
+fit() also replays the rule season by season (b, sd, and cap from earlier seasons only) and counts wins and losses at -110, for
 every pick and for the picks whose expected return is positive. artifacts/<league>/edge.json holds the result. The
 simulated-bet record (hoop2vec/bets.py in the hoop2vec repository) reads it from this repository's main branch.
 
@@ -74,10 +74,11 @@ def fit_market(gap, resid, season, price: float = PRICE) -> dict | None:
         tr, te = d[d["season"] < S], d[d["season"] == S]
         b_s, _ = slope(tr["gap"].to_numpy(), tr["resid"].to_numpy())
         sd_s = float(tr["resid"].std())
+        cap_s = float(np.ceil(tr["gap"].abs().quantile(0.99)))      # from earlier seasons too, like b and sd
         g = te["gap"].to_numpy()
-        p = _phi(max(b_s, 0.0) * np.minimum(np.abs(g), cap) / sd_s)
+        p = _phi(max(b_s, 0.0) * np.minimum(np.abs(g), cap_s) / sd_s)
         ev = p * pay - (1 - p)
-        x = te.assign(side=np.sign(g), bet=(ev > 0) & (np.abs(g) <= 2 * cap))
+        x = te.assign(side=np.sign(g), bet=(ev > 0) & (np.abs(g) <= 2 * cap_s))
         picks.append(x[x["side"] != 0])
     out = {"b": round(max(b, 0.0), 4), "b_se": round(se, 4), "sd": round(sd, 2), "cap": cap, "n": int(len(d)),
            "seasons": [int(seasons[0]), int(seasons[-1])]}

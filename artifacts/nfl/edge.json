@@ -1,6 +1,6 @@
 {
  "league": "nfl",
- "fit": "2026-12-07",
+ "fit": "2026-12-08",
  "price": -110.0,
  "what": "residual = b * (our forecast - the line), fit on the season-ahead backtest against sportsbook lines",
  "spread": {
@@ -19,11 +19,11 @@
     2025
    ],
    "bets": {
-    "n": 374,
+    "n": 370,
     "w": 182,
-    "l": 192,
-    "win": 0.4866,
-    "roi": -0.071
+    "l": 188,
+    "win": 0.4919,
+    "roi": -0.0609
    },
    "picks": {
     "n": 1983,

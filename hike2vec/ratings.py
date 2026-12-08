@@ -166,14 +166,30 @@ def snapshots(tg: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
 ELO_K, ELO_HFA, ELO_REVERT = (25.0, 62.0, 0.3) if COLLEGE else (20.0, 48.0, 1 / 3)
 
 
-def _base(prior: dict | None, t: str) -> float:
+def level(prior: dict | None, t: str, season: int | None = None) -> float:
+    """A team's level average in points that season (college: 0 for FBS, negative for FCS). ``prior`` maps a team to
+    a number, or to {season: number} for teams whose level changed. A season it lacks takes the latest one before
+    it, else the earliest one. Using a team's current level for every season would start a team that moved up from
+    FCS as an FBS team years before it got there, which the backtest has no way of knowing."""
+    v = (prior or {}).get(t, 0.0)
+    if not isinstance(v, dict):
+        return float(v)
+    if not v:
+        return 0.0
+    if season in v:
+        return float(v[season])
+    before = [s for s in v if season is not None and s <= season]
+    return float(v[max(before)] if before else v[min(v)])
+
+
+def _base(prior: dict | None, t: str, season: int | None = None) -> float:
     """A team's level average in Elo points (1505 = an average FBS or NFL team)."""
-    return 1505.0 + 25.0 * (prior or {}).get(t, 0.0)
+    return 1505.0 + 25.0 * level(prior, t, season)
 
 
 def elo(games: pd.DataFrame, prior: dict | None = None) -> tuple[pd.DataFrame, dict]:
     """Pre-game Elo for both teams of every finished game, and the current ratings. ``prior``: team -> its level's
-    average in points (college: 0 for FBS, negative for FCS)."""
+    average in points (college: 0 for FBS, negative for FCS), or team -> {season: that}; see ``level``."""
     g = games[games["home_pts"].notna()].sort_values("date")
     R: dict[str, float] = {}
     last_season = None
@@ -181,9 +197,10 @@ def elo(games: pd.DataFrame, prior: dict | None = None) -> tuple[pd.DataFrame, d
     for r in g.itertuples():
         if r.season != last_season:
             for t in R:
-                R[t] = _base(prior, t) + (R[t] - _base(prior, t)) * (1 - ELO_REVERT)
+                R[t] = _base(prior, t, r.season) + (R[t] - _base(prior, t, r.season)) * (1 - ELO_REVERT)
             last_season = r.season
-        h, a = R.get(r.home_id, _base(prior, r.home_id)), R.get(r.away_id, _base(prior, r.away_id))
+        h = R.get(r.home_id, _base(prior, r.home_id, r.season))
+        a = R.get(r.away_id, _base(prior, r.away_id, r.season))
         pre.append((r.event_id, h, a))
         hfa = 0 if r.neutral else ELO_HFA
         diff = h + hfa - a
@@ -197,8 +214,9 @@ def elo(games: pd.DataFrame, prior: dict | None = None) -> tuple[pd.DataFrame, d
     return pd.DataFrame(pre, columns=["event_id", "elo_h", "elo_a"]), R
 
 
-def elo_now(R: dict, season_rolled: bool, prior: dict | None = None) -> dict:
-    return {t: (_base(prior, t) + (v - _base(prior, t)) * (1 - ELO_REVERT)) if season_rolled else v for t, v in R.items()}
+def elo_now(R: dict, season_rolled: bool, prior: dict | None = None, season: int | None = None) -> dict:
+    return {t: (_base(prior, t, season) + (v - _base(prior, t, season)) * (1 - ELO_REVERT)) if season_rolled else v
+            for t, v in R.items()}
 
 
 # ------------------------------------------------------------------ Kalman
@@ -215,7 +233,7 @@ def kalman(games: pd.DataFrame, P: dict = KAL, prior: dict | None = None) -> tup
     wk = week_index(g)
     for (r, w) in zip(g.itertuples(), wk):
         for t in (r.home_id, r.away_id):
-            mu = (prior or {}).get(t, 0.0)
+            mu = level(prior, t, r.season)
             if t not in M:
                 M[t], V[t] = mu, P["init_sd"] ** 2
             elif last[t][0] != r.season:

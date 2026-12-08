@@ -313,6 +313,9 @@ def limits_edge(c: Ctx):
             weak.append(f"{label} {lo} to {hi}")
     out = ("It's fit on closing lines, but picks lock 48 hours before kickoff at the line posted then. The bets are "
            "simulated; no money is involved.")
+    if _edge(c, "total"):
+        out += (" The totals backtest uses the weather that happened, which a line set before kickoff couldn't know, "
+                "so b for totals is likely too high.")
     if weak:
         out = (f"The 95 percent interval for b includes zero: {', '.join(weak)}. " if len(weak) == 1 else
                f"The 95 percent intervals for b include zero: {', '.join(weak)}. ") + out
@@ -511,6 +514,8 @@ GAMES = {"nfl": "Every NFL game since 2009", "cfb": "Every Division I game (FBS 
 RATINGS = {"nfl": "Every NFL game since 2008", "cfb": "Every Division I game since 2008"}
 NEW_NFL, NEW_CFB = ("new", "2026-11-26", NFL, "First release."), ("new", "2026-11-27", CFB, "First release.")
 RECENT = ("minor", "2026-11-27", NFL, "Recent seasons count more in training (0.8 per season back).")
+LEVEL_FIX = ("patch", "2026-12-08", CFB, "A team that moved up from FCS starts each of its FCS seasons at the FCS "
+             "level. It used to get its current level in every season, which the backtest couldn't have known.")
 
 CARDS = [
     # ------------------------------------------------------------- game forecasts
@@ -525,7 +530,9 @@ CARDS = [
      "limits": limits_blend,
      "inputs": ["network", "linear"],
      "trained": ("run", "game_models", "weight and σ re-picked at the monthly retrain"),
-     "changes": [NEW_NFL, NEW_CFB]},
+     "changes": [NEW_NFL, NEW_CFB,
+                 ("patch", "2026-12-08", ALL, "A game's stored forecast is the last one made before kickoff. Runs "
+                  "during a game used to replace it, so a finished game often showed the season-ahead forecast.")]},
 
     {"id": "network", "group": "game", "leagues": ALL, "name": "Matchup network",
      "purpose": "Predicts the margin from both teams' full feature vectors, so it can find interactions.",
@@ -570,7 +577,9 @@ CARDS = [
                   "degrees, and in the wind a passing edge counts for less and a running edge for more."),
                  ("minor", "2026-12-07", NFL, "Two inputs: healthy roster value, and in the final regular-season week "
                   "whether a team's seed is settled (those teams did about 7 points worse than forecast)."),
-                 ("minor", "2026-12-07", CFB, "Recruiting talent over the last four classes is an input.")]},
+                 ("minor", "2026-12-07", CFB, "Recruiting talent over the last four classes is an input."),
+                 ("patch", "2026-12-08", NFL, "Roster value counts the last year of each contract extension. It used "
+                  "to drop it, so about 15 well-paid players a season counted at a minimum salary.")]},
 
     {"id": "total", "group": "game", "leagues": ALL, "name": "Total points model",
      "purpose": "Predicts the combined score, which turns the margin into predicted final scores.",
@@ -679,7 +688,7 @@ CARDS = [
      "eval": lambda c: game_eval(c, "kalman", SEASON_AHEAD + " of the rating alone"),
      "limits": "Sees only margins: not who played or how.",
      "trained": ("data", "refit with every update"),
-     "changes": [NEW_NFL, NEW_CFB]},
+     "changes": [NEW_NFL, NEW_CFB, LEVEL_FIX]},
 
     {"id": "elo", "group": "ratings", "leagues": ALL, "name": "Elo",
      "purpose": "The classic football rating: a simple baseline and one input to the game models.",
@@ -692,7 +701,7 @@ CARDS = [
      "eval": lambda c: game_eval(c, "elo", SEASON_AHEAD + " of the rating alone"),
      "limits": "Knows nothing about quarterbacks, injuries, or how a team won.",
      "trained": ("data", "refit with every update"),
-     "changes": [NEW_NFL, NEW_CFB]},
+     "changes": [NEW_NFL, NEW_CFB, LEVEL_FIX]},
 
     # ------------------------------------------------------------- players
     {"id": "qb", "group": "players", "leagues": ALL, "name": "Quarterback value",
@@ -804,7 +813,8 @@ CARDS = [
      "limits": "Only as good as the committee stand-in on the bubble. FCS playoffs aren't simulated.",
      "inputs": ["blend", "cfp_selection"],
      "trained": ("data", "recomputed with every update"),
-     "changes": [NEW_CFB]},
+     "changes": [NEW_CFB, ("patch", "2026-12-08", CFB, "Conference title games are priced as regular-season games, "
+                                                     "not bowls.")]},
 
     {"id": "cfp_selection", "group": "post", "leagues": CFB, "name": "Committee stand-in",
      "purpose": "Approximates how the selection committee ranks teams.",
@@ -889,7 +899,9 @@ CARDS = [
      "limits": limits_edge,
      "inputs": ["blend", "total"],
      "trained": ("run", "edge", "refit by hand after a backtest"),
-     "changes": [("new", "2026-12-07", ALL, "First release.")]},
+     "changes": [("new", "2026-12-07", ALL, "First release."),
+                 ("patch", "2026-12-08", ALL, "The season-by-season replay takes its cap from earlier seasons too, "
+                  "like b and sd.")]},
 ]
 
 
