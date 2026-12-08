@@ -1247,9 +1247,10 @@
     // finished games go to the bottom of the week, in kickoff order like the rest
     const over = (g) => { if (g.final) return 1; const b = liveOK(g) && SB.map.get(String(g.id)); return b && b.state === "post" ? 1 : 0; };
     const wkBlock = ([l, gs]) => { const nd = gs.filter((g) => g.final).length; return `<div class="wk-head"><h2>${esc(l)}</h2><span class="small faint">${gs.length} games${nd ? ` · ${nd} final` : ""}</span></div><div class="games">${gs.slice().sort((a, b) => over(a) - over(b)).map(gameCard).join("")}</div>`; };
-    // college: one week at a time, picked from a strip. The pros show the next two weeks.
-    const upWks = CFB ? byWk(board) : byWk(board).slice(0, 2);
-    if (!upWks.some(([l]) => l === GF.wk)) GF.wk = upWks.length ? upWks[0][0] : "";
+    // one week at a time, picked from a strip
+    const upWks = byWk(board);
+    // start on the first week with a game still to play
+    if (!upWks.some(([l]) => l === GF.wk)) GF.wk = (upWks.find(([, gs]) => gs.some((g) => !g.final)) || upWks[0] || [""])[0];
     const resRow = (g) => {
       const won = g.home_pts > g.away_pts ? g.home : g.away_pts > g.home_pts ? g.away : null;
       const pw = won === g.home ? g.p_home : 1 - g.p_home, hit = won && pw > 0.5;
@@ -1269,7 +1270,8 @@
         <div class="tile"><span class="k">Avg. miss</span><span class="v num">${fmt(s.mae)}</span><span class="r">points on the margin</span></div>
         ${ln ? `<div class="tile"><span class="k">vs closing line</span><span class="v num">${fmt(ln.model, 3)} / ${fmt(ln.line, 3)}</span><span class="r">model / line log loss, ${ln.n} games · ATS ${pct(ln.ats)}</span></div>` : ""}</div>` : ""}
       ${CFB ? `<div class="controls">${confSelect("gconf", GF.conf, RATINGS.teams)}${seg("granked", [["1", "Ranked teams"], ["0", "All games"]], GF.ranked ? "1" : "0")}<input type="search" id="gq" placeholder="Find a team…" aria-label="Find a team" value="${esc(GF.q)}"></div>
-        <div id="gwks" class="days" role="group" aria-label="Week"></div>` : ""}
+` : ""}
+      <div id="gwks" class="days" role="group" aria-label="Week"${CFB ? "" : ` style="margin-top:20px"`}></div>
       <p class="note">Kickoff times are in your time zone${tzName ? ` (${esc(tzName)})` : ""}. Today's finals stay on the schedule until the day is over.${CFB ? " Games with a ranked team, conference title games, bowls, and playoff games update on their own while they're on, with live scores and win probability. Open one to follow every play." : " Games in progress update on their own, with live scores and win probability. Open one to follow every play."}${CFB ? ` Numbers before team names are the ${cfpNow ? "College Football Playoff committee's latest top 25" : "latest AP top 25"}. Ranked teams shows games with at least one of them, and games between two are highlighted. Power # is the model's own rank. The tiles above grade every Division I game.` : ""}</p>
       <div id="up"></div>
       <div class="section"><div class="section-head"><h2 style="margin:0">Results</h2>${CFB ? `<select id="rwk" aria-label="Week">${resWks.map(([l]) => `<option ${l === GF.rwk ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>` : ""}</div>
@@ -1277,11 +1279,9 @@
     const draw = () => {
       const q = (GF.q || "").trim().toLowerCase();
       const f = (gs) => gs.filter((g) => (q ? hit(g, q) : keep(g)));
-      if (CFB) {
-        $("#gwks").innerHTML = q || upWks.length < 2 ? "" : upWks.map(([l, gs]) => `<button data-v="${esc(l)}" class="${l === GF.wk ? "on" : ""}${f(gs).length ? "" : " none"}" aria-pressed="${l === GF.wk}">${esc(l)}<span class="n num">${f(gs).length}</span></button>`).join("");
-        $("#rwk").disabled = !!q;
-      }
-      const shown = (CFB && !q ? upWks.filter(([l]) => l === GF.wk) : upWks).map(([l, gs]) => [l, f(gs)]).filter(([, gs]) => gs.length);
+      $("#gwks").innerHTML = q || upWks.length < 2 ? "" : upWks.map(([l, gs]) => `<button data-v="${esc(l)}" class="${l === GF.wk ? "on" : ""}${f(gs).length ? "" : " none"}" aria-pressed="${l === GF.wk}">${esc(l)}<span class="n num">${f(gs).length}</span></button>`).join("");
+      if (CFB) $("#rwk").disabled = !!q;
+      const shown = (!q ? upWks.filter(([l]) => l === GF.wk) : upWks).map(([l, gs]) => [l, f(gs)]).filter(([, gs]) => gs.length);
       const hidden = CFB && !q && !shown.length && upWks.some(([l]) => l === GF.wk);
       $("#up").innerHTML = shown.map(wkBlock).join("") || `<div class="section card">${q ? "No games coming up for that team." : hidden ? "No games for these filters this week." : "No games scheduled."}</div>`;
       const rs = (CFB && !q ? resWks.filter(([l]) => l === GF.rwk) : resWks).map(([l, gs]) => [l, f(gs)]).filter(([, gs]) => gs.length);
@@ -1297,9 +1297,9 @@
       });
       onSeg("granked", (v) => { GF.ranked = v === "1"; saveGF(); draw(); });
       $("#gq").addEventListener("input", (e) => { GF.q = e.target.value; draw(); });
-      $("#gwks").addEventListener("click", (e) => { const x = e.target.closest("button[data-v]"); if (x) { GF.wk = x.dataset.v; draw(); } });
       $("#rwk").addEventListener("change", (e) => { GF.rwk = e.target.value; draw(); });
     }
+    $("#gwks").addEventListener("click", (e) => { const x = e.target.closest("button[data-v]"); if (x) { GF.wk = x.dataset.v; draw(); } });
     // live scores: redraw a card when the scoreboard has news for it
     const byId = new Map(board.map((g) => [String(g.id), g]));
     const upd = () => $$("#up .game[data-gid]").forEach((el) => { const g = byId.get(el.dataset.gid); if (g && liveOK(g) && SB.map.has(el.dataset.gid)) el.outerHTML = gameCard(g); });
