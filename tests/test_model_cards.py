@@ -65,13 +65,13 @@ def test_stale_results_name_the_newer_version(tmp_path):
     (a / "ablation.json").write_text(json.dumps({"n": 10, "with_qb": 0.6, "without_qb": 0.61, "lo": 0.0, "hi": 0.02}))
     (a / "runs.json").write_text(json.dumps({"game_backtest": "2026-11-26"}))
     b = {m["id"]: m for m in MC.build("nfl", tmp_path)["models"]}
-    assert b["qb"]["stale"] == {"name": None, "v": "1.3.1", "date": "2026-12-07"}     # changed after the backtest
-    assert b["linear"]["stale"] == {"name": None, "v": "1.2.0", "date": "2026-12-07"}
-    assert b["blend"]["stale"] == {"name": "Quarterback value", "v": "1.3.1", "date": "2026-12-07"}  # through an input
-    (a / "runs.json").write_text(json.dumps({"game_backtest": "2026-12-01"}))
-    b = {m["id"]: m for m in MC.build("nfl", tmp_path)["models"]}
-    assert b["qb"]["stale"]["date"] == b["linear"]["stale"]["date"] == "2026-12-07"
+    # the newest change wins, here an input's: expected points changed after the backtest (2026-12-08)
+    ep = {"name": "Expected points (EPA)", "v": "1.0.1", "date": "2026-12-08"}
+    assert b["qb"]["stale"] == b["linear"]["stale"] == b["blend"]["stale"] == ep
     (a / "runs.json").write_text(json.dumps({"game_backtest": "2026-12-07"}))
+    b = {m["id"]: m for m in MC.build("nfl", tmp_path)["models"]}
+    assert b["qb"]["stale"]["date"] == b["linear"]["stale"]["date"] == "2026-12-08"
+    (a / "runs.json").write_text(json.dumps({"game_backtest": "2026-12-08"}))
     b = {m["id"]: m for m in MC.build("nfl", tmp_path)["models"]}
     assert "stale" not in b["linear"] and "stale" not in b["qb"]
 
