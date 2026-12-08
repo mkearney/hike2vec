@@ -379,8 +379,9 @@ def publish(st: dict):
             log(f"  prospects skipped: {e!r}")
     # ---------------------------------------------------------------- matchup lab: model + team vectors
     lin = M["linear"]
-    # the Matchup Lab's games have no weather, so it gets the coefficients without the weather inputs
-    write("model.json", {"lin": {"names": model.LIN_NAMES, "coef": [round(float(c), 6) for c in lin.coef[:len(model.LIN_NAMES)]]},
+    # every linear input, by name: the Matchup Lab fills in talent and roster value from the team vectors, and
+    # gives its made-up games zero for weather and the final-week lock
+    write("model.json", {"lin": {"names": lin.names(), "coef": [round(float(c), 6) for c in lin.coef]},
                          "net": M["net"].export(), "net_feats": model.NET_FEATS, "w_net": meta["w_net"], "sigma": sigma,
                          "g_div": 12.0, "wk_now": min(wk_now, regular_weeks(S)), "post_wk": regular_weeks(S) + (1 if COLLEGE else 2),
                          "sb_wk": regular_weeks(S) + 4,

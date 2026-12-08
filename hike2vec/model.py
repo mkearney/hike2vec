@@ -109,6 +109,17 @@ class Linear:
             X = np.column_stack([X, (t["a_locked"] - t["b_locked"]).to_numpy(float) if "a_locked" in t else np.zeros(len(t))])
         return X
 
+    def names(self) -> list[str]:
+        """One name per column of _X, in order. The Matchup Lab (docs/assets/app.js, linX) builds its inputs from these."""
+        n = LIN_NAMES + list(getattr(self, "wx", []))
+        if getattr(self, "tal", False):
+            n += ["d_talent", "d_talent/wk"]
+        if getattr(self, "ros", False):
+            n += ["d_roster"]
+        if getattr(self, "lock", False):
+            n += ["d_locked"]
+        return n
+
     def predict(self, t: pd.DataFrame) -> np.ndarray:
         return self._X(t) @ self.coef
 
