@@ -111,3 +111,26 @@ def test_site_build_writes_models_json(tmp_path):
     d = json.loads((tmp_path / "docs" / "cfb" / "data" / "models.json").read_text())
     assert d["league"] == "cfb" and any(m["id"] == "cfp_selection" for m in d["models"])
     assert not (tmp_path / "docs" / "nfl" / "data" / "models.json").exists()
+
+
+@pytest.mark.parametrize("lg", MC.LEAGUES)
+def test_edge_card_reads_the_stored_fit(lg):
+    e = json.loads((MC.ROOT / "artifacts" / lg / "edge.json").read_text())
+    cards = {m["id"]: m for m in MC.build(lg)["models"]}
+    card = cards["edge"]
+    assert f"For spreads b is {e['spread']['b']:.2f}" in card["approach"]
+    tiles = {t["k"]: t["v"] for t in card["perf"]["tiles"]}
+    assert tiles["Spread bets"] == f"{e['spread']['replay']['bets']['n']:,}"
+    if "total" in e:
+        assert f"over {e['total']['n']:,} games" in cards["total"]["perf"]["text"]
+
+
+def test_track_record_note_reads_track_json(tmp_path):
+    (tmp_path / "artifacts" / "nfl").mkdir(parents=True)
+    (tmp_path / "artifacts" / "nfl" / "backtest.json").write_text(json.dumps({"subsets": {"all": {
+        "blend": {"n": 10, "log_loss": 0.6, "brier": 0.2, "accuracy": 0.6, "rmse": 13.0}}}}))
+    (tmp_path / "docs" / "data").mkdir(parents=True)
+    (tmp_path / "docs" / "data" / "track.json").write_text(json.dumps({"leagues": {"nfl": {
+        "since": "2026-12-07T12:00:00Z", "summary": {"n": 1, "closer": 0.0, "miss_model": 23.8, "miss_line": 19.5}}}}))
+    blend = next(m for m in MC.build("nfl", tmp_path)["models"] if m["id"] == "blend")
+    assert blend["perf"]["notes"][-1].startswith("Track record since Dec 7: 1 forecast locked 48 hours")
