@@ -124,7 +124,7 @@ and the Kalman rating already handled this, but the points rating alone misses b
 
 `hike2vec/edge.py` asks whether the forecasts know anything the line doesn't. On the backtest it fits one slope per
 market: result minus line, on our forecast minus line. A slope of 0 means the line already knows everything we do.
-It's 0.12 for NFL spreads and 0.15 for college spreads. Replayed season by season at −110, the bets it flags won 48.7
+It's 0.12 for NFL spreads and 0.15 for college spreads. Replayed season by season at −110, the bets it flags won 49.2
 percent in the NFL and 51.7 percent in college. A bettor needs 52.4 percent to break even. The game models never see
 a line, and this layer doesn't change that. A public record of simulated bets, with no money involved, tests it going
 forward at [hoop2vec.net/bets](https://hoop2vec.net/bets/). `research/edge.md` has the details.

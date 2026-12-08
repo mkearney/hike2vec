@@ -8,7 +8,8 @@ players listed Out or Doubtful on that week's injury report. Quarterbacks have t
 The data are nflverse's weekly rosters, injury reports, and schedules, and its copy of a contract history site's
 contracts. The contracts carry the year signed but no date. So a contract counts from the season it was signed in,
 except for extensions signed that same year: teams extend players who are playing well, often during the season, and
-counting those early leaked results into the backtest. An extension counts from the next season.
+counting those early leaked results into the backtest. An extension counts from the next season, for the number of
+years it adds (an extension signed in 2020 for 2 years covers 2021 and 2022).
 
 Season files are cached under data/nfl/raw/nflverse/ (the current season and the contracts are refreshed daily);
 the team-week table for finished seasons is committed as history/nfl/roster_value.parquet. research/roster.md has
@@ -74,7 +75,7 @@ def shares() -> pd.DataFrame:
                 continue
             ys = int(ys)
             ext = "Extension" in str(h.get("contract_type") or "")
-            for s in range(ys + ext, ys + max(int(yrs), 1)):
+            for s in range(ys + ext, ys + ext + max(int(yrs), 1)):
                 rows.append((gid, s, ys, apy / CAP.get(ys, CAP.get(s, 200.0))))
     p = pd.DataFrame(rows, columns=["gsis_id", "season", "ys", "share"])
     return p.sort_values("ys").groupby(["gsis_id", "season"])["share"].last().reset_index()

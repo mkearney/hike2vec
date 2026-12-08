@@ -63,6 +63,14 @@ def _record(G: pd.DataFrame, team: str, stype=2):
     return int((m > 0).sum()), int((m < 0).sum()), int((m == 0).sum())
 
 
+def pregame_rows(t: pd.DataFrame, now) -> np.ndarray:
+    """Which unfinished games haven't kicked off yet. A game in progress is still unfinished, and a run during it
+    would otherwise replace its pre-kickoff forecast with one made after kickoff (22 of the NFL's first 107 stored
+    forecasts in 2026). The finished game would then fall back to the season-ahead forecast."""
+    kick = pd.to_datetime(t["date"], utc=True, errors="coerce")
+    return (kick > pd.Timestamp(now)).to_numpy()
+
+
 def store_forecasts(rows: pd.DataFrame):
     """Keep each game's latest pre-kickoff forecast (history/<league>/forecasts.parquet)."""
     old = pd.read_parquet(FORECASTS) if FORECASTS.exists() else pd.DataFrame()
@@ -155,9 +163,10 @@ def publish(st: dict):
     lock_pts = (1 - meta["w_net"]) * float(lin.coef[-1]) if getattr(lin, "lock", False) else 0.0
     upT = _mix_questionable(M, meta, fc(M, upT), st["starters"])
     doneT = fc(st["M_ahead"], doneT)
-    if len(upT):
+    pre = upT[pregame_rows(upT, now)] if len(upT) else upT
+    if len(pre):
         # the projected starters go with each stored forecast, so "who starts" can be graded once games are played
-        rows = upT[["event_id", "pred", "total_pred", "a_qb_id", "b_qb_id", "p_qb_a", "p_qb_b"]].rename(
+        rows = pre[["event_id", "pred", "total_pred", "a_qb_id", "b_qb_id", "p_qb_a", "p_qb_b"]].rename(
             columns={"a_qb_id": "qb_home", "b_qb_id": "qb_away", "p_qb_a": "p_qb_home", "p_qb_b": "p_qb_away"}
         ).assign(made=now.isoformat(), src="live")
         stored = store_forecasts(rows)

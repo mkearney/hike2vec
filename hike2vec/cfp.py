@@ -151,10 +151,10 @@ def simulate(teams: list[str], fbs: list[str], conf: dict[str, str], done: pd.Da
     same_rem = np.array([cofi[h] is not None and cofi[h] == cofi[a] and cofi[h] in cmembers for h, a, _ in rem], bool)
     tau_v = np.array([tau.get(t, 4.0) for t in teams])
     strength = np.array([power.get(t, -30.0) for t in teams])
-    mcache: dict[tuple[int, int, bool], float] = {}
+    mcache: dict[tuple[int, int, bool, bool], float] = {}
 
     def margin(h, a, neutral, playoff=True):
-        k = (h, a, neutral)
+        k = (h, a, neutral, playoff)
         if k not in mcache:
             mcache[k] = margin_fn(teams[h], teams[a], neutral, playoff)
         return mcache[k]
@@ -172,11 +172,11 @@ def simulate(teams: list[str], fbs: list[str], conf: dict[str, str], done: pd.Da
         RES = (rng.random(P.shape) < P).astype(float)
     played_post = played_post or {}
 
-    def game(i, j, neutral, z):
+    def game(i, j, neutral, z, playoff=True):
         k = frozenset((i, j))
         if k in played_post:
             return played_post[k]
-        p = norm.cdf((margin(i, j, neutral) + z[i] - z[j]) / sgp)
+        p = norm.cdf((margin(i, j, neutral, playoff) + z[i] - z[j]) / sgp)
         return i if rng.random() < p else j
 
     for s in range(n_sims):
@@ -216,7 +216,7 @@ def simulate(teams: list[str], fbs: list[str], conf: dict[str, str], done: pd.Da
             host = idx.get(info.get("host")) if info.get("host") else None
             neutral = info.get("neutral", True) or host is None
             hh, aa = (host, pair[1] if pair[0] == host else pair[0]) if not neutral and host in pair else (pair[0], pair[1])
-            win = game(hh, aa, neutral, z)
+            win = game(hh, aa, neutral, z, playoff=False)     # a title game is a regular-season game, not a bowl
             champs[c] = win
             lose = aa if win == hh else hh
             w[win] += 1

@@ -29,7 +29,7 @@ line.
 
 | | b | Games | Replay bets | Win rate | Return per bet | Every pick |
 |---|---|---|---|---|---|---|
-| NFL spread | 0.12 ± 0.11 | 2,827 | 182-192 | 48.7% | −7.1% | 48.2% |
+| NFL spread | 0.12 ± 0.11 | 2,827 | 182-188 | 49.2% | −6.1% | 48.2% |
 | NFL total | 0.07 ± 0.10 | 1,738 | none | | | 48.5% |
 | College spread | 0.15 ± 0.04 | 11,439 | 594-554 | 51.7% | −1.2% | 50.7% |
 | College total | 0.16 ± 0.05 | 5,968 | 446-388 | 53.5% | +2.1% | 49.9% |
@@ -43,6 +43,16 @@ the line doesn't. It isn't enough: the replay's bets won 51.7 percent.
 College totals are the one market above break-even, at 53.5 percent on 834 bets. Two things soften that. The
 totals backtest uses the weather that happened, and the total line before 2025 is sometimes an opener. Our side of
 every college total wins 49.9 percent.
+
+The weather part can be measured. The December 2026 review reran the totals backtest with each venue's normal
+weather for that date in place of what was recorded, keeping models trained on recorded weather. That's the worst
+case, since a forecast a day out beats the normals. On a slightly wider set of games than the table's, the totals
+slope fell from 0.15 to 0.11 in college and from 0.09 to 0 in the NFL. So part of the college totals edge is hindsight
+the line never had.
+
+The replay's cap (the gap past which a bigger gap stops counting) used to come from every season, including the
+one being replayed. It now comes from earlier seasons only, like b and sd. That moved the NFL spread bets from
+182-192 to 182-188 and left college unchanged.
 
 Richer versions didn't help. A slope for each input, a ridge regression, and boosted trees only beat the single
 slope through the quarterback term, and the next section explains that one.
