@@ -2,6 +2,7 @@
 (artifacts/nfl/live_model.json), which has to give the same answers as the fitted models it came from."""
 import json
 import pickle
+import re
 
 import numpy as np
 import pandas as pd
@@ -72,3 +73,42 @@ def test_win_probability_rises_with_the_lead(models):
     base["diff_time"] = W.diff_time(base["diff"], base["gsec"], base["ot"])
     p = wp.predict_proba(base[W.FEATURES].to_numpy())[:, 1]
     assert p[0] < p[1] < p[2]
+
+
+# ------------------------------------------------------------------ college
+def test_college_timeout_callers_match_by_name():
+    home, away = {"texas", "texaslonghorns", "tex", "longhorns"}, {"georgia", "georgiabulldogs", "uga", "bulldogs"}
+    assert W.caller_side("texas", home, away) == "h"
+    assert W.caller_side("uga", home, away) == "a"
+    ewu = {"easternmichigan", "emu", "easternmichiganeagles"}
+    assert W.caller_side(W.norm("EASTRN MICHIGAN"), ewu, {"ballstate", "ball"}) == "h"   # stats crews shorten names
+    assert W.caller_side("", home, away) is None
+    assert W.caller_side("zzzz", home, away) is None
+
+
+def test_college_timeouts_count_per_team(monkeypatch):
+    monkeypatch.setattr(W, "college_names", lambda: {"251": {"texas", "tex"}, "61": {"georgia", "uga"}})
+    games = pd.DataFrame({"event_id": [1], "home_id": ["61"], "away_id": ["251"], "home_abbr": ["UGA"], "away_abbr": ["TEX"]})
+    p = pd.DataFrame({"event_id": [1] * 5, "half": [1, 1, 1, 1, 2],
+                      "text": ["run", "Timeout Texas, clock 02:00", "Timeout GEORGIA, clock 00:38.", "pass", "run"]})
+    used_h, used_a = W.timeouts(p, games, college=True)
+    assert used_a.tolist() == [0, 0, 1, 1, 0]
+    assert used_h.tolist() == [0, 0, 0, 1, 0]
+    m = re.match(W.RE_TIMEOUT_C, "Timeout MIAMI (OH), clock 00:38")
+    assert m and W.norm(m.group(1)) == "miamioh"
+
+
+def test_college_browser_copy_matches_the_fitted_model():
+    root = W.ARTIFACTS.parent / "cfb"
+    if not ((root / "live_model.json").exists() and (root / "wp_model.pkl").exists()):
+        pytest.skip("no college win probability model")
+    spec = json.loads((root / "live_model.json").read_text())
+    wp = pickle.loads((root / "wp_model.pkl").read_bytes())
+    ep = pickle.loads((root / "ep_model.pkl").read_bytes())
+    X = _rows(300, np.random.default_rng(3))[W.FEATURES].to_numpy()
+    got = 1 / (1 + np.exp(-W.forest_predict(spec["wp"], X)))
+    assert np.abs(got - wp.predict_proba(X)[:, 1]).max() < 1e-4
+    from hike2vec import epa
+    d = _rows(300, np.random.default_rng(4))
+    Xe = epa._X(d["down"], d["togo"], d["yl100"], d["hsec"])
+    assert np.abs(W.forest_predict(spec["ep"], Xe) - ep.predict(Xe)).max() < 1e-4
