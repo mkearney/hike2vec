@@ -131,6 +131,8 @@ def run() -> dict:
     close = pd.read_parquet(CLOSE) if CLOSE.exists() else None
     out = fit(bt, lines, close, LEAGUE, str(today()))
     (ARTIFACTS / "edge.json").write_text(json.dumps(out, indent=1) + "\n")
+    from .model_cards import stamp
+    stamp("edge")  # the Edge model card's "Last trained" date
     return out
 
 
