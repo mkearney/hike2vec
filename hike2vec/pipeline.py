@@ -397,7 +397,8 @@ def run(mode: str = "daily"):
         ep_model = epa.fit(P)
     P = epa.add_epa(P, ep_model)
 
-    tg = ratings.team_games(G, P)
+    fcs = {(s, t) for s, m in MEMBERS.items() for t, v in m.items() if v["level"] != "FBS"} if COLLEGE else None
+    tg = ratings.team_games(G, P, fcs)
     snaps, finals = ratings.snapshots(tg)
     elo_pre, elo_R = ratings.elo(G, prior)
     kal_pre, kal = ratings.kalman(G, prior=prior)

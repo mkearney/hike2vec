@@ -115,6 +115,13 @@ quarterbacks with under 150 first-half plays, the correlation goes from 0.19 to 
 bug. A 0-0 score shown on a late timeout erased every point before it, so 45 touchdowns in 2026 counted as zero.
 That's fixed (`research/qb_epa.md`).
 
+Our college adjusted EPA mostly agrees with Bud Davis's public opponent-adjusted chart. The two share the same top
+five offenses. Dropping garbage time, as College Football Data does, reshuffles teams near the top but predicts games
+slightly worse. That holds in college and the NFL, and down-weighting those plays instead does no better. FCS teams
+used to be shrunk toward the FBS average. Each level now gets its own average. The forecast doesn't change, since Elo
+and the Kalman rating already handled this, but the points rating alone misses by 16.79 points instead of 17.36
+(`research/college_epa.md`).
+
 `hike2vec/edge.py` asks whether the forecasts know anything the line doesn't. On the backtest it fits one slope per
 market: result minus line, on our forecast minus line. A slope of 0 means the line already knows everything we do.
 It's 0.12 for NFL spreads and 0.15 for college spreads. Replayed season by season at −110, the bets it flags won 48.7

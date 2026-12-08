@@ -55,3 +55,29 @@ def test_kalman_tracks_margin_and_widens_between_seasons():
 def test_decay_halves_every_four_weeks():
     w = ratings.decay([10, 6, 2], 10)
     assert np.allclose(w, [1.0, 0.5, 0.25])
+
+
+def test_fcs_teams_shrink_toward_their_own_average():
+    # FBS teams A-D score 35 on each other; FCS teams X-Z score 14 on FBS teams and 24 on each other. Z has one game.
+    rows = []
+    def add(t, o, pts):
+        rows.append({"event_id": str(len(rows)), "team": t, "opp": o, "home": 0, "pts": pts, "fcs": t in "XYZ",
+                     "opp_fcs": o in "XYZ"})
+    for t in "ABCD":
+        for o in "ABCD":
+            if t != o:
+                add(t, o, 35)
+    for t, o in (("X", "A"), ("Y", "B"), ("X", "C"), ("Y", "D")):
+        add(t, o, 14)
+        add(o, t, 56)
+    add("X", "Y", 24), add("Y", "X", 24), add("Z", "X", 24), add("X", "Z", 24)
+    tg = pd.DataFrame(rows)
+    teams = list("ABCDXYZ")
+    off, _, _, _ = ratings._ridge(tg, teams, "pts", None, 2.5)
+    off_flat, _, _, _ = ratings._ridge(tg.drop(columns=["fcs", "opp_fcs"]), teams, "pts", None, 2.5)
+    assert off["Z"] < off_flat["Z"] - 3            # one game: pulled to the FCS average, not the FBS one
+    assert off["Z"] < 0.5 * (off["X"] + off["Y"]) + 3
+    fbs = tg[~tg["fcs"] & ~tg["opp_fcs"]]           # no FCS rows: same as no flags
+    a, _, _, _ = ratings._ridge(fbs, teams, "pts", None, 2.5)
+    b, _, _, _ = ratings._ridge(fbs.drop(columns=["fcs", "opp_fcs"]), teams, "pts", None, 2.5)
+    assert all(abs(a[t] - b[t]) < 1e-9 for t in teams)

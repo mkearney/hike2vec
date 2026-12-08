@@ -9,7 +9,9 @@
   updated by every margin.
 
 College football spreads much wider than the NFL, so its Elo and Kalman settings differ, and each team starts from
-and regresses toward the average of its level (FCS teams start about 25 points below an average FBS team).
+and regresses toward the average of its level (FCS teams start about 25 points below an average FBS team). The
+adjusted ratings do the same: an FCS offense and defense each get a shared level term, and the ridge pulls an FCS
+team toward the FCS average instead of the FBS one.
 """
 from __future__ import annotations
 
@@ -40,8 +42,9 @@ def week_index(games: pd.DataFrame) -> pd.Series:
     return np.where(games["stype"] == 3, rw + post, games["week"]).astype(int)
 
 
-def team_games(games: pd.DataFrame, plays: pd.DataFrame) -> pd.DataFrame:
-    """One row per team per finished game: points for and against, and the offense's EPA by play type."""
+def team_games(games: pd.DataFrame, plays: pd.DataFrame, fcs: set[tuple[int, str]] | None = None) -> pd.DataFrame:
+    """One row per team per finished game: points for and against, and the offense's EPA by play type. ``fcs``:
+    college (season, team) pairs below FBS, flagged so the adjusted ratings give them their own average."""
     g = games[games["home_pts"].notna()].copy()
     g["wk"] = week_index(g)
     o = offense_plays(plays)
@@ -59,33 +62,50 @@ def team_games(games: pd.DataFrame, plays: pd.DataFrame) -> pd.DataFrame:
         rows.append(x)
     tg = pd.concat(rows, ignore_index=True)
     tg = tg.merge(agg, on=["event_id", "team"], how="left")
+    if fcs:
+        tg["fcs"] = [(s, t) in fcs for s, t in zip(tg["season"], tg["team"])]
+        tg["opp_fcs"] = [(s, t) in fcs for s, t in zip(tg["season"], tg["opp"])]
     return tg.sort_values(["date", "event_id", "team"]).reset_index(drop=True)
 
 
 def _ridge(tg: pd.DataFrame, teams: list[str], col: str, wcol: str | None, lam: float) -> tuple[dict, dict, float, float]:
-    """value ~ mu + off[team] + def[opp] + hfa*home, ridge on off/def. Returns off, def (allowed, + = worse), hfa, mu."""
+    """value ~ mu + off[team] + def[opp] + hfa*home, ridge on off/def. Returns off, def (allowed, + = worse), hfa, mu.
+    With FCS flags (college), two unpenalized level terms move FCS offenses and defenses as a group, so the ridge
+    shrinks each FCS team toward the FCS average. Their returned ratings include the level term. In the margin
+    backtest (ratings before each week predicting FBS games, 2015-2026) this cut the typical miss from 17.18 to 16.99
+    points, mostly in weeks 3 to 6 (research/college_epa.md)."""
     d = tg[tg[col].notna()]
     if not len(d):
         return {t: 0.0 for t in teams}, {t: 0.0 for t in teams}, 0.0, 0.0
     idx = {t: i for i, t in enumerate(teams)}
     n, T = len(d), len(teams)
-    X = np.zeros((n, 2 * T + 2))
+    lv = "fcs" in d and bool(d["fcs"].any() or d["opp_fcs"].any())
+    k = 2 * T + 2
+    X = np.zeros((n, k + 2 * lv))
     r = np.arange(n)
     X[r, d["team"].map(idx).to_numpy()] = 1
     X[r, T + d["opp"].map(idx).to_numpy()] = 1
     X[:, 2 * T] = d["home"].to_numpy(float)
     X[:, 2 * T + 1] = 1
+    if lv:
+        X[:, k] = d["fcs"].to_numpy(float)
+        X[:, k + 1] = d["opp_fcs"].to_numpy(float)
     y = d[col].to_numpy(float)
     w = d[wcol].to_numpy(float) if wcol else np.ones(n)
     w = np.nan_to_num(w)
     A = X.T @ (X * w[:, None])
-    pen = np.full(2 * T + 2, lam * (np.median(w) if wcol else 1.0))
+    pen = np.full(X.shape[1], lam * (np.median(w) if wcol else 1.0))
     pen[2 * T:] = 1e-6
     A[np.diag_indices_from(A)] += pen
     b = X.T @ (w * y)
     beta = np.linalg.solve(A, b)
     off = {t: float(beta[i]) for t, i in idx.items()}
     de = {t: float(beta[T + i]) for t, i in idx.items()}
+    if lv:
+        low = set(d.loc[d["fcs"], "team"]) | set(d.loc[d["opp_fcs"], "opp"])
+        for t in low & set(idx):
+            off[t] += float(beta[k])
+            de[t] += float(beta[k + 1])
     return off, de, float(beta[2 * T]), float(beta[2 * T + 1])
 
 

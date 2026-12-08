@@ -539,8 +539,9 @@ CARDS = [
      "purpose": "Opponent-adjusted offense and defense: points, EPA per play, pass and run EPA, success rate.",
      "approach": {"nfl": ("Weighted ridge regressions solved before every week from the season so far; a game's weight "
                           "halves every 4 weeks. The end-of-season fit is next season's prior."),
-                  "cfb": ("Weighted ridge regressions solved before every week from the season so far. The end-of-season "
-                          "fit is next season's prior.")},
+                  "cfb": ("Weighted ridge regressions solved before every week from the season so far. FCS teams share "
+                          "an offense and a defense level term, so each one is pulled toward the FCS average. The "
+                          "end-of-season fit is next season's prior.")},
      "data": lambda c: f"{RATINGS[c.lg]}, with play-by-play.",
      "features": "Points, EPA per play, pass and run EPA, success rate, opponent, home field.",
      "perf": perf_backtest("points"),
@@ -548,7 +549,8 @@ CARDS = [
      "limits": "In the first weeks of a season it leans on last season's prior.",
      "inputs": ["ep"],
      "trained": ("data", "refit with every update"),
-     "changes": [NEW_NFL, NEW_CFB, ("minor", "2026-11-27", NFL, "A game's weight halves every 4 weeks, so ratings follow form.")]},
+     "changes": [NEW_NFL, NEW_CFB, ("minor", "2026-11-27", NFL, "A game's weight halves every 4 weeks, so ratings follow form."),
+                 ("minor", "2026-12-08", CFB, "FCS teams are pulled toward the FCS average instead of the FBS one.")]},
 
     {"id": "kalman", "group": "ratings", "leagues": ALL, "name": "Dynamic rating (Kalman)",
      "purpose": "One strength number per team that drifts a little each week and a lot between seasons.",
