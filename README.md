@@ -97,6 +97,11 @@ last season all scored within 0.0006 of the current blend (`research/architectur
 network's share of the blend has been zero since 2014. 2024 has no closing lines yet, and 2025 has about a hundred
 games' worth in each league.
 
+Team style vectors, built from play-by-play and from public charting of personnel, formation, box counts, and
+blitzes, don't improve the NFL forecast, alone or as offense-against-defense matchups (`research/embeddings.md`).
+The same data makes good usage comps for running backs, receivers, and tight ends. Defensive comps need tracking
+data, which isn't public.
+
 `hike2vec/edge.py` asks whether the forecasts know anything the line doesn't. On the backtest it fits one slope per
 market: result minus line, on our forecast minus line. A slope of 0 means the line already knows everything we do.
 It's 0.12 for NFL spreads and 0.15 for college spreads. Replayed season by season at −110, the bets it flags won 48.7
