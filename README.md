@@ -97,6 +97,11 @@ last season all scored within 0.0006 of the current blend (`research/architectur
 network's share of the blend has been zero since 2014. 2024 has no closing lines yet, and 2025 has about a hundred
 games' worth in each league.
 
+A home-built version of DVOA didn't help either. It grades every play against the league average for its down,
+distance, field position, score, and time left, counts every fumble the same whoever recovers it, and adjusts for
+the opponent. On its own it forecasts about as well as adjusted EPA, which it correlates with at 0.91. Added to the
+NFL linear model it changed log loss by −0.0002, well inside the noise (`research/dvoa.md`).
+
 `hike2vec/edge.py` asks whether the forecasts know anything the line doesn't. On the backtest it fits one slope per
 market: result minus line, on our forecast minus line. A slope of 0 means the line already knows everything we do.
 It's 0.12 for NFL spreads and 0.15 for college spreads. Replayed season by season at −110, the bets it flags won 48.7
