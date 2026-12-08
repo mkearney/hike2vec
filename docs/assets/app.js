@@ -639,21 +639,22 @@
   const playerLink = (p, teamSlug, cls = "") => `<a class="plink ${cls}" href="${playerHref(p, teamSlug)}"><b>${esc(p.name)}</b></a>`;
   // Column definitions (header popovers), in plain language. Value and Impact are worked through in the page intro.
   const VAL = (per, n) => `Expected points added (EPA) per ${per}, compared with the league average, so 0 is average. Until the player has enough ${n}, it's pulled toward what a typical backup does.`;
+  const RAW = (per) => `Expected points added per ${per}, as is: the league average isn't subtracted, and small samples aren't pulled toward a backup.`;
   const IMP = (n) => `Points per game the player adds over a typical backup: how far the player's Value is above a backup's, times ${n} per game.`;
   const PV = {
     qb: { label: "Quarterbacks", min: (p) => (p.db_n || 0) >= 40, sort: "db_imp", cols: [
-      ["db_n", "Dropbacks", 0, false, "Pass plays: throws, sacks, and scrambles."], ["db_val", "Value", 3, true, VAL("dropback", "dropbacks")],
+      ["db_n", "Dropbacks", 0, false, "Pass plays: throws, sacks, and scrambles."], ["db_val", "Value", 3, true, VAL("dropback", "dropbacks")], ["db_pp", "EPA/db", 2, true, RAW("dropback")],
       ["db_imp", "Impact", 2, true, IMP("dropbacks")], ["db_epa", "EPA", 1, true, "Total expected points added on the player's dropbacks."],
       ["pass_cmp", "Cmp", 0, false, "Completions."], ["pass_att", "Att", 0, false, "Pass attempts."], ["pass_yds", "Yds", 0, false, "Passing yards."],
       ["pass_td", "TD", 0, false, "Touchdown passes."], ["pass_int", "Int", 0, false, "Interceptions thrown."], ["sacked", "Sk", 0, false, "Times sacked."],
       ["rush_yds", "Rush yds", 0, false, "Rushing yards."]] },
     rb: { label: "Running backs", min: (p) => (p.rush_n || 0) >= 25, sort: "rush_imp", pos: ["RB", "FB"], cols: [
-      ["rush_n", "Runs", 0, false, "Designed runs the player carried. Quarterback scrambles count as dropbacks instead."], ["rush_val", "Value", 3, true, VAL("run", "runs")],
+      ["rush_n", "Runs", 0, false, "Designed runs the player carried. Quarterback scrambles count as dropbacks instead."], ["rush_val", "Value", 3, true, VAL("run", "runs")], ["rush_pp", "EPA/run", 2, true, RAW("run")],
       ["rush_imp", "Impact", 2, true, IMP("runs")], ["rush_yds", "Yds", 0, false, "Rushing yards."], ["rush_td", "TD", 0, false, "Rushing touchdowns."],
       ["tgt_n", "Targets", 0, false, "Passes thrown to the player."], ["tgt_val", "Rec value", 3, true, "Expected points added per target, compared with the league average."],
       ["rec_yds", "Rec yds", 0, false, "Receiving yards."], ["fum_lost", "Fum", 0, false, "Fumbles lost."]] },
     rec: { label: "Receivers", min: (p) => (p.tgt_n || 0) >= 15, sort: "tgt_imp", pos: ["WR", "TE"], cols: [
-      ["tgt_n", "Targets", 0, false, "Passes thrown to the player."], ["tgt_val", "Value", 3, true, VAL("target", "targets")], ["tgt_imp", "Impact", 2, true, IMP("targets")],
+      ["tgt_n", "Targets", 0, false, "Passes thrown to the player."], ["tgt_val", "Value", 3, true, VAL("target", "targets")], ["tgt_pp", "EPA/tgt", 2, true, RAW("target")], ["tgt_imp", "Impact", 2, true, IMP("targets")],
       ["rec", "Rec", 0, false, "Catches."], ["rec_yds", "Yds", 0, false, "Receiving yards."], ["rec_td", "TD", 0, false, "Receiving touchdowns."],
       ["tgt_epa", "EPA", 1, true, "Total expected points added on passes thrown to the player."]] },
     def: { label: "Defense", min: (p) => (p.def_g || 0) >= 3, sort: "def_imp", def: true, cols: [
@@ -674,6 +675,8 @@
   const DGRP = { DL: ["DE", "DT", "NT", "DL", "EDGE"], LB: ["LB", "OLB", "ILB", "MLB"], DB: ["CB", "S", "SS", "FS", "DB", "SAF", "NB"] };
   async function viewPlayers(_, params) {
     const d = await get("players.json");
+    // raw EPA per play in each role, next to Value (which is vs average and shrunk)
+    for (const p of d.players) for (const r of ["db", "rush", "tgt"]) if (p[`${r}_n`] > 0 && isNum(p[`${r}_epa`])) p[`${r}_pp`] = p[`${r}_epa`] / p[`${r}_n`];
     if (params.has("team")) PF.team = params.get("team");  // "?team=" clears it
     // A team link (#/players?team=X) opens that team's list: its own heading and no long intro, so the table is the
     // first thing on a phone screen.
