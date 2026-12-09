@@ -43,15 +43,14 @@ async function viewRatings() {
   app.innerHTML = `
       <div class="page-head"><div>
         <h1>${CFB ? "College Football" : "NFL"} Power Ratings</h1>
-        <p class="sub">${r.season} season · ${esc(r.label)} · updated ${esc(etTime(r.updated))}. Power is how many points a team would beat ${AVG} by on a neutral field (0 = average). It comes from the game model, a linear model blended with a small neural network.${CFB ? " FBS and FCS teams are rated on one scale." : ""}</p>
+        <p class="sub">${r.season} season · ${esc(r.label)} · updated ${esc(etTime(r.updated))}</p>
       </div>${art("vector")}</div>
       <div class="controls">
         <input type="search" id="q" placeholder="Search teams…" value="${esc(R.q)}" style="width:200px" aria-label="Search teams">
         ${confSelect("conf", R.conf, r.teams)}
         ${seg("view", views, R.view)}
       </div>
-      <div class="card flush tbl-wrap"><table id="tbl" class="ratings-table"></table></div>
-      <p class="note">Red is the bottom, clear is the median, and blue is the top. ▲▼ = change in Power since the start of the week. QB = expected starter for the next game; the pill shows the starter's value against the team's recent starters, in points per game. EPA is per play, relative to the league average.</p>`;
+      <div class="card flush tbl-wrap"><table id="tbl" class="ratings-table"></table></div>`;
   $("#q").addEventListener("input", (e) => { R.q = e.target.value; drawRatings(); });
   $("#conf").addEventListener("change", (e) => { R.conf = e.target.value; drawRatings(); });
   onSeg("view", (v) => { R.view = v; R.sort = "rank"; R.dir = 1; drawRatings(); });

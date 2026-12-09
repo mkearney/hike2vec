@@ -1,6 +1,6 @@
 // Games: the week-by-week board of forecasts and results.
 
-import { $, $$, esc, isNum, fmt, sgn, pct, ord, slugify, art, inTZ, dateFmt, timeFmt, dayKey,
+import { $, $$, esc, isNum, fmt, sgn, pct, ord, slugify, art, dateFmt, timeFmt, dayKey,
   boardDay, onLeave } from "./util.js";
 import { app, CFB } from "./league.js";
 import { logo, tcPair } from "./colors.js";
@@ -49,7 +49,7 @@ async function viewGames(_, params) {
     return `<div class="game live" data-gid="${esc(g.id)}"><div class="g-meta"><span class="small faint ellip">${g.note ? `${esc(g.note.replace(/ Presented by.*| presented by.*/, ""))} · ` : ""}${dateFmt(g.date)}</span><span class="live-pill"><i></i>${esc(clk)}</span></div>
         ${tr("away", g.away)}${tr("home", g.home)}
         <div class="prob${isNum(w) ? "" : " stale"}" data-tc="${esc(tcPair(TEAMS[g.away], TEAMS[g.home], g.neutral ? "" : "2"))}"><i style="width:${(1 - pw) * 100}%"></i><i style="width:${pw * 100}%"></i></div>
-        <div class="g-foot"><span class="small muted ellip${b.sit && b.sit.red ? " red" : ""}">${esc(sit || "Win probability after every play")}</span><a class="small lab-a stretch" href="#/game/${esc(g.id)}">Follow live →</a></div></div>`;
+        <div class="g-foot"><span class="small muted ellip${b.sit && b.sit.red ? " red" : ""}">${esc(sit)}</span><a class="small lab-a stretch" href="#/game/${esc(g.id)}">Follow live →</a></div></div>`;
   };
   const gameCard = (g0) => {
     const b = liveOK(g0) && SB.map.get(String(g0.id));
@@ -67,7 +67,7 @@ async function viewGames(_, params) {
     const line = isNum(g.line) ? `<span class="pill" title="Closing line">line ${g.line === 0 ? "PK" : (g.line < 0 ? `${esc(g.home)} ` : `${esc(g.away)} `) + "−" + Math.abs(g.line)}</span>` : "";
     const pw = won === g.home ? g.p_home : 1 - g.p_home, hit = won && pw > 0.5;
     const foot = fin
-      ? `<span class="small muted">Pre-game: ${esc(fav)} ${pct(Math.max(g.p_home, 1 - g.p_home))} · ${won ? `<span class="${hit ? "pos" : "neg"}">${hit ? "✓ called it" : "✗ missed"}</span>` : "tie"}</span>`
+      ? `<span class="small muted">Pre-game ${esc(fav)} ${pct(Math.max(g.p_home, 1 - g.p_home))} ${won ? `<span class="${hit ? "pos" : "neg"}" title="${hit ? "Called it" : "Missed"}">${hit ? "✓" : "✗"}</span>` : "· tie"}</span>`
       : `<span class="small muted">Model: ${esc(fav)} ${sgn(Math.abs(g.margin))} · ${Math.round(g.pts_away)}–${Math.round(g.pts_home)}</span>`;
     const pw2 = CFB && TEAMS[g.away] && TEAMS[g.home] ? ` · <span class="faint nowrap" title="Power rank among ${RATINGS.teams.length} Division I teams">Power #${TEAMS[g.away].rank} v #${TEAMS[g.home].rank}</span>` : "";
     const big = nRanked(g) === 2;
@@ -79,7 +79,7 @@ async function viewGames(_, params) {
   const byWk = (list) => { const m = new Map(); list.forEach((g) => { if (!m.has(g.label)) m.set(g.label, []); m.get(g.label).push(g); }); return [...m.entries()]; };
   // finished games go to the bottom of the week, in kickoff order like the rest
   const over = (g) => { if (g.final) return 1; const b = liveOK(g) && SB.map.get(String(g.id)); return b && b.state === "post" ? 1 : 0; };
-  const wkBlock = ([l, gs]) => { const nd = gs.filter((g) => g.final).length; return `<div class="wk-head"><h2>${esc(l)}</h2><span class="small faint">${gs.length} games${nd ? ` · ${nd} final` : ""}</span></div><div class="games">${gs.slice().sort((a, b) => over(a) - over(b)).map(gameCard).join("")}</div>`; };
+  const wkBlock = ([l, gs]) => { return `<div class="wk-head"><h2>${esc(l)}</h2></div><div class="games">${gs.slice().sort((a, b) => over(a) - over(b)).map(gameCard).join("")}</div>`; };
   // one week at a time, picked from a strip
   const upWks = byWk(board);
   // start on the first week with a game still to play
@@ -93,22 +93,20 @@ async function viewGames(_, params) {
   const resWks = byWk(d0.results.slice().reverse());
   if (!resWks.some(([l]) => l === GF.rwk)) GF.rwk = resWks.length ? resWks[0][0] : "";
   const resBlock = ([l, gs]) => `<div class="wk-head"><h2>${esc(l)}</h2></div><div class="card flush">${gs.map(resRow).join("")}</div>`;
-  const tzName = (inTZ(new Date(), { timeZoneName: "short" }).split(" ").pop() || "").replace(/[^A-Za-z0-9+\-:]/g, "");
   const ln = s.lines;
   app.innerHTML = `
-      <div class="page-head"><div><h1>Games</h1><p class="sub">Win probabilities and predicted scores for the coming week, with the expected starting quarterbacks. This season's results sit next to the forecast made before kickoff.</p></div>${art("arc")}</div>
+      <div class="page-head"><div><h1>Games</h1></div>${art("arc")}</div>
       ${s.n ? `<div class="tiles"><div class="tile"><span class="k">Games graded</span><span class="v num">${s.n}</span><span class="r">${d0.season} season</span></div>
-        <div class="tile"><span class="k">Picked the winner</span><span class="v num">${pct(s.accuracy)}</span><span class="r">ties excluded</span></div>
-        <div class="tile"><span class="k">Log loss</span><span class="v num">${fmt(s.log_loss, 3)}</span><span class="r">lower is better; coin flip 0.693</span></div>
+        <div class="tile"><span class="k">Picked the winner</span><span class="v num" title="Ties excluded">${pct(s.accuracy)}</span><span class="r"></span></div>
+        <div class="tile" title="Lower is better"><span class="k">Log loss</span><span class="v num">${fmt(s.log_loss, 3)}</span><span class="r">coin flip 0.693</span></div>
         <div class="tile"><span class="k">Avg. miss</span><span class="v num">${fmt(s.mae)}</span><span class="r">points on the margin</span></div>
-        ${ln ? `<div class="tile"><span class="k">vs closing line</span><span class="v num">${fmt(ln.model, 3)} / ${fmt(ln.line, 3)}</span><span class="r">model / line log loss, ${ln.n} games · ATS ${pct(ln.ats)}</span></div>` : ""}</div>` : ""}
-      ${CFB ? `<div class="controls">${confSelect("gconf", GF.conf, RATINGS.teams)}${seg("granked", [["1", "Ranked teams"], ["0", "All games"]], GF.ranked ? "1" : "0")}<input type="search" id="gq" placeholder="Find a team…" aria-label="Find a team" value="${esc(GF.q)}"></div>
+        ${ln ? `<div class="tile" title="Log loss, model vs closing line, over ${ln.n} games. ATS: picks right against the spread."><span class="k">vs closing line</span><span class="v num">${fmt(ln.model, 3)} / ${fmt(ln.line, 3)}</span><span class="r">ATS ${pct(ln.ats)}</span></div>` : ""}</div>` : ""}
+      ${CFB ? `<div class="controls" style="margin-top:20px">${confSelect("gconf", GF.conf, RATINGS.teams)}${seg("granked", [["1", "Ranked teams"], ["0", "All games"]], GF.ranked ? "1" : "0")}<input type="search" id="gq" placeholder="Find a team…" aria-label="Find a team" value="${esc(GF.q)}"></div>
 ` : ""}
       <div id="gwks" class="days" role="group" aria-label="Week"${CFB ? "" : ` style="margin-top:20px"`}></div>
-      <p class="note">Kickoff times are in your time zone${tzName ? ` (${esc(tzName)})` : ""}. Today's finals stay on the schedule until the day is over.${CFB ? " Games with a ranked team, conference title games, bowls, and playoff games update on their own while they're on, with live scores and win probability. Open one to follow every play." : " Games in progress update on their own, with live scores and win probability. Open one to follow every play."}${CFB ? ` Numbers before team names are the ${cfpNow ? "College Football Playoff committee's latest top 25" : "latest AP top 25"}. Ranked teams shows games with at least one of them, and games between two are highlighted. Power # is the model's own rank. The tiles above grade every Division I game.` : ""}</p>
       <div id="up"></div>
       <div class="section"><div class="section-head"><h2 style="margin:0">Results</h2>${CFB ? `<select id="rwk" aria-label="Week">${resWks.map(([l]) => `<option ${l === GF.rwk ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>` : ""}</div>
-        <p class="note" style="margin-top:-4px">✓/✗ = the model's pick before kickoff, with its probability for the winner. Games the site forecast live show that forecast. Earlier games use the season-ahead model, trained only on past seasons.</p><div id="res"></div></div>`;
+        <div id="res"></div></div>`;
   const draw = () => {
     const q = (GF.q || "").trim().toLowerCase();
     const f = (gs) => gs.filter((g) => (q ? hit(g, q) : keep(g)));

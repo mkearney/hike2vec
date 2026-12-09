@@ -2,7 +2,6 @@
 
 import { $, $$, esc, isNum, fmt, sgn, pct, art, pctRank, heat } from "./util.js";
 import { app, CFB } from "./league.js";
-import { logo } from "./colors.js";
 import { seg, onSeg } from "./controls.js";
 import { get, TEAMS, teamLink } from "./data.js";
 import { playerHref, playerLink } from "./players.js";
@@ -34,22 +33,9 @@ async function viewProspects() {
   const d = await get("prospects.json", true);
   if (!d) { app.innerHTML = `<div class="card">No prospect board yet. The daily pipeline may not have run.</div>`; return; }
   const P = d.players;
-  // the two top-10 boards: title, note, column labels, ten rows (13 rows each, which the CSS lines up side by side)
-  const top = (key, title, note, head, show, keep = () => true, cls = "lb-row") => `<div class="card"><h2>${title}</h2><p class="note" style="margin-top:-4px">${note}</p>
-        ${head}${P.filter(keep).sort((a, b) => key === "board" ? a.board - b.board : b[key] - a[key]).slice(0, 10).map((p, i) => `
-        <div class="odds-row ${cls} linkrow"><span class="faint num">${i + 1}</span>
-          <span class="teamcell" style="font-weight:500">${logo(TEAMS[p.team])}<span class="nm lb-nm">${playerLink(p, null, "stretch")}<span class="faint small">${esc(p.bio_pos || p.pos)} · ${esc(p.cls || "")} · ${esc(p.team || "")}</span></span></span>
-          ${show(p)}</div>`).join("")}</div>`;
-  const tierCells = (p) => [p.p10, p.p32, p.p100].map((v, i) => `<span class="num db-p${i === 2 ? " lead" : ""}">${pct(v)}</span>`).join("");
-  const tierHead = `<div class="odds-row db-row db-head pros-head"><span></span><span></span><span>Top 10</span><span>1st rd</span><span>Top 100</span></div>`;
-  const nflHead = `<div class="odds-row lb-row pros-head"><span class="span">Chance of becoming an NFL regular</span></div>`;
   app.innerHTML = `
-      <div class="page-head"><div><h1>${d.draft_year} NFL Draft Prospects</h1>
-        <p class="sub">Two models, built on every Division I player-season since 2008. The draft model predicts where college players get picked next spring. The NFL model predicts who becomes an NFL regular, meaning the player shows up in the box score in at least half the team's games over the first ${d.window} seasons. Both are tested on drafts they never saw. The board uses stats only, so it's ready early in the season. An expert big board set after the combine orders the top picks better (see below). Offensive linemen have no individual stats, so they aren't on the board.</p></div>${art("neural")}</div>
-      <div class="grid g2 pros-pair">${top("board", "Projected draft order", "Ranked by the chance a player is drafted and how high the player would go. Columns: chance of going in each range.", tierHead, tierCells, undefined, "db-row")}
-        ${top("p_success", "Best NFL bets", `Among players eligible for the ${d.draft_year} draft. A regular has a box-score line in half the team's games over the first ${d.window} NFL seasons.`, nflHead,
-            (p) => `<span class="lb-bar"></span><span class="num" style="text-align:right;font-weight:600">${pct(p.p_success)}</span>`, (p) => p.eligible !== false)}</div>
-      <div class="section controls">
+      <div class="page-head"><div><h1>${d.draft_year} NFL Draft Prospects</h1></div>${art("neural")}</div>
+      <div class="controls">
         <input type="search" id="xq" placeholder="Search prospects or schools…" style="width:230px" value="${esc(XF.q)}" aria-label="Search prospects">
         <select id="xpos" aria-label="Position"><option value="">All positions</option>${Object.entries(XPOS).map(([k, v]) => `<option value="${k}" ${k === XF.pos ? "selected" : ""}>${v}</option>`).join("")}</select>
         <select id="xcls" aria-label="Class"><option value="">All classes</option>${["Fr", "So", "Jr", "Sr", "Gr"].map((c) => `<option ${c === XF.cls ? "selected" : ""}>${c}</option>`).join("")}</select>
@@ -75,7 +61,7 @@ function drawProspects(P) {
   const dist = {};
   cols.forEach(([c]) => (dist[c] = rows.map((p) => p[c]).filter(isNum)));
   const th = (key, label, title = "", cls = "") => `<th data-k="${key}" class="${cls} ${k === key ? "sorted" : ""}" title="${esc(title)}" scope="col">${label}${k === key ? (dr > 0 ? " ↑" : " ↓") : ""}</th>`;
-  const head = `<thead><tr>${th("board", "Board", "Projected order among college players (draft model)", "rankcol")}${th("name", "Player", "", "l")}${th("team", "School", "", "l")}${cols.map(([c, l, f, t]) => ["comps", "line"].includes(f) ? `<th class="l nosort" title="${esc(t || "")}">${l}</th>` : th(c, l, t || "")).join("")}</tr></thead>`;
+  const head = `<thead><tr>${th("board", "Board", "Projected draft order from stats alone. Offensive linemen have no individual stats, so they aren't on the board.", "rankcol")}${th("name", "Player", "", "l")}${th("team", "School", "", "l")}${cols.map(([c, l, f, t]) => ["comps", "line"].includes(f) ? `<th class="l nosort" title="${esc(t || "")}">${l}</th>` : th(c, l, t || "")).join("")}</tr></thead>`;
   const ncol = cols.length + 3;
   const body = shown.map((p) => {
     const cells = cols.map(([c, , f]) => {
@@ -124,10 +110,10 @@ function prospectDetail(p) {
   const comps = (p.comps || []).map((c) => `<tr><td class="l">${esc(c.name)} <span class="faint small">${esc(c.team)} · ${c.season}</span></td><td class="num">#${c.pick}</td><td class="num">${isNum(c.nfl_g) ? c.nfl_g : `<span class="faint">–</span>`}</td></tr>`).join("");
   return `<p class="xd-link"><a href="${playerHref(p)}">${esc(p.name)}: season-by-season stats →</a></p><div class="grid g3" style="gap:18px">
       <div><h3>Draft range</h3>${tiers.map(([l, x]) => `<div class="odds-row"><span class="small">${l}</span><div class="pbar"><span style="width:${(100 * (x || 0)).toFixed(1)}%"></span></div><span class="num">${pct(x)}</span></div>`).join("")}
-        <p class="note">${isNum(p.espn) ? `The expert big board ranks this player #${p.espn} overall.` : "Not on the expert big board yet."}</p></div>
-      <div><h3>This season</h3><p class="small">${esc(statLine(p)) || "–"}</p><p class="note">${p.g} games · ${isNum(p.sh_main) ? `${pct(p.sh_main)} of the team's main job at that position` : ""}${isNum(p.best_imp) ? ` · EPA impact ${sgn(p.best_imp, 2)} pts/game` : ""}</p>
-        <p class="note">NFL regular: <b>${pct(p.p_success)}</b> · expected NFL games in four seasons: ${fmt(p.exp_g, 0)}</p></div>
-      <div><h3>Drafted comps</h3><p class="note" style="margin:-2px 0 8px">Past drafted players at the same position with the closest final college season (size, age, team, share of the job, efficiency).</p>
+        <p class="note">Expert board ${isNum(p.espn) ? `#${p.espn}` : "–"}</p></div>
+      <div><h3>This season</h3><p class="small">${esc(statLine(p)) || "–"}</p><p class="note">${p.g} games${isNum(p.sh_main) ? ` · <span title="Share of the team's main job at that position">${pct(p.sh_main)} of the job</span>` : ""}${isNum(p.best_imp) ? ` · EPA impact ${sgn(p.best_imp, 2)} pts/game` : ""}</p>
+        <p class="note">NFL regular ${pct(p.p_success)} · <span title="Expected NFL games in four seasons">${fmt(p.exp_g, 0)} NFL games</span></p></div>
+      <div><h3 class="def" title="Past drafted players at the same position with the closest final college season (size, age, team, share of the job, efficiency)">Drafted comps</h3>
         <div class="tbl-wrap"><table><thead><tr><th class="l nosort">Player</th><th class="nosort">Pick</th><th class="nosort" title="NFL games with a box-score line in the first four seasons">NFL g</th></tr></thead><tbody>${comps || `<tr><td class="l faint" colspan="3">No comps.</td></tr>`}</tbody></table></div></div></div>`;
 }
 function prospectMethod(d) {
@@ -144,8 +130,8 @@ function prospectMethod(d) {
     ? ` A blend of the two boards (about ${pct(b.share)} model, with the mix chosen on earlier drafts) orders the picks at ${fmt(b.blend, 2)}, against ${fmt(b.espn, 2)} for the expert board alone. It wins in ${b.wins} of ${b.drafts} drafts (${b.years[0]}–${b.years[1]}).`
     : ` Blending the two boards doesn't help. With the mix chosen on earlier drafts, the blend orders the ${b.years[0]}–${b.years[1]} drafts at ${fmt(b.blend, 2)}, no better than the expert board alone. By draft day, that board already reflects what the box scores show.`;
   const slots = Object.entries(d.by_slot || {}).map(([k, v]) => `<tr><td class="l">Picks ${k}</td><td class="num">${v.n}</td><td class="num">${pct(v.success)}</td><td class="num">${fmt(v.median_g, 0)}</td></tr>`).join("");
-  return `<div class="section prose" style="max-width:none">
-      <h2>How the prospect models work</h2>
+  return `<details class="section fold">
+      <summary>How the prospect models work</summary>
       <div class="grid g2">
         <div class="card"><h2>Draft model</h2>
           <p class="small muted">Two gradient-boosted stages. Gradient boosting builds one model out of hundreds of small decision trees. The first stage gives each player-season the chance of being drafted that spring. The second, trained only on drafted players, predicts where the player goes. Together they give the chance of going in the top 10, the first round, or the top 100. The inputs are position, size, years since high school, class, per-game production, shares of the team's production, EPA per play, last season, career totals, team and conference strength, and the school's recent draft history. Players fewer than three years out of high school can't be drafted. Labels are real draft picks. College box scores have almost no defensive stats before 2023, so defenders' totals come from season stat tables. The board orders players by the chance of being drafted times (262 ÷ projected pick)², with long shots pulled toward an average pick. Backtest: drafts ${D.years[0]}–${D.years[1]}, each predicted from the season before by a model trained only on earlier drafts.</p>
@@ -184,7 +170,7 @@ function prospectMethod(d) {
           <div class="tbl-wrap"><table><thead><tr><th class="l nosort">Slot</th><th class="nosort">n</th><th class="nosort">Regular</th><th class="nosort">Med. games</th></tr></thead><tbody>${slots}</tbody></table></div></div>
         <div class="card"><h2>What the NFL model likes</h2><p class="note" style="margin-top:-4px">Standardized weights in the NFL model (log-odds per SD).</p><ul class="clean plus">${d.drivers.up.slice(0, 6).map((x) => `<li>${esc(x.f)} <span class="faint num">${sgn(x.w, 2)}</span></li>`).join("")}</ul>
           <ul class="clean minus" style="margin-top:8px">${d.drivers.down.slice(0, 4).map((x) => `<li>${esc(x.f)} <span class="faint num">${sgn(x.w, 2)}</span></li>`).join("")}</ul></div>
-      </div>` : ""}</div>`;
+      </div>` : ""}</details>`;
 }
 
 export { viewProspects };

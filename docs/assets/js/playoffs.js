@@ -12,7 +12,7 @@ async function viewCFP(d, params) {
   const by = params.get("by") || "top";
   const T = Object.fromEntries(d.teams.map((t) => [t.team, t]));
   const header = `<tr><th class="l nosort">Team</th><th class="nosort l hide-sm" title="Conference.">Conf</th><th class="nosort" title="Wins and losses.">W-L</th><th class="nosort" title="The committee's latest ranking.">CFP</th>
-      <th class="nosort" title="Projected wins before bowls, conference title game included. The small numbers are the 10th to 90th percentile.">Proj. W</th><th class="nosort l hide-sm" title="Chance of each seed, in order from the 1 seed (dark blue) to the 12 seed (orange).">Seed odds</th>
+      <th class="nosort" title="Projected wins before bowls, conference title game included. The small numbers are the 10th to 90th percentile.">Proj. W</th><th class="nosort l hide-sm" title="Chance of each seed, from the 1 seed (dark blue) to the 12 seed (orange). Seeds 1–4 get byes and 5–8 host.">Seed odds</th>
       <th class="nosort" title="Chance to win the conference.">Conf.</th><th class="nosort" title="Chance to make the 12-team playoff.">Playoff</th><th class="nosort hide-sm" title="Chance of a top-four seed and a first-round bye.">Bye</th><th class="nosort hide-sm" title="Chance to reach the quarterfinals.">QF</th>
       <th class="nosort hide-sm" title="Chance to reach the semifinals.">SF</th><th class="nosort" title="Chance to reach the title game.">Final</th><th class="nosort" title="Chance to win the national title.">Win</th></tr>`;
   const row = (t) => `<tr><td class="l">${teamLink(t.team)}</td><td class="l hide-sm faint small">${esc(t.conf || "")}</td><td class="faint">${rec(t)}</td><td>${isNum(t.rank_cfp) ? t.rank_cfp : `<span class="faint">–</span>`}</td>
@@ -34,12 +34,12 @@ async function viewCFP(d, params) {
   const post = d.post.length ? `<div class="section card"><h2>Playoff games</h2><div class="tbl-wrap"><table><tbody>${d.post.map((g) => `<tr><td class="l faint">${esc(g.round.replace("CFP ", ""))}</td><td class="l">${TEAMS[g.away] ? teamLink(g.away) : esc(g.away || "TBD")}</td><td>${isNum(g.away_pts) ? `${g.away_pts}-${g.home_pts}` : "vs"}</td><td class="l">${TEAMS[g.home] ? teamLink(g.home) : esc(g.home || "TBD")}</td><td class="faint small hide-sm">${esc((g.note || "").replace(/^College Football Playoff /, ""))}</td><td class="faint">${dateFmt(g.date)}</td></tr>`).join("")}</tbody></table></div></div>` : "";
   app.innerHTML = `
       <div class="page-head"><div><h1>College Football Playoff odds</h1>
-        <p class="sub">${d.season} season, ${d.n_sims.toLocaleString()} simulations. The rest of the FBS season is played out with the game model, conference title games included. Each simulated season also nudges every team's strength by a random amount, sized by how unsure the ratings are. A resume score stands in for the committee: Power minus ${fmt(d.loss_pts, 2)} points per loss, the penalty that best matches ${d.ranking ? `the committee's latest ranking (${esc(d.ranking)})` : "how committees have ranked teams"}. The five best conference champions get in, and the next seven best teams fill the field. Teams are seeded in order, and the top four get byes. ${d.official ? "The bracket below is the real one." : ""}</p></div>${art("arc")}</div>
+        <p class="sub">${d.season} season · ${d.n_sims.toLocaleString()} simulations</p></div>${art("arc")}</div>
       <div class="controls">${seg("by", [["top", "Contenders"], ["conf", "By conference"]], by)}</div>
       ${post}
       <div class="section"><h3>${d.official ? "The field" : "If the season ended today"}</h3>${today}</div>
       ${tables}
-      <p class="note">Seed odds: darkest blue = the top four seeds (byes), lighter blue = first-round hosts (5–8), and orange = 9–12. Conf. = wins the conference. The FCS playoff isn't simulated.</p>`;
+      <details class="section fold"><summary>How the odds work</summary><div class="prose" style="max-width:none"><p>The rest of the FBS season is played out with the game model, conference title games included. Each simulated season also nudges every team's strength by a random amount, sized by how unsure the ratings are. A resume score stands in for the committee: Power minus ${fmt(d.loss_pts, 2)} points per loss, the penalty that best matches ${d.ranking ? `the committee's latest ranking (${esc(d.ranking)})` : "how committees have ranked teams"}. The five best conference champions get in, and the next seven best teams fill the field. Teams are seeded in order, and the top four get byes. The FCS playoff isn't simulated.</p></div></details>`;
   onSeg("by", (v) => { location.hash = `#/playoffs?by=${v}`; });
 }
 async function viewPlayoffs(_, params) {
@@ -47,8 +47,8 @@ async function viewPlayoffs(_, params) {
   if (d.format === "cfp") return viewCFP(d, params);
   const by = params.get("by") || "conf";
   const T = Object.fromEntries(d.teams.map((t) => [t.team, t]));
-  const header = `<tr><th class="l nosort">Team</th><th class="nosort" title="Wins and losses.">W-L</th><th class="nosort" title="Projected regular-season wins. The small numbers are the 10th to 90th percentile.">Proj. W</th><th class="nosort l hide-sm" title="Chance of each seed, in order from the 1 seed (dark blue) to the 7 seed (orange).">Seed odds</th>
-      <th class="nosort" title="Chance to make the playoffs.">Playoffs</th><th class="nosort" title="Chance to win the division.">Division</th><th class="nosort hide-sm" title="Chance of the 1 seed, the only bye.">1 seed</th><th class="nosort hide-sm" title="Chance to reach the divisional round.">Div. round</th><th class="nosort hide-sm" title="Chance to reach the conference title game.">Conf. game</th><th class="nosort" title="Chance to reach the Super Bowl.">Super Bowl</th><th class="nosort" title="Chance to win the Super Bowl.">Win</th></tr>`;
+  const header = `<tr><th class="l nosort">Team</th><th class="nosort" title="Wins and losses.">W-L</th><th class="nosort" title="Projected regular-season wins. The small numbers are the 10th to 90th percentile.">Proj. W</th><th class="nosort l hide-sm" title="Chance of each seed, from the 1 seed (dark blue) to the 7 seed (orange). Division winners get 1–4.">Seed odds</th>
+      <th class="nosort" title="Chance to make the playoffs.">Playoffs</th><th class="nosort" title="Chance to win the division.">Division</th><th class="nosort hide-sm" title="Chance of the 1 seed, the only bye.">1 seed</th><th class="nosort hide-sm" title="Chance to reach the divisional round. The 1 seed gets there with its bye.">Div. round</th><th class="nosort hide-sm" title="Chance to reach the conference title game.">Conf. game</th><th class="nosort" title="Chance to reach the Super Bowl.">Super Bowl</th><th class="nosort" title="Chance to win the Super Bowl.">Win</th></tr>`;
   const row = (t) => `<tr><td class="l">${teamLink(t.team)}</td><td class="faint">${rec(t)}</td><td class="num">${fmt(t.proj_w)} <span class="faint small">${t.w_lo}–${t.w_hi}</span></td>
       <td class="l hide-sm"><div class="seedbar" title="${t.seeds.map((p, i) => `${i + 1}: ${pct(p)}`).join(" · ")}">${t.seeds.map((p, i) => `<i style="width:${p * 100}%;background:${SEEDC[i]}"></i>`).join("")}</div></td>
       ${["p_playoffs", "p_div", "p_bye", "p_r_div", "p_r_conf", "p_r_sb", "p_champ"].map((k, i) => `<td class="num ${[2, 3, 4].includes(i) ? "hide-sm" : ""}"><span class="heat" style="${heat(t[k] > 0 ? 0.5 + t[k] / 2 : null)}">${pct(t[k], k === "p_champ" ? 1 : 0)}</span></td>`).join("")}</tr>`;
@@ -61,12 +61,12 @@ async function viewPlayoffs(_, params) {
   const post = d.post.length ? `<div class="section card"><h2>Postseason</h2><div class="tbl-wrap"><table><tbody>${d.post.map((g) => `<tr><td class="l faint">${esc(g.round)}</td><td class="l">${teamLink(g.away)}</td><td>${isNum(g.away_pts) ? `${g.away_pts}-${g.home_pts}` : "@"}</td><td class="l">${teamLink(g.home)}</td><td class="faint">${dateFmt(g.date)}</td></tr>`).join("")}</tbody></table></div></div>` : "";
   app.innerHTML = `
       <div class="page-head"><div><h1>Playoff odds</h1>
-        <p class="sub">${d.season} season, ${d.n_sims.toLocaleString()} simulations. The rest of the regular season is played out with the game model. Each simulated season also nudges every team's strength by a random amount, sized by how unsure the ratings are. Division winners get the top four seeds in each conference, then come ${d.n_seeds - 4} wild cards. The higher seed hosts until the Super Bowl. ${d.official ? "Seeds are the official ones." : "Ties go to head-to-head, then division or conference record, then a coin flip."}</p></div>${art("arc")}</div>
+        <p class="sub">${d.season} season · ${d.n_sims.toLocaleString()} simulations</p></div>${art("arc")}</div>
       <div class="controls">${seg("by", [["conf", "By conference"], ["div", "By division"]], by)}</div>
       ${post}
       <div class="section"><h3>If the season ended today</h3><div class="grid g2">${today}</div></div>
       ${tables}
-      <p class="note">Seed odds: darker blue = division winners (1–4) and orange = wild cards (5–${d.n_seeds}). Div. round = reached the divisional round (the 1 seed gets there with its bye).</p>`;
+      <details class="section fold"><summary>How the odds work</summary><div class="prose" style="max-width:none"><p>The rest of the regular season is played out with the game model. Each simulated season also nudges every team's strength by a random amount, sized by how unsure the ratings are. Division winners get the top four seeds in each conference, then come ${d.n_seeds - 4} wild cards. The higher seed hosts until the Super Bowl. ${d.official ? "Seeds are the official ones." : "Ties go to head-to-head, then division or conference record, then a coin flip."}</p></div></details>`;
   onSeg("by", (v) => { location.hash = `#/playoffs?by=${v}`; });
 }
 
