@@ -57,14 +57,16 @@ async function viewGames(_, params) {
     const g = b && b.state === "post" && !g0.final ? { ...g0, final: true, home_pts: b.home.score, away_pts: b.away.score } : g0;
     const fav = g.p_home >= 0.5 ? g.home : g.away;
     const fin = !!g.final, won = fin ? (g.home_pts > g.away_pts ? g.home : g.away_pts > g.home_pts ? g.away : null) : null;
+    // last name only; keep a suffix with it ("Marvin Harrison Jr." reads "Harrison Jr.")
+    const lastName = (n) => { const w = String(n || "").trim().split(/\s+/); const sfx = w.length > 2 && /^(jr|sr|ii|iii|iv|v)\.?$/i.test(w[w.length - 1]); return w.slice(sfx ? -2 : -1).join(" "); };
     const tr = (t, p, pts, qb, qp, alt, seed) => {
       const cls = fin ? (won === t ? "won" : won ? "lost" : "") : (t === fav ? "fav" : "");
       const rk = poll(t);
       const odds = !fin && isNum(qp) ? ` <span title="The call hangs on a Questionable listing. ${esc(alt || "The next quarterback")} otherwise.">· ${pct(qp)} to start</span>` : "";
       const rest = !fin && isNum(seed) ? ` <span title="Locked into the ${ord(seed)} seed, so it may rest starters. The forecast takes ${Math.abs(d0.rest_shift || 7)} points off its margin.">· seed locked</span>` : "";
-      return `<div class="g-team ${cls}">${logo(TEAMS[t])}<a href="#/team/${slugify(t)}">${rk ? `<span class="g-rk" title="${pollName}">${rk}</span>` : ""}${esc(TEAMS[t] ? TEAMS[t].name : t)}</a><span class="small faint">${won === t ? `<span class="win-check" title="Winner">✓</span> ` : ""}${esc(qb || "")}${odds}${rest}</span><b>${isNum(pts) ? pts : pct(p)}</b></div>`;
+      return `<div class="g-team ${cls}">${logo(TEAMS[t])}<a href="#/team/${slugify(t)}">${rk ? `<span class="g-rk" title="${pollName}">${rk}</span>` : ""}${esc(TEAMS[t] ? TEAMS[t].name : t)}</a><span class="small faint">${won === t ? `<span class="win-check" title="Winner">✓</span> ` : ""}${esc(lastName(qb))}${odds}${rest}</span><b>${isNum(pts) ? pts : pct(p)}</b></div>`;
     };
-    const line = isNum(g.line) ? `<span class="pill" title="Closing line">line ${g.line === 0 ? "PK" : (g.line < 0 ? `${esc(g.home)} ` : `${esc(g.away)} `) + "−" + Math.abs(g.line)}</span>` : "";
+    const line = isNum(g.line) ? `<span class="pill" title="Closing line">${g.line === 0 ? "PK" : (g.line < 0 ? `${esc(g.home)} ` : `${esc(g.away)} `) + "−" + Math.abs(g.line)}</span>` : "";
     const pw = won === g.home ? g.p_home : 1 - g.p_home, hit = won && pw > 0.5;
     const foot = fin
       ? `<span class="small muted">Pre-game ${esc(fav)} ${pct(Math.max(g.p_home, 1 - g.p_home))} ${won ? `<span class="${hit ? "pos" : "neg"}" title="${hit ? "Called it" : "Missed"}">${hit ? "✓" : "✗"}</span>` : "· tie"}</span>`
@@ -99,8 +101,8 @@ async function viewGames(_, params) {
       ${s.n ? `<div class="tiles"><div class="tile"><span class="k">Games graded</span><span class="v num">${s.n}</span><span class="r">${d0.season} season</span></div>
         <div class="tile"><span class="k">Picked the winner</span><span class="v num" title="Ties excluded">${pct(s.accuracy)}</span><span class="r"></span></div>
         <div class="tile" title="Lower is better"><span class="k">Log loss</span><span class="v num">${fmt(s.log_loss, 3)}</span><span class="r">coin flip 0.693</span></div>
-        <div class="tile"><span class="k">Avg. miss</span><span class="v num">${fmt(s.mae)}</span><span class="r">points on the margin</span></div>
-        ${ln ? `<div class="tile" title="Log loss, model vs closing line, over ${ln.n} games. ATS: picks right against the spread."><span class="k">vs closing line</span><span class="v num">${fmt(ln.model, 3)} / ${fmt(ln.line, 3)}</span><span class="r">ATS ${pct(ln.ats)}</span></div>` : ""}</div>` : ""}
+        <div class="tile"><span class="k">Avg. miss</span><span class="v num">${fmt(s.mae)}</span><span class="r"></span></div>
+        ${ln ? `<div class="tile" title="Log loss, model vs closing line, over ${ln.n} games. Against the spread: share of picks that beat the line."><span class="k">vs closing line</span><span class="v num">${fmt(ln.model, 3)} / ${fmt(ln.line, 3)}</span><span class="r">Against the spread ${pct(ln.ats)}</span></div>` : ""}</div>` : ""}
       ${CFB ? `<div class="controls" style="margin-top:20px">${confSelect("gconf", GF.conf, RATINGS.teams)}${seg("granked", [["1", "Ranked teams"], ["0", "All games"]], GF.ranked ? "1" : "0")}<input type="search" id="gq" placeholder="Find a team…" aria-label="Find a team" value="${esc(GF.q)}"></div>
 ` : ""}
       <div id="gwks" class="days" role="group" aria-label="Week"${CFB ? "" : ` style="margin-top:20px"`}></div>
@@ -110,7 +112,7 @@ async function viewGames(_, params) {
   const draw = () => {
     const q = (GF.q || "").trim().toLowerCase();
     const f = (gs) => gs.filter((g) => (q ? hit(g, q) : keep(g)));
-    $("#gwks").innerHTML = q || upWks.length < 2 ? "" : upWks.map(([l, gs]) => `<button data-v="${esc(l)}" class="${l === GF.wk ? "on" : ""}${f(gs).length ? "" : " none"}" aria-pressed="${l === GF.wk}">${esc(l)}<span class="n num">${f(gs).length}</span></button>`).join("");
+    $("#gwks").innerHTML = q || upWks.length < 2 ? "" : upWks.map(([l, gs]) => `<button data-v="${esc(l)}" class="${l === GF.wk ? "on" : ""}${f(gs).length ? "" : " none"}" aria-pressed="${l === GF.wk}">${esc(l)}${CFB ? `<span class="n num">${f(gs).length}</span>` : ""}</button>`).join("");
     if (CFB) $("#rwk").disabled = !!q;
     const shown = (!q ? upWks.filter(([l]) => l === GF.wk) : upWks).map(([l, gs]) => [l, f(gs)]).filter(([, gs]) => gs.length);
     const hidden = CFB && !q && !shown.length && upWks.some(([l]) => l === GF.wk);
