@@ -1,4 +1,4 @@
-"""The Matchup Lab (docs/assets/app.js) rebuilds the linear model's inputs in the browser. Its linX has to give the same
+"""The Matchup Lab (docs/assets/js/model.js) rebuilds the linear model's inputs in the browser. Its linX has to give the same
 columns as Linear._X, in the order of Linear.names, including the inputs added after the first sixteen."""
 import json
 import re
@@ -12,14 +12,14 @@ import pytest
 
 from hike2vec import model
 
-APP = Path(__file__).resolve().parents[1] / "docs" / "assets" / "app.js"
+APP = Path(__file__).resolve().parents[1] / "docs" / "assets" / "js" / "model.js"
 STATS = ["pts_o", "pts_d", "epa_o", "epa_d", "p_pts_o", "p_pts_d", "p_epa_o", "p_epa_d",
          "elo", "kal", "qb_val", "qb_delta", "rest", "travel", "talent", "roster", "locked", "gp"]
 
 
 def lin_x_source() -> str:
-    m = re.search(r"\n  function linX\(.*?\n  }\n", APP.read_text(), re.S)
-    assert m, "linX not found in app.js"
+    m = re.search(r"\nfunction linX\(.*?\n}\n", APP.read_text(), re.S)
+    assert m, "linX not found in model.js"
     return m.group(0)
 
 

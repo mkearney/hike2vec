@@ -1,0 +1,308 @@
+// Live win probability and expected points: the play-by-play feed and the in-browser models that read it.
+
+import { isNum, clamp } from "./util.js";
+import { CFB } from "./league.js";
+import { get, TEAMS } from "./data.js";
+
+// ================================================================ LIVE
+// A game's own page (#/game/<id>): score, situation, win probability before every play, EPA on every play, the
+// biggest swings, team and player numbers, and every drive. Win probability and EPA come from the site's own
+// models, run here in the browser from data/live_model.json (hike2vec/winprob.py writes it, as plain trees). While
+// a game is on, the page re-reads the play-by-play feed every 20 seconds, only while the tab is visible. The Games
+// page reads the scoreboard feed the same way, for live scores and win probability on its cards. College has its own
+// models, trained on college plays, and live pages only for its bigger games (liveOK).
+const FEED = `https://site.api.espn.com/apis/site/v2/sports/football/${CFB ? "college-football" : "nfl"}`;
+const secs = (s) => { const m = /^(\d+):(\d+)/.exec(String(s || "")); return m ? +m[1] * 60 + +m[2] : NaN; };
+let LIVE = null;   // the models: {ep, wp}, false when there are none
+async function liveModel() { if (LIVE === null) LIVE = (await get("live_model.json", true)) || false; return LIVE; }
+function forest(m, x) {
+  let s = m.base;
+  for (const [f, t, l, r] of m.trees) { let k = 0; while (f[k] >= 0) k = x[f[k]] <= t[k] ? l[k] : r[k]; s += t[k]; }
+  return s;
+}
+const hsecOf = (q, c) => (q === 1 || q === 3 ? 900 + c : q >= 5 ? Math.min(c, 600) : c);
+// college overtime has no clock: the models price every overtime play as if 10:00 were left, with one timeout a side
+// (hike2vec/winprob.py does the same)
+const wclk = (q, c) => (CFB && q >= 5 ? 600 : c);
+const toCap = (q) => (q >= 5 ? (CFB ? 1 : 2) : 3);
+const gsecOf = (q, c) => (q >= 5 ? c : (4 - clamp(q, 1, 4)) * 900 + c);
+function epOf(down, togo, yl, hsec) {
+  togo = clamp(togo, 1, 30); yl = clamp(yl, 1, 99); hsec = clamp(hsec, 0, 1800);
+  return forest(LIVE.ep, [down, togo, yl, hsec, togo >= yl ? 1 : 0, hsec < 120 ? 1 : 0, Math.log1p(togo)]);
+}
+// the offense's chance to win. s: {diff, pre, q, clock, down, togo, yl, toPos, toDef, home, recv2}, all from its view
+function wpOf(s) {
+  if (CFB && s.q >= 5 && LIVE.ot) {   // college overtime: its own small logistic model (score, expected points, forecast)
+    const c = LIVE.ot.coef, ep = epOf(s.down, s.togo, s.yl, hsecOf(s.q, wclk(s.q, s.clock)));
+    return 1 / (1 + Math.exp(-(LIVE.ot.intercept + c[0] * clamp(s.diff, -8, 8) + c[1] * ep + c[2] * s.pre)));
+  }
+  const ot = s.q >= 5 ? 1 : 0, g = gsecOf(s.q, s.clock), h = hsecOf(s.q, s.clock);
+  const played = ot ? 1 : clamp(1 - g / 3600, 0, 1);
+  const x = [s.diff, s.pre, s.diff * Math.exp(4 * played), epOf(s.down, s.togo, s.yl, h), g, h, s.down, clamp(s.togo, 1, 30),
+    s.yl, s.toPos, s.toDef, s.home, s.recv2, ot];
+  return 1 / (1 + Math.exp(-forest(LIVE.wp, x)));
+}
+
+// play kinds, as hike2vec/parse.py sorts them
+const T_NON = new Set(["2", "21", "65", "66", "74", "75", "70", "79", "0", "41", "43"]);
+const T_PASS = new Set(["24", "3", "67", "7", "26", "36", "80", "51"]), T_RUSH = new Set(["5", "68"]), T_FUM = new Set(["9", "29", "39"]);
+const T_SPEC = new Set(["52", "53", "12", "32", "34", "59", "60", "17", "18", "37", "38", "30", "57", "61", "62", "40"]);
+function playKind(type, low) {
+  if (T_NON.has(type)) return "other";
+  if (T_PASS.has(type)) return "pass";
+  if (T_RUSH.has(type)) return low.includes("scrambles") ? "pass" : "rush";
+  if (T_FUM.has(type)) return /punts|kicks|field goal|punt return/.test(low) ? "special" : / pass |sacked|scrambles/.test(low) ? "pass" : "rush";
+  if (T_SPEC.has(type)) return "special";
+  if (type === "8") return "penalty";
+  return / pass |sacked/.test(low) ? "pass" : "other";
+}
+const NAME = "[A-Z][A-Za-z]{0,3}\\.\\s?[A-Z][A-Za-z'\\-]+(?:\\.?\\s?(?:[A-Z][A-Za-z'\\-]+|II|III|IV))*";
+const RE_LEAD = /^(?:\s*\([^)]*\)\s*)+/;
+const RE_ACTOR = new RegExp(`^(${NAME})\\s+(pass|sacked|scrambles|up the middle|left|right|rush|for|to|kneels|spiked|FUMBLES|Aborted|steps|ran|runs|middle|end)`);
+const RE_TARGET = new RegExp(`pass (?:incomplete )?(?:(?:short|deep) )?(?:(?:left|middle|right) )?(?:intended for |to )(${NAME})`);
+const RE_TO = /Timeout #\d+ by ([A-Z]{2,4})/;
+// college: "Timeout Texas, clock 02:00", matched to a team by name (winprob.caller_side)
+const RE_TO_C = /^\s*Timeout\s+(?:#\d+\s+by\s+)?(.+?)\s*(?:,|\bclock\b|$)/i;
+const normName = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const dice = (a, b) => {
+  const pairs = (x) => { const o = new Set(); for (let i = 0; i < x.length - 1; i++) o.add(x.slice(i, i + 2)); return o; };
+  const A = pairs(a), B = pairs(b);
+  if (!A.size || !B.size) return 0;
+  let n = 0; A.forEach((x) => { if (B.has(x)) n++; });
+  return (2 * n) / (A.size + B.size);
+};
+function callerOf(text, home, away) {    // the id of the team that called a timeout, or null
+  if (!CFB) {
+    const tm = RE_TO.exec(text); if (!tm) return null;
+    const ab = alias(tm[1]);
+    return ab === alias(home.abbr) ? home.id : ab === alias(away.abbr) ? away.id : null;
+  }
+  const m = RE_TO_C.exec(text); if (!m) return null;
+  const c = normName(m[1]); if (!c) return null;
+  if (home.names.includes(c)) return home.id;
+  if (away.names.includes(c)) return away.id;
+  const sh = Math.max(0, ...home.names.map((x) => dice(c, x))), sa = Math.max(0, ...away.names.map((x) => dice(c, x)));
+  return Math.max(sh, sa) < 0.5 || sh === sa ? null : sh > sa ? home.id : away.id;
+}
+const ABBR_ALIAS = { HST: "HOU", BLT: "BAL", ARZ: "ARI", CLV: "CLE", SL: "STL", WAS: "WSH", JAC: "JAX", LA: "LAR" };
+const alias = (a) => ABBR_ALIAS[a] || a;
+const halfOf = (q) => (q <= 2 ? 1 : q <= 4 ? 2 : 3);
+const cleanText = (s) => String(s || "").replace(RE_LEAD, "").trim();
+const shortName = (s) => String(s || "").replace(/^([A-Z][A-Za-z]{0,3}\.)(?=[A-Z])/, "$1 ");
+
+// The feed's summary of one game -> everything the page shows. pg: the pregame forecast from games.json, if any.
+function readGame(js, pg) {
+  const comp = (js.header && js.header.competitions || [])[0] || {};
+  const st = comp.status || {}, stype = (js.header && js.header.season && js.header.season.type) || 2;
+  const T = {};
+  let home = null, away = null;
+  for (const c of comp.competitors || []) {
+    const t = c.team || {};
+    const o = { id: String(t.id), abbr: t.abbreviation, nick: CFB ? t.location || t.shortDisplayName || t.name : t.name || t.shortDisplayName, name: t.displayName || t.name,
+      color: t.color, alt_color: t.alternateColor, logo: (t.logos && t.logos[0] && t.logos[0].href) || t.logo, score: Number(c.score) || 0,
+      used: isNum(c.timeoutsUsed) ? +c.timeoutsUsed : null, poss: !!c.possession, side: c.homeAway,
+      record: ((c.record || []).find((r) => r.type === "total") || {}).summary, lines: (c.linescores || []).map((l) => l.displayValue) };
+    o.site = CFB ? Object.values(TEAMS).find((x) => String(x.id) === o.id) || null : TEAMS[o.nick] || null;
+    if (CFB && o.site) o.nick = o.site.team;
+    o.names = [t.location, t.displayName, t.shortDisplayName, t.abbreviation, t.name].filter(Boolean).map(normName);
+    T[o.id] = o;
+    if (c.homeAway === "home") home = o; else away = o;
+  }
+  if (!home || !away) throw new Error("this game isn't in the feed");
+  const state = (st.type && st.type.state) || "pre";
+  const G = { id: String(comp.id || (js.header || {}).id), T, home, away, state, status: st, stype, date: comp.date,
+    neutral: !!comp.neutralSite, venue: ((js.gameInfo || {}).venue || {}).fullName, pg, plays: [], drives: [], points: [] };
+  G.q = st.period || 0; G.clock = secs(st.displayClock);
+  G.otLen = CFB ? 450 : stype === 3 ? 900 : 600;   // college: each overtime period gets a fixed width on the chart
+  G.tAt = (q, c) => (q <= 4 ? (q - 1) * 900 + (900 - c) : CFB ? 3600 + (q - 4.5) * G.otLen : 3600 + (q - 5) * G.otLen + (G.otLen - Math.min(c, G.otLen)));
+  // drives in order; the drive in progress shows up twice, and its newer copy wins
+  const dm = new Map();
+  for (const d of [...((js.drives || {}).previous || []), ...((js.drives || {}).current ? [js.drives.current] : [])]) dm.set(String(d.id), d);
+  for (const d of dm.values()) {
+    const di = G.drives.length;
+    G.drives.push({ id: String(d.id), team: String((d.team || {}).id), result: d.displayResult || d.result || "", desc: d.description || "",
+      start: (d.start || {}).text || "", q: ((d.start || {}).period || {}).number, clk: ((d.start || {}).clock || {}).displayValue, isScore: !!d.isScore, plays: [] });
+    for (const p of d.plays || []) {
+      const s = p.start || {}, e = p.end || {}, text = String(p.text || "").trim(), low = text.toLowerCase(), type = String((p.type || {}).id || "");
+      G.plays.push({ id: String(p.id), drive: di, type, ttext: (p.type || {}).text || "", text, low, kind: playKind(type, low),
+        q: (p.period || {}).number, clock: secs((p.clock || {}).displayValue), clk: (p.clock || {}).displayValue,
+        rhs: p.homeScore, ras: p.awayScore, scoring: !!p.scoringPlay, yds: p.statYardage,
+        s: { down: s.down, togo: s.distance, yl: s.yardsToEndzone, team: s.team ? String(s.team.id) : null, dd: s.downDistanceText || s.shortDownDistanceText || "" },
+        e: { down: e.down, togo: e.distance, yl: e.yardsToEndzone, team: e.team ? String(e.team.id) : null } });
+    }
+  }
+  // running score after each play: each side's suffix minimum (a score shown and then taken back didn't count),
+  // then its running maximum
+  const n = G.plays.length;
+  for (const k of ["rhs", "ras"]) {
+    let lo = Infinity;
+    for (let i = n - 1; i >= 0; i--) { const v = G.plays[i][k]; if (isNum(v)) lo = Math.min(lo, +v); G.plays[i][k + "_c"] = lo === Infinity ? null : lo; }
+    let hi = 0;
+    for (const p of G.plays) { hi = Math.max(hi, p[k + "_c"] ?? 0); p[k + "_c"] = hi; }
+  }
+  let hs = 0, as = 0;
+  G.plays.forEach((p) => { p.hs0 = hs; p.as0 = as; hs = p.rhs_c; as = p.ras_c; p.hs1 = hs; p.as1 = as; });
+  if (state === "post") { G.final = { hs: home.score, as: away.score }; }
+  if (LIVE) liveModelPass(G); else G.plays.forEach((p) => G.drives[p.drive].plays.push(p));
+  return G;
+}
+
+function liveModelPass(G) {
+  const { home, away, plays } = G;
+  const m = G.pg && isNum(G.pg.margin) ? G.pg.margin : 0;
+  const ok = (d) => d.down >= 1 && d.down <= 4 && d.yl >= 1 && d.yl <= 99 && d.togo > 0 && (d.team === home.id || d.team === away.id);
+  const first = plays.find((p) => ok(p.s) && p.kind !== "other");
+  const opener = first ? first.s.team : null;          // got the opening kickoff, so the other team gets the second half's
+  const used = {};                                       // half -> team -> timeouts used so far
+  const state = (team, q, clock, down, togo, yl, hs, as, toH, toA) => {
+    const isH = team === home.id;
+    if (CFB && q >= 5) { toH = 1; toA = 1; }
+    return { diff: isH ? hs - as : as - hs, pre: isH ? m : -m, q, clock: wclk(q, clock), down, togo, yl, toPos: isH ? toH : toA, toDef: isH ? toA : toH,
+      home: G.neutral ? 0.5 : isH ? 1 : 0, recv2: halfOf(q) === 1 && team !== opener ? 1 : 0 };
+  };
+  const wpHome = (team, s) => { const w = wpOf(s); return team === home.id ? w : 1 - w; };
+  const pts = [];
+  plays.forEach((p, i) => {
+    G.drives[p.drive].plays.push(p);
+    const h = halfOf(p.q || 1), u = (used[h] = used[h] || { [home.id]: 0, [away.id]: 0 });
+    const cap = h === 3 ? 2 : 3;
+    const tH = clamp(cap - u[home.id], 0, 3), tA = clamp(cap - u[away.id], 0, 3);
+    const caller = callerOf(p.text, home, away);
+    if (caller) u[caller]++;
+    p.off = p.s.team === home.id || p.s.team === away.id ? p.s.team : null;
+    p.valid = ok(p.s) && p.kind !== "other" && isNum(p.q) && isNum(p.clock);
+    if (p.valid) {
+      const s = state(p.off, p.q, p.clock, p.s.down, p.s.togo, p.s.yl, p.hs0, p.as0, tH, tA);
+      p.ep0 = epOf(p.s.down, p.s.togo, p.s.yl, hsecOf(p.q, wclk(p.q, p.clock)));
+      pts.push({ i, t: G.tAt(p.q, p.clock), wp: wpHome(p.off, s), h: halfOf(p.q) });
+    }
+    // a score: the next kickoff, as a first down at the receiving team's 25 (after a safety, the team that scored
+    // gets the ball; in college overtime, the other team gets it at the 25)
+    const dh = p.hs1 - p.hs0, da = p.as1 - p.as0;
+    if ((dh || da) && isNum(p.q) && isNum(p.clock)) {
+      const scorer = dh > da ? home.id : away.id, other = scorer === home.id ? away.id : home.id;
+      const safety = Math.max(dh, da) === 2 && /safety/.test(p.low);
+      const recv = safety ? scorer : other;
+      // college overtime has no kickoff: the other team starts at the 25, or the next period does when it's tied
+      const s = state(recv, p.q, p.clock, 1, 10, CFB && p.q >= 5 ? 25 : 75, p.hs1, p.as1, tH, tA);
+      pts.push({ i: i + 0.5, t: G.tAt(p.q, p.clock), wp: wpHome(recv, s), score: scorer, h: halfOf(p.q) });
+    }
+    // points the offense scored on the play, as for EPA in hike2vec/epa.py: a touchdown counts 7, the try 0
+    let ph = dh - da;
+    const isTry = (["61", "62", "15", "16"].includes(p.type) || /extra point|two-point|conversion attempt/.test(p.low)) && !/touchdown|yd rush|yard rush| pass from|yrd/.test(p.low);
+    if (isTry && Math.abs(ph) <= 2) ph = 0;
+    if (Math.abs(ph) >= 6) ph = 7 * Math.sign(ph);
+    p.ptsOff = p.off ? (p.off === home.id ? ph : -ph) : 0;
+  });
+  // EPA: expected points before the next play with a down in the same half (0 when the half ends), or the points
+  // scored, minus expected points before this one
+  for (let i = 0; i < plays.length; i++) {
+    const p = plays[i];
+    if (!p.valid) continue;
+    let ep1 = null;
+    const j = plays.findIndex((x, k) => k > i && x.valid);
+    const nx = j >= 0 ? plays[j] : null;
+    if (nx && halfOf(nx.q) === halfOf(p.q)) ep1 = nx.off === p.off ? nx.ep0 : -nx.ep0;
+    else if (nx || G.state === "post" || plays.slice(i + 1).some((x) => isNum(x.q) && halfOf(x.q) > halfOf(p.q))) ep1 = 0;
+    else if (ok(p.e)) { const v = epOf(p.e.down, p.e.togo, p.e.yl, hsecOf(p.q, wclk(p.q, p.clock))); ep1 = p.e.team === p.off ? v : -v; }
+    p.epa = p.ptsOff !== 0 ? p.ptsOff - p.ep0 : ep1 === null ? null : ep1 - p.ep0;
+  }
+  // now: from where the last play left the ball, with the current clock and timeouts
+  const last = plays[plays.length - 1];
+  if (G.state === "in" && last && ok(last.e) && last.hs1 === last.hs0 && last.as1 === last.as0 && isNum(G.clock) && G.q) {
+    const to = (t) => (isNum(t.used) ? clamp(toCap(G.q) - t.used, 0, 3) : 3);
+    const s = state(last.e.team, G.q, G.clock, last.e.down, last.e.togo, last.e.yl, home.score, away.score, to(home), to(away));
+    pts.push({ i: plays.length - 0.25, t: G.tAt(G.q, G.clock), wp: wpHome(last.e.team, s), now: true, h: halfOf(G.q) });
+  }
+  if (G.final) {
+    const lastT = pts.length ? pts[pts.length - 1].t : 3600;
+    pts.push({ i: plays.length, t: Math.max(lastT, G.q >= 5 ? G.tAt(G.q, 0) : 3600), wp: G.final.hs > G.final.as ? 1 : G.final.hs < G.final.as ? 0 : 0.5, end: true, h: 9 });
+  }
+  // college overtime: no clock, so its points are spread evenly across each period's slot on the chart
+  if (CFB) {
+    const byQ = new Map();
+    pts.forEach((x) => { const pl = plays[Math.min(plays.length - 1, Math.floor(x.i))]; const q = x.end ? null : pl && pl.q; if (q >= 5) { if (!byQ.has(q)) byQ.set(q, []); byQ.get(q).push(x); } });
+    byQ.forEach((xs, q) => xs.forEach((x, k) => { x.t = 3600 + (q - 5 + (k + 1) / (xs.length + 1)) * G.otLen; }));
+    const end = pts.find((x) => x.end), qMax = Math.max(G.q || 0, ...byQ.keys());   // the feed's period can lag at the final
+    if (end && qMax >= 5) end.t = 3600 + (qMax - 4) * G.otLen;
+  }
+  G.points = pts;
+  // each play's change in win probability (home team's view): the last point at or before it to the next one after.
+  // Not across halftime: the model's guess at the second-half kickoff and where the drive really starts differ, and
+  // that gap isn't the last play's doing.
+  let k = 0;
+  plays.forEach((p, i) => {
+    while (k + 1 < pts.length && pts[k + 1].i <= i) k++;
+    const before = pts[k] && pts[k].i <= i ? pts[k] : null;
+    const after = pts.find((x) => x.i > i);
+    p.wpB = before ? before.wp : null; p.wpA = after ? after.wp : null;
+    p.dwp = before && after && p.kind !== "other" && (before.h === after.h || after.h === 9 || after.score) ? after.wp - before.wp : null;
+  });
+  // a point's caption is the play that led to it
+  pts.forEach((x) => { let j = Math.ceil(x.i) - 1; if (x.i % 1) j = Math.floor(x.i); while (j >= 0 && plays[j].kind === "other") j--; x.play = j >= 0 ? plays[j] : null; });
+  G.wp = pts.length ? pts[pts.length - 1].wp : null;
+}
+
+// college play text: full names ("Rocco Becht pass complete to ..."), initials on some plays, and the stats crews'
+// "Shotgun #16 A.Manning pass complete short left to #11 M.Terry III" (hike2vec/parse.py college_actors)
+const C_PASS = /^(.+?) pass(?:es)?\b/, C_SACK = /^(.+?) sacked\b/, C_RUSH = /^(.+?) (?:run|rush|rushed|runs|scrambles?)\b/;
+const C_TARGET = /\bpass(?: complete| incomplete)?(?: short| deep)?(?: left| middle| right)? (?:to|intended for) (.+?)(?= for |,| \(|\.\s*$|\s*$| caught| dropped| thrown)/;
+const C_FORMATION = /^(?:No Huddle-Shotgun|No Huddle|Shotgun|Pistol)\s+/i, C_JERSEY = /#\d+\s*/g;
+const C_TD_PASS = /^(.+?) \d+ (?:Yd|Yard|Yds) [Pp]ass [Ff]rom (.+?)(?= \(|,|\.?\s*$)/, C_TD_RUSH = /^(.+?) \d+ (?:Yd|Yard|Yds) (?:Run|Rush)\b/;
+const C_LASTFIRST = /^([A-Z][\w'\-]+(?: (?:Jr\.|Sr\.|II|III|IV|[A-Z][\w'\-]+))*), ([A-Z][\w'.\-]+(?: [A-Z][\w'.\-]+)*)$/;
+const cName = (x) => {
+  if (!x) return null;
+  x = x.trim().replace(/[.,]+$/, "");
+  const m = C_LASTFIRST.exec(x); if (m) x = `${m[2]} ${m[1]}`;
+  return !x || !/^[A-Z]/.test(x) || x.length > 40 || /^(team|penalty)/i.test(x) ? null : x;
+};
+function collegeActors(body, kind) {
+  body = body.replace(C_JERSEY, "").replace(C_FORMATION, "").trim();
+  let m = C_TD_PASS.exec(body);
+  if (m) return { passer: cName(m[2]), target: cName(m[1]) };
+  m = C_TD_RUSH.exec(body);
+  if (m) return { rusher: cName(m[1]) };
+  if (kind === "pass") {
+    m = C_SACK.exec(body) || C_PASS.exec(body) || C_RUSH.exec(body);
+    const t = C_TARGET.exec(body);
+    return { passer: m ? cName(m[1]) : null, target: t ? cName(t[1]) : null };
+  }
+  if (kind === "rush") { m = C_RUSH.exec(body); return { rusher: m ? cName(m[1]) : null }; }
+  return {};
+}
+
+// team numbers and player EPA from the plays, as on the rest of the site: passes (with sacks and scrambles) and
+// runs, without kneel-downs, spikes, and plays wiped out by a penalty
+function liveStats(G) {
+  const tm = {}, pl = new Map();
+  for (const id of [G.home.id, G.away.id]) tm[id] = { n: 0, epa: 0, succ: 0, db: 0, dbE: 0, ru: 0, ruE: 0, yds: 0, to: 0, expl: 0 };
+  for (const p of G.plays) {
+    if (!p.off || !(p.kind === "pass" || p.kind === "rush")) continue;
+    if (/kneels|takes a knee|kneel down|spiked|no play/.test(p.low)) continue;
+    const t = tm[p.off];
+    const lost = /intercepted/.test(p.low) || (/fumble/.test(p.low) && (() => { const r = /recovered by ([A-Z][A-Z&]{1,5})\b/.exec(p.text); return r && alias(r[1]) !== alias(G.T[p.off].abbr); })());
+    if (lost) t.to++;
+    if (isNum(p.yds)) { t.yds += +p.yds; if (+p.yds >= (p.kind === "pass" ? 20 : 10)) t.expl++; }
+    if (!isNum(p.epa)) continue;
+    t.n++; t.epa += p.epa; t.succ += p.epa > 0 ? 1 : 0;
+    if (p.kind === "pass") { t.db++; t.dbE += p.epa; } else { t.ru++; t.ruE += p.epa; }
+    const body = cleanText(p.text);
+    const add = (nm, role) => {
+      if (!nm) return;
+      const key = `${p.off}|${nm}`;
+      const r = pl.get(key) || { name: shortName(nm), team: p.off, epa: 0, db: 0, ru: 0, tg: 0 };
+      r.epa += p.epa; r[role]++; pl.set(key, r);
+    };
+    if (CFB) {
+      const c = collegeActors(body, p.kind);
+      add(c.passer, "db"); add(c.rusher, "ru"); add(c.target, "tg");
+    } else {
+      const a = RE_ACTOR.exec(body), g = p.kind === "pass" ? RE_TARGET.exec(body) : null;
+      if (a) add(a[1], p.kind === "pass" ? "db" : "ru");
+      if (g) add(g[1], "tg");
+    }
+  }
+  return { tm, players: [...pl.values()] };
+}
+
+export { FEED, secs, LIVE, liveModel, wclk, toCap, wpOf, alias, halfOf, cleanText, readGame, liveStats };
