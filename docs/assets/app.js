@@ -79,6 +79,11 @@ async function route() {
   const [name, arg, arg2] = path.split("/");
   const params = new URLSearchParams(query || "");
   $$("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === (NAV[name] || name)));
+  // on a phone the sections scroll sideways (style.css): center the active one
+  const nav = $("#nav"), on = $("#nav a.active");
+  if (on && nav.scrollWidth > nav.clientWidth) {
+    nav.scrollLeft += on.getBoundingClientRect().left - nav.getBoundingClientRect().left - (nav.clientWidth - on.offsetWidth) / 2;
+  }
   const fn = routes[name] || viewRatings;
   const sec = { ratings: "Ratings", players: "Players", prospects: "Prospects", playoffs: CFB ? "CFP" : "Playoffs", matchup: "Matchup Lab", games: "Games", record: "Track record", styles: "Styles", method: "Method" }[name];
   document.title = [name === "team" && arg ? decodeURIComponent(arg).replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : sec, LG, "hike2vec"].filter(Boolean).join(" · ");
