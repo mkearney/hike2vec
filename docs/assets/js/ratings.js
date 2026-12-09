@@ -1,6 +1,6 @@
 // Ratings: the main table of every team.
 
-import { $, esc, isNum, fmt, etTime, sgn, pct, art, pctRank, heat } from "./util.js";
+import { $, esc, isNum, fmt, stamp, sgn, pct, art, pctRank, heat } from "./util.js";
 import { app, CFB, AVG } from "./league.js";
 import { sortTable } from "./tables.js";
 import { seg, onSeg } from "./controls.js";
@@ -41,9 +41,8 @@ async function viewRatings() {
   const views = [["core", "Ratings"], ["offense", "Offense"], ["defense", "Defense"], ["outlook", "Outlook"]];
   if (STYLE) views.push(["identity", "Identity"]);
   app.innerHTML = `
-      <div class="page-head"><div>
-        <h1>${CFB ? "College Football" : "NFL"} Power Ratings</h1>
-        <p class="sub">${r.season} season · ${esc(r.label)} · updated ${esc(etTime(r.updated))}</p>
+      <div class="page-head"><div class="title-row">
+        <h1><span class="hide-sm">${CFB ? "College Football" : "NFL"} </span>Power Ratings</h1>${stamp([`${r.season} · ${esc(r.label)}`], r.updated)}
       </div>${art("vector")}</div>
       <div class="controls">
         <input type="search" id="q" placeholder="Search teams…" value="${esc(R.q)}" style="width:200px" aria-label="Search teams">
