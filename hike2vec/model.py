@@ -78,7 +78,7 @@ LIN_WX = ["d_coldshock", "d_heatshock", "wind_pass", "wind_rush"] if COLLEGE els
 
 
 class Linear:
-    """lin_X, plus LIN_WX when the training table has them (weather.attach). A table without them (the Matchup Lab's
+    """lin_X, plus LIN_WX when the training table has them (weather.attach). A table without them (the Matchups page's
     and the season simulations' made-up games) gets zeros: no weather effect. In college, also recruiting talent
     (talent.lin_cols) when the table has it; team states carry it, so made-up games get it too."""
 
@@ -110,7 +110,7 @@ class Linear:
         return X
 
     def names(self) -> list[str]:
-        """One name per column of _X, in order. The Matchup Lab (docs/assets/app.js, linX) builds its inputs from these."""
+        """One name per column of _X, in order. The Matchups page (docs/assets/app.js, linX) builds its inputs from these."""
         n = LIN_NAMES + list(getattr(self, "wx", []))
         if getattr(self, "tal", False):
             n += ["d_talent", "d_talent/wk"]
@@ -204,7 +204,7 @@ class Total:
         return self.m.predict(self._X(t))
 
     def export(self) -> dict:
-        """The team-strength coefficients for the Matchup Lab, with average conditions folded into the intercept."""
+        """The team-strength coefficients for the Matchups page, with average conditions folded into the intercept."""
         k = 6
         b = float(self.m.intercept_)
         if getattr(self, "wx", False):

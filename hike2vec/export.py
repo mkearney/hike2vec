@@ -398,9 +398,9 @@ def publish(st: dict):
             log("  prospects written")
         except Exception as e:   # the board is extra: a failure here shouldn't stop the ratings from publishing
             log(f"  prospects skipped: {e!r}")
-    # ---------------------------------------------------------------- matchup lab: model + team vectors
+    # ---------------------------------------------------------------- matchups: model + team vectors
     lin = M["linear"]
-    # every linear input, by name: the Matchup Lab fills in talent and roster value from the team vectors, and
+    # every linear input, by name: the Matchups page fills in talent and roster value from the team vectors, and
     # gives its made-up games zero for weather and the final-week lock
     write("model.json", {"lin": {"names": lin.names(), "coef": [round(float(c), 6) for c in lin.coef]},
                          "net": M["net"].export(), "net_feats": model.NET_FEATS, "w_net": meta["w_net"], "sigma": sigma,

@@ -154,7 +154,7 @@ LEAGUES = {
 PRO_LEAGUES = ("nfl",)
 COLLEGE_LEAGUES = ("cfb",)
 NAV = [("ratings", "Ratings"), ("players", "Players"), ("prospects", "Prospects"), ("playoffs", "Playoffs"),
-       ("matchup", "Matchup Lab"), ("games", "Games"), ("record", "Track record"), ("styles", "Styles"), ("method", "Method")]
+       ("matchup", "Matchups"), ("games", "Games"), ("record", "Track record"), ("styles", "Styles"), ("method", "Method")]
 AVG_TEAM = {"nfl": "an average NFL team", "cfb": "an average FBS team"}
 
 

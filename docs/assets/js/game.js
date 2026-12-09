@@ -197,7 +197,7 @@ function pregameHTML(G) {
   if (!g) return "";
   const h = G.home, a = G.away, fav = g.p_home >= 0.5 ? h : a;
   const sc = isNum(g.pts_home) ? `${esc(a.abbr)} ${Math.round(g.pts_away)}, ${esc(h.abbr)} ${Math.round(g.pts_home)}` : "";
-  const lab = h.site && a.site ? `<a class="lab-a small" href="${labHref(h.site.team, a.site.team, G.neutral ? "n" : "a", G.stype === 3)}">${LAB_ICON}Matchup Lab →</a>` : "";
+  const lab = h.site && a.site ? `<a class="lab-a small" href="${labHref(h.site.team, a.site.team, G.neutral ? "n" : "a", G.stype === 3)}">${LAB_ICON}Matchup →</a>` : "";
   const qbs = g.qb_away && g.qb_home ? `<p class="small muted" style="margin:6px 0 0" title="Expected starting quarterbacks">QB ${esc(g.qb_away)} · ${esc(g.qb_home)}</p>` : "";
   const wx = g.wx ? `<p class="small muted" style="margin:6px 0 0">${g.wx.in ? "Indoors" : `<span title="${g.wx.src === "o" ? "Weather" : "Forecast"} at kickoff">${esc(wxText(g.wx))}</span>`}</p>` : "";
   return `<div class="card lg-pre"><h2>Before kickoff</h2>

@@ -1,4 +1,4 @@
-// The Matchup Lab: any two teams, anywhere.
+// The Matchups page: any two teams, anywhere.
 
 import { $, esc, fmt, sgn, pct, art } from "./util.js";
 import { app, CFB } from "./league.js";
@@ -14,7 +14,7 @@ async function viewMatchup(_, params) {
   const st = { a: TEAMS[params.get("a")] ? params.get("a") : top[0].team, b: TEAMS[params.get("b")] ? params.get("b") : top[1].team, site: params.get("site") || "a", po: params.get("po") === "1" ? 1 : 0 };
   if (st.a === st.b) st.b = top.find((t) => t.team !== st.a).team;
   app.innerHTML = `
-      <div class="page-head"><div><h1>Matchup Lab</h1></div>${art("neural")}</div>
+      <div class="page-head"><div><h1>Matchups</h1></div>${art("neural")}</div>
       <div class="card"><div class="lab-pick"><div><label>Team A</label><div class="combo" id="ca"></div></div><div class="vs-mid">vs</div><div><label>Team B</label><div class="combo" id="cb"></div></div></div>
         <div class="controls" style="margin:14px 0 0">${seg("site", [["a", "A at home"], ["n", "Neutral"], ["b", "B at home"]], st.site)}${seg("po", [["0", "Regular season"], ["1", CFB ? "Postseason" : "Playoffs"]], String(st.po))}</div></div>
       <div id="mres"></div>`;

@@ -88,7 +88,7 @@ def test_total_learns_wind_and_old_models_still_predict():
     del old.wx
     old = pickle.loads(pickle.dumps(old))
     assert len(old.predict(t)) == len(t)
-    # the Matchup Lab gets six coefficients and an intercept with average conditions folded in
+    # the Matchups page gets six coefficients and an intercept with average conditions folded in
     e = m.export()
     assert len(e["coef"]) == 6
     assert np.isclose(e["b"], m.m.intercept_ + m.m.coef_[6:] @ t[weather.WX].mean().to_numpy())
@@ -146,7 +146,7 @@ def test_linear_weather_inputs(monkeypatch):
     swap = t.rename(columns={c: ("b" + c[1:] if c.startswith("a_") else "a" + c[1:]) for c in t.columns if c[:2] in ("a_", "b_")})
     swap[weather.MATCHUP] = -t[weather.MATCHUP]
     assert np.allclose(m.predict(t), -m.predict(swap))
-    # made-up games (Matchup Lab, simulations) have no weather columns: no weather effect
+    # made-up games (Matchups, simulations) have no weather columns: no weather effect
     assert np.allclose(m.predict(t.drop(columns=weather.MATCHUP)), model.lin_X(t) @ m.coef[:16])
     # a model saved before weather was added predicts from lin_X alone
     old = model.Linear().fit(t.drop(columns=weather.MATCHUP))
