@@ -1,4 +1,4 @@
-/* hike2vec front end: one static SPA for ratings, players, playoffs, the matchup lab, games, styles and method.
+/* hike2vec front end: one static SPA for ratings, players, playoffs, the matchups page, games, styles and method.
    Each league's data lives in docs/<league>/data (body[data-league]): meta, ratings, teams/<slug>, players, players/<slug>,
    games, playoffs, power_history, style, model + vectors (in-browser game model), live_model (in-game win probability
    and expected points, one per league), backtest. Design shared with hoop2vec.
@@ -85,7 +85,7 @@ async function route() {
     nav.scrollLeft += on.getBoundingClientRect().left - nav.getBoundingClientRect().left - (nav.clientWidth - on.offsetWidth) / 2;
   }
   const fn = routes[name] || viewRatings;
-  const sec = { ratings: "Ratings", players: "Players", prospects: "Prospects", playoffs: CFB ? "CFP" : "Playoffs", matchup: "Matchup Lab", games: "Games", record: "Track record", styles: "Styles", method: "Method" }[name];
+  const sec = { ratings: "Ratings", players: "Players", prospects: "Prospects", playoffs: CFB ? "CFP" : "Playoffs", matchup: "Matchups", games: "Games", record: "Track record", styles: "Styles", method: "Method" }[name];
   document.title = [name === "team" && arg ? decodeURIComponent(arg).replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : sec, LG, "hike2vec"].filter(Boolean).join(" · ");
   app.innerHTML = `<div class="loading">${art("mark")}<span>Loading…</span></div>`;
   try {

@@ -3,7 +3,7 @@
 import { Phi } from "./util.js";
 import { get } from "./data.js";
 
-// ================================================================ MATCHUP LAB (the game model in the browser)
+// ================================================================ MATCHUPS (the game model in the browser)
 let MODEL = null, VEC = null;
 async function loadModel() { [MODEL, VEC] = await Promise.all([get("model.json"), get("vectors.json")]); }
 const resetModel = () => { MODEL = null; VEC = null; };

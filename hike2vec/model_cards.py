@@ -219,7 +219,7 @@ def limits_net(c: Ctx):
     v = (c.bt("all").get("net") or {}).get("vs_ref")
     if v and v["delta"] > 0:
         return "Hard to interpret, and no better than the linear model in the backtest, so the blend leans on the linear model."
-    return "Hard to interpret: the Matchup Lab shows a forecast's parts, not its reasons."
+    return "Hard to interpret: the Matchups page shows a forecast's parts, not its reasons."
 
 
 def perf_total(c: Ctx):

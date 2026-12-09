@@ -1,4 +1,4 @@
-"""The Matchup Lab (docs/assets/js/model.js) rebuilds the linear model's inputs in the browser. Its linX has to give the same
+"""The Matchups page (docs/assets/js/model.js) rebuilds the linear model's inputs in the browser. Its linX has to give the same
 columns as Linear._X, in the order of Linear.names, including the inputs added after the first sixteen."""
 import json
 import re

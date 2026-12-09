@@ -207,7 +207,7 @@ A later game, or one outside the US, uses the venue's normal weather for that da
 
 The college linear game model adds the two weather inputs above: each team's cold or heat shock against its home
 normal, and the wind times each side's passing and running edges. The NFL models are unchanged, and so are the
-matchup network and the in-game win probability. The Matchup Lab and the season simulations play made-up games with
+matchup network and the in-game win probability. The Matchups page and the season simulations play made-up games with
 no weather, so for them the new inputs are zero.
 
 Game pages show the conditions: "Indoors," or the temperature, wind, and chance of rain or snow at kickoff. Game cards

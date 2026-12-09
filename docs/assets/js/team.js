@@ -67,8 +67,8 @@ const gameLine = (g, me) => {
   const home = g.home === me, opp = home ? g.away : g.home;
   const where = g.neutral ? "N" : home ? "vs" : "@";
   const p = home ? g.p_home : 1 - g.p_home, m = home ? g.margin : -g.margin;
-  // a game to come: the win chance opens it in the Matchup Lab, this team as Team A
-  let res = TEAMS[opp] ? `<a class="lab-link" href="${labHref(me, opp, g.neutral ? "n" : home ? "a" : "b", g.stype === 3)}" title="Open this game in the Matchup Lab" aria-label="${esc(`${pct(p)} to win. Open this game in the Matchup Lab.`)}">${pct(p)}${LAB_ICON}</a>`
+  // a game to come: the win chance opens it in Matchups, this team as Team A
+  let res = TEAMS[opp] ? `<a class="lab-link" href="${labHref(me, opp, g.neutral ? "n" : home ? "a" : "b", g.stype === 3)}" title="Open this game in Matchups" aria-label="${esc(`${pct(p)} to win. Open this game in Matchups.`)}">${pct(p)}${LAB_ICON}</a>`
     : `<span class="muted">${pct(p)}</span>`;
   if (isNum(g.home_pts)) {
     const a = home ? g.home_pts : g.away_pts, b = home ? g.away_pts : g.home_pts;
@@ -119,7 +119,7 @@ async function viewTeam(slug) {
         <div class="team-hero">${logo(t, "lg")}<div class="meta"><h1>${esc(t.name)}</h1>
           <div class="badges"><span class="pill acc">#${t.rank} Power</span>${isNum(t.rank_cfp) ? `<span class="pill acc">CFP #${t.rank_cfp}</span>` : ""}<span class="pill">${esc(CFB ? `${t.div} · ${t.conf}` : t.div)}</span><span class="pill">${rec(t)}</span>
           ${isNum(t.off_arch) && STYLE ? `<span class="tag o">${esc(arch("offense", t.off_arch).name)}</span><span class="tag d">${esc(arch("defense", t.def_arch).name)}</span>` : ""}</div></div>
-          <a class="lab-a" href="#/matchup?a=${encodeURIComponent(name)}">${LAB_ICON}Open in Matchup Lab →</a></div>
+          <a class="lab-a" href="#/matchup?a=${encodeURIComponent(name)}">${LAB_ICON}Open in Matchups →</a></div>
       </div>
       <div class="section">${qbNote}<div class="tiles">${tiles}</div></div>
       <div class="section grid g2 top">
