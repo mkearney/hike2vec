@@ -29,30 +29,27 @@ line.
 
 | | b | Games | Replay bets | Win rate | Return per bet | Every pick |
 |---|---|---|---|---|---|---|
-| NFL spread | 0.12 ± 0.11 | 2,827 | 182-188 | 49.2% | −6.1% | 48.2% |
-| NFL total | 0.07 ± 0.10 | 1,738 | none | | | 48.5% |
-| College spread | 0.15 ± 0.04 | 11,439 | 594-554 | 51.7% | −1.2% | 50.7% |
-| College total | 0.16 ± 0.05 | 5,968 | 446-388 | 53.5% | +2.1% | 49.9% |
+| NFL spread | 0.12 ± 0.11 | 2,827 | 193-189 | 50.5% | −3.6% | 47.5% |
+| NFL total | 0.02 ± 0.10 | 1,738 | none | | | 48.9% |
+| College spread | 0.12 ± 0.04 | 11,439 | 312-308 | 50.3% | −3.9% | 50.9% |
+| College total | 0.12 ± 0.05 | 5,968 | 230-214 | 51.8% | −1.1% | 50.0% |
 
-The NFL has nothing. The spread slope is one standard error from zero, and the replay loses at the same rate as a
-coin flip paying −110. The totals slope is so small that no gap ever clears the break-even bar.
+These are the December 2026 numbers, after the model review (`research/review.md`). The NFL has nothing. The spread
+slope is one standard error from zero, and the replay loses about as a coin flip paying −110 would. The totals slope
+is so small that no gap ever clears the break-even bar.
 
-College spreads come closer. The slope is four standard errors from zero, so the forecast knows a little that
-the line doesn't. It isn't enough: the replay's bets won 51.7 percent.
+College comes closer. Both slopes are more than two standard errors from zero, so the forecast knows a little that
+the line doesn't. It isn't enough: the replay's spread bets won 50.3 percent and its totals bets 51.8 percent, both
+under the 52.4 a bettor needs.
 
-College totals are the one market above break-even, at 53.5 percent on 834 bets. Two things soften that. The
-totals backtest uses the weather that happened, and the total line before 2025 is sometimes an opener. Our side of
-every college total wins 49.9 percent.
-
-The weather part can be measured. The December 2026 review reran the totals backtest with each venue's normal
-weather for that date in place of what was recorded, keeping models trained on recorded weather. That's the worst
-case, since a forecast a day out beats the normals. On a slightly wider set of games than the table's, the totals
-slope fell from 0.15 to 0.11 in college and from 0.09 to 0 in the NFL. So part of the college totals edge is hindsight
-the line never had.
+College totals used to clear that bar, at 53.5 percent on 834 bets, with a slope of 0.16. Much of that came from the
+backtest knowing the weather that happened. Past games now use the weather service's forecast from the day before
+(`weather.build_mos`), and the slope fell to 0.12. The college spread slope also fell, from 0.15 to 0.12, after
+college teams that moved up from FCS stopped being rated at their later level in earlier seasons. The total line
+before 2025 is also sometimes an opener.
 
 The replay's cap (the gap past which a bigger gap stops counting) used to come from every season, including the
-one being replayed. It now comes from earlier seasons only, like b and sd. That moved the NFL spread bets from
-182-192 to 182-188 and left college unchanged.
+one being replayed. It now comes from earlier seasons only, like b and sd.
 
 Richer versions didn't help. A slope for each input, a ridge regression, and boosted trees only beat the single
 slope through the quarterback term, and the next section explains that one.

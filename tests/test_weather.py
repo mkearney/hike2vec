@@ -152,3 +152,29 @@ def test_linear_weather_inputs(monkeypatch):
     old = model.Linear().fit(t.drop(columns=weather.MATCHUP))
     del old.wx
     assert len(pickle.loads(pickle.dumps(old)).predict(t)) == n
+
+
+def test_archived_forecast_uses_the_run_a_day_before():
+    k = pd.Timestamp("2024-12-01T18:00Z")
+    rows = []
+    for run, t0 in (("2024-11-30T12:00Z", 30.0), ("2024-12-01T00:00Z", 99.0)):   # the second is only 18 hours ahead
+        for h in range(0, 48, 3):
+            ft = pd.Timestamp(run) + pd.Timedelta(hours=h)
+            rows.append({"runtime": pd.Timestamp(run), "ftime": ft, "tmp": t0 + (ft - k).total_seconds() / 3600,
+                         "wsp": 10.0, "p06": 50.0 if ft.hour in (0, 18) else np.nan, "pos": 40.0, "poz": 0.0})
+    s = weather.mos_summary(pd.DataFrame(rows), k)
+    assert s["run"] == pd.Timestamp("2024-11-30T12:00Z")
+    # 3-hourly forecasts from 16:30 to 23:00: 18, 21 -> 30 + (0 + 3) / 2
+    assert abs(s["temp"] - 31.5) < 1e-9 and abs(s["wind"] - 11.51) < 1e-9
+    # the 6-hour chance ending at 00:00 overlaps the window (the one ending 18:00 ends at kickoff): 50 percent, 40 of it snow
+    assert abs(s["rain"] + s["snow"] - 0.5) < 1e-9 and abs(s["snow"] - 0.2) < 1e-9
+    assert weather.mos_summary(pd.DataFrame(rows), pd.Timestamp("2024-11-30T20:00Z")) is None   # no run old enough
+
+
+def test_site_shows_what_was_recorded():
+    r = SimpleNamespace(wx_source="archive", wx_temp=40.0, wx_wind=9.0, wx_rain=0.3, wx_snow=0.0,
+                        wxo_temp=36.4, wxo_wind=12.2, wxo_rain=1.0, wxo_snow=0.0)
+    assert _weather(r) == {"t": 36, "w": 12, "r": 1.0, "s": 0.0, "src": "o"}
+    r = SimpleNamespace(wx_source="archive", wx_temp=40.0, wx_wind=9.0, wx_rain=0.3, wx_snow=0.0,
+                        wxo_temp=np.nan, wxo_wind=np.nan, wxo_rain=np.nan, wxo_snow=np.nan)
+    assert _weather(r) is None              # an archived forecast is a model input, not shown as the weather
