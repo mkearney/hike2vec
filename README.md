@@ -58,7 +58,7 @@ Each play gets a win probability from the site's own model. It's a gradient-boos
 HistGradientBoosting) on the score, time left, down, distance, field position, timeouts, home field, who gets the
 second-half kickoff, and the pregame forecast. Monotonic constraints keep it sensible: more points or a better
 forecast can only help. `hike2vec/winprob.py` trains it on every play since 2012 and exports it, with the expected
-points model, as plain decision trees in `artifacts/nfl/live_model.json` (about 65 KB compressed). `app.js` walks the
+points model, as plain decision trees in `artifacts/nfl/live_model.json` (about 65 KB compressed). `docs/assets/js/live.js` walks the
 trees, so each play gets its EPA and its change in win probability right in the browser. `tests/test_winprob.py`
 checks that the exported trees match the fitted models.
 
