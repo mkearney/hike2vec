@@ -79,19 +79,19 @@ async function viewRecord() {
   REC.all = false;
   const d = await track();
   const L = d && d.leagues ? d.leagues[LEAGUE] : null;
-  const head = `<div class="page-head"><div><h1>Track record</h1><p class="sub">Our forecast for every game is locked two days before kickoff, then graded against the betting line. Later model changes never touch it.</p></div>${art("arc")}</div>`;
+  const head = `<div class="page-head"><div><h1>Track record</h1></div>${art("arc")}</div>`;
   if (!L) {
-    app.innerHTML = head + `<div class="card">${d ? "The first locked forecasts show up here two days before the next kickoff." : "The record couldn't be loaded. Try again in a minute."}</div>`;
+    app.innerHTML = head + `<div class="card">${d ? "No locked forecasts yet." : "The record couldn't be loaded. Try again in a minute."}</div>`;
     return;
   }
   const s = L.summary || {}, open = L.open || [], done = L.graded || [];
   const tile = (k, v, r) => `<div class="tile"><span class="k">${k}</span><span class="v num">${v}</span><span class="r">${r}</span></div>`;
   const tiles = s.n ? [
-    tile("Closer to the final margin", pct(s.closer), `us ${s.closer_n}, line ${s.line_closer_n}${s.tie_n ? `, ${s.tie_n} even` : ""}`),
-    tile("Average miss", `${fmt(s.miss_model)} <span class="rec-vs">vs</span> ${fmt(s.miss_line)}`, "points, us vs the line"),
-    tile("Against the spread", wl(s.ats), s.ats && isNum(s.ats.win) ? `${pct(s.ats.win, 1)}; 52.4% breaks even` : "our side of the line"),
-    s.total ? tile("Over/under", wl(s.total), isNum(s.total.win) ? `${pct(s.total.win, 1)} on totals` : "our side of the total") : "",
-    s.clv_n ? tile("Line moved our way", pct(s.clv_beat), `${sgn(s.clv)} points on average, ${s.clv_n} games`) : "",
+    tile("Closer to the final margin", pct(s.closer), `${s.closer_n} of ${s.n} · line ${s.line_closer_n}`),
+    tile("Average miss", `${fmt(s.miss_model)} pts`, `Line ${fmt(s.miss_line)} pts`),
+    tile("Against the spread", wl(s.ats), s.ats && isNum(s.ats.win) ? `${pct(s.ats.win, 1)} · break-even 52.4%` : ""),
+    s.total ? tile("Over/under", wl(s.total), isNum(s.total.win) ? `${pct(s.total.win, 1)} · break-even 52.4%` : "") : "",
+    s.clv_n ? tile("Line moved our way", pct(s.clv_beat), `${sgn(s.clv)} pts avg · ${s.clv_n} game${s.clv_n === 1 ? "" : "s"}`) : "",
   ].join("") : "";
   const rowOpen = (r) => {
     const h = recTeam(r, "home"), a = recTeam(r, "away");
@@ -109,18 +109,18 @@ async function viewRecord() {
     const list = REC.all ? done : done.slice(0, SHOW);
     app.innerHTML = head + `
       ${tiles ? `<div class="tiles">${tiles}</div>` : ""}
-      ${s.n ? `<div class="card section"><div class="section-head"><h2 style="margin:0">Average miss</h2><span class="small faint">Points off the final margin, all games so far</span></div><div class="chart" id="rec-chart"></div></div>` : ""}
-      <div class="section"><div class="section-head"><h2 style="margin:0">Locked, not played yet</h2></div>
+      ${s.n ? `<div class="card section"><div class="section-head"><h2 style="margin:0">Average miss so far</h2></div><div class="chart" id="rec-chart"></div></div>` : ""}
+      <div class="section"><div class="section-head"><h2 style="margin:0">Locked before kickoff</h2></div>
         ${open.length ? `<div class="card flush"><div class="tbl-wrap"><table class="rec"><thead><tr><th class="l nosort">Kickoff</th><th class="l nosort">Game</th>
           <th class="nosort" title="Our forecast of the final margin when it was locked">Our forecast</th><th class="nosort" title="The point spread when our forecast was locked">Line</th><th class="nosort" title="The side of the line our forecast favors">Our side</th></tr></thead>
-          <tbody>${open.map(rowOpen).join("")}</tbody></table></div></div>` : `<div class="card faint">Nothing locked right now. Forecasts lock two days before kickoff.</div>`}</div>
-      <div class="section"><div class="section-head"><h2 style="margin:0">Graded</h2>${done.length ? `<span class="small faint">Newest first</span>` : ""}</div>
+          <tbody>${open.map(rowOpen).join("")}</tbody></table></div></div>` : `<div class="card faint">Nothing locked right now.</div>`}</div>
+      <div class="section"><div class="section-head"><h2 style="margin:0">Results</h2></div>
         ${done.length ? `<div class="card flush"><div class="tbl-wrap"><table class="rec"><thead><tr><th class="l nosort">Date</th><th class="l nosort">Game</th>
           <th class="nosort" title="Our forecast of the final margin when it was locked">Our forecast</th><th class="nosort" title="The point spread when our forecast was locked">Line</th><th class="nosort">Final</th>
           <th class="nosort" title="Whose number was closer to the final margin: our forecast or the line">Closer</th><th class="nosort" title="Our side of the line, and how it did">Our side</th></tr></thead>
           <tbody>${list.map(rowDone).join("")}</tbody></table></div>${!REC.all && done.length > SHOW ? `<button class="rec-more" id="rec-more">Show all ${done.length}</button>` : ""}</div>`
         : `<div class="card faint">No games graded yet.</div>`}</div>
-      <p class="note">${L.since ? `Started ${dateFmt(L.since)}. ` : ""}${d.updated ? `Updated ${etTime(String(d.updated).replace("T", " ").slice(0, 16))}. ` : ""}Every change to the record has a public time stamp in <a href="${LEDGER_URL}">its history</a>.</p>`;
+      <p class="note rec-foot"><a href="${LEDGER_URL}">Commit history</a>${d.updated ? `<span>Updated ${etTime(String(d.updated).replace("T", " ").slice(0, 16))}</span>` : ""}</p>`;
     if (s.n) recChart($("#rec-chart"), L.series);
     const more = $("#rec-more"); if (more) more.addEventListener("click", () => { const y = window.scrollY; REC.all = true; draw(); window.scrollTo(0, y); });
   };

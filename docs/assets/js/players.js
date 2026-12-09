@@ -58,24 +58,12 @@ async function viewPlayers(_, params) {
   for (const p of d.players) for (const r of ["db", "rush", "tgt"]) if (p[`${r}_n`] > 0 && isNum(p[`${r}_epa`])) p[`${r}_pp`] = p[`${r}_epa`] / p[`${r}_n`];
   if (params.has("team")) { PF.team = params.get("team"); if (PF.team) { PF.everyone = true; PF.gmin = 0; PF.conf = ""; } }  // "?team=" clears it
   const gmax = Math.max(0, ...d.players.map((p) => p.g || 0));
-  // A team link (#/players?team=X) opens that team's list: its own heading and no long intro, so the table is the
-  // first thing on a phone screen.
+  // A team link (#/players?team=X) opens that team's list under its own heading.
   const tv = params.get("team");
   app.innerHTML = `
       <div class="page-head"><div>${tv ? `<h1>${esc(tv)} players</h1>
         <p class="sub">${d.season} season. <a href="#/team/${slugify(tv)}">Team page</a> · <a href="#/players?team=">All players</a></p></div></div>` : `<h1>Players</h1>
-        <p class="sub">${d.season} season.</p></div>${art("neural")}</div>
-      <div class="card defs"><dl>
-        <div class="def"><dt>EPA</dt><dd>Expected points added: how much a play changes the points a team can expect to score.</dd></div>
-        <div class="def"><dt>Value</dt><dd id="kval"></dd></div>
-        <div class="def"><dt>Impact</dt><dd id="kimp"></dd></div></dl>
-        <details><summary>How Value and Impact work</summary>
-          <p>EPA goes to the passer on dropbacks, the ball carrier on designed runs, and the receiver on targets. Until a player has enough plays, Value is pulled toward what a typical backup does.</p>
-          <p>A backup quarterback sits around −0.08 per dropback. A starter at +0.10 gains 0.18 points on each one, so 40 dropbacks a game is an Impact of about 7 points.</p>
-          <p>A player who's great on a few plays a game has a high Value and a small Impact. A quarterback a bit below average can still have a positive Impact, because the backup would be worse.</p>
-          <p>Defenders get credit for sacks, interceptions, forced fumbles, pass breakups, and QB hits, plus a quarter credit for tackles that stop a play. Play-by-play can't see coverage or blocking, so rarely targeted cornerbacks and linemen who draw double teams rate low.${CFB ? " College play text names tacklers only from 2025." : ""}</p>
-          <p>Offensive linemen get box-score lines only.</p>
-        </details></div>`}
+        <p class="sub">${d.season} season</p></div>${art("neural")}</div>`}
       <div class="controls">${seg("pview", Object.entries(PV).map(([k, v]) => [k, v.label]), PF.view)}</div>
       <div class="controls filters">
         <input type="search" id="pq" placeholder="Search players…" value="${esc(PF.q)}" aria-label="Search players">
@@ -88,13 +76,6 @@ async function viewPlayers(_, params) {
       </div>
       <div class="card flush tbl-wrap"><table id="ptbl" class="players-table"></table></div>
       <div id="pmore" style="margin-top:10px"></div>`;
-  // The key's Value and Impact rows follow the tab: defenders are measured per game, everyone else per play.
-  const setKey = () => {
-    const def = PF.view === "def", kv = $("#kval"), ki = $("#kimp");
-    if (!kv) return;
-    kv.textContent = def ? "Points per game from the plays a defender is credited with." : "A player's EPA per play above the league average. 0 is average.";
-    ki.textContent = def ? "Value above a below-average regular at the same position, in points per game." : "Points per game a player adds over a typical backup: Value above a backup's, times plays per game.";
-  };
   // The position and minimum-plays menus follow the tab; a tab without either hides it.
   const tabMenus = () => {
     const V = PV[PF.view];
@@ -109,9 +90,9 @@ async function viewPlayers(_, params) {
     if (PF.team && !ts.includes(PF.team)) PF.team = "";
     $("#pteam").innerHTML = `<option value="">All teams</option>${ts.map((t) => `<option ${t === PF.team ? "selected" : ""}>${esc(t)}</option>`).join("")}`;
   };
-  setKey(); tabMenus(); teamOpts();
+  tabMenus(); teamOpts();
   const redraw = () => { PF.limit = 100; drawPlayers(d); };
-  onSeg("pview", (v) => { PF.view = v; PF.sort = PV[v].sort; PF.dir = -1; PF.grp = ""; setKey(); tabMenus(); redraw(); });
+  onSeg("pview", (v) => { PF.view = v; PF.sort = PV[v].sort; PF.dir = -1; PF.grp = ""; tabMenus(); redraw(); });
   $("#pgrp").addEventListener("change", (e) => { PF.grp = e.target.value; redraw(); });
   $("#pconf").addEventListener("change", (e) => { PF.conf = e.target.value; teamOpts(); redraw(); });
   // Picking a team shows its whole roster: the plays and games cutoffs drop to none.
@@ -186,14 +167,13 @@ async function viewPlayer(teamSlug, _, pid) {
   app.innerHTML = `
       <div class="card"><div class="team-hero">${p.headshot ? `<img class="logo lg" style="border-radius:50%;object-fit:cover;background:var(--surface-2)" src="${esc(p.headshot)}" alt="" onerror="this.style.visibility='hidden'">` : logo(team, "lg")}
         <div class="meta"><h1>${esc(p.name)}</h1><div class="badges">${teamLink(d.team, team)}<span class="muted small">${bio}</span>${p.status && p.status !== "Active" ? `<span class="pill bad">${esc(p.status)}</span>` : ""}</div></div></div></div>
-      ${tiles ? `<div class="section tiles">${tiles}</div><p class="note">${RATINGS.season} value: EPA per play above the league average, shrunk toward a typical backup.</p>` : ""}
-      ${dtile ? `<div class="section tiles">${dtile}</div><p class="note">${RATINGS.season} value: EPA credited per game for the plays the player made (sacks, interceptions, forced fumbles, breakups, QB hits, a quarter credit for stops), shrunk toward a below-average regular. It can't see coverage or blocking.</p>` : ""}
+      ${tiles ? `<div class="section tiles" title="${RATINGS.season} Value: EPA per play above the league average, shrunk toward a typical backup">${tiles}</div>` : ""}
+      ${dtile ? `<div class="section tiles" title="${RATINGS.season} Value: EPA credited per game for the plays the player made, shrunk toward a below-average regular. It can't see coverage or blocking.">${dtile}</div>` : ""}
       ${block("Passing", [["pass_cmp", "Cmp", 0], ["pass_att", "Att", 0], ["pass_yds", "Yds", 0], ["pass_td", "TD", 0], ["pass_int", "Int", 0], ["sacked", "Sk", 0], ["db_n", "Dropbacks", 0], ["db_rel", "EPA/db vs avg", "s", "Expected points added per dropback, compared with that season's league average. It isn't pulled toward a backup."]])}
       ${block("Rushing", [["rush_att", "Att", 0], ["rush_yds", "Yds", 0], ["rush_td", "TD", 0], ["rush_rel", "EPA/run vs avg", "s"]])}
       ${block("Receiving", [["targets", "Tgt", 0], ["rec", "Rec", 0], ["rec_yds", "Yds", 0], ["rec_td", "TD", 0], ["tgt_rel", "EPA/tgt vs avg", "s"]])}
       ${block("Defense", [["tackles", "Tkl", 0], ["sacks", "Sacks", 1], ["tfl", "TFL", 0], ["ints", "Int", 0], ["pd", "PD", 0], ["def_epa", "EPA", 1, "Total points credited for the plays the player made."], ["def_pg", "EPA/g", 2, "Points credited per game, counting only games whose play-by-play names the tacklers."]])}
-      ${block("Kicking", [["fgm", "FGM", 0], ["fga", "FGA", 0]])}
-      <p class="note">Box scores since 2008; EPA from play-by-play (player names in play text from 2009).</p>`;
+      ${block("Kicking", [["fgm", "FGM", 0], ["fga", "FGA", 0]])}`;
 }
 
 export { playerHref, playerLink, viewPlayers, viewPlayer };

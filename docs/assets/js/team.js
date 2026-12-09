@@ -86,16 +86,25 @@ async function viewTeam(slug) {
   const d = await get(`teams/${slug}.json`);
   const all = RATINGS.teams;
   const rk = (k, inv = false) => { const v = all.map((x) => x[k]).filter(isNum).sort((a, b) => (inv ? a - b : b - a)); return v.indexOf(t[k]) + 1; };
-  const stat = (k, v, r) => `<div class="tile"><span class="k">${k}</span><span class="v num">${v}</span><span class="r">${r}</span></div>`;
+  const stat = (k, v, r, tip) => `<div class="tile"${tip ? ` title="${tip}"` : ""}><span class="k">${k}</span><span class="v num">${v}</span><span class="r">${r}</span></div>`;
   const tiles = [
-    stat("Power", sgn(t.power), `#${t.rank} · pts vs avg team`), stat("Adj. offense", fmt(t.off), `#${rk("off")} · pts/game`),
-    stat("Adj. defense", fmt(t.def), `#${rk("def", true)} · pts/game allowed`), stat("EPA/play, offense", sgn(t.epa_o, 3), `#${rk("epa_o")}`),
-    stat("EPA/play, defense", sgn(t.epa_d, 3), `#${rk("epa_d", true)} · lower is better`), stat("Schedule", sgn(t.sos), `#${rk("sos")} hardest`),
+    stat("Power", sgn(t.power), `#${t.rank}`, "Points per game better than an average team"), stat("Adj. offense", fmt(t.off), `#${rk("off")}`, "Points per game, adjusted for opponents"),
+    stat("Adj. defense", fmt(t.def), `#${rk("def", true)}`, "Points per game allowed, adjusted for opponents"), stat("EPA/play, offense", sgn(t.epa_o, 3), `#${rk("epa_o")}`, "Expected points added per play"),
+    stat("EPA/play, defense", sgn(t.epa_d, 3), `#${rk("epa_d", true)}`, "Expected points added per play allowed. Lower is better."), stat("Schedule", sgn(t.sos), `#${rk("sos")} hardest`),
     stat("Projected wins", isNum(t.proj_w) ? fmt(t.proj_w) : "–", `${rec(t)} now`),
-    CFB ? stat("CFP", t.conf === "FBS" ? pct(t.p_playoffs) : "–", t.conf === "FBS" ? `title game ${pct(t.p_sb)} · win ${pct(t.p_champ, 1)}` : "FCS teams aren't eligible")
+    CFB ? stat("CFP", t.conf === "FBS" ? pct(t.p_playoffs) : "–", t.conf === "FBS" ? `title game ${pct(t.p_sb)} · win ${pct(t.p_champ, 1)}` : "Not eligible")
       : stat("Playoffs", pct(t.p_playoffs), `Super Bowl ${pct(t.p_sb)} · win ${pct(t.p_champ, 1)}`),
   ].join("");
-  const qbNote = t.qb ? `<div class="notice"><b>Quarterback:</b> ${esc(t.qb)} is the expected starter${t.qb_changed && t.qb_usual ? ` (${esc(t.qb_usual)} ${/^no longer/.test(t.qb_usual_status || "") ? "is no longer on the roster" : t.qb_usual_status && t.qb_usual_status !== "Active" ? `is listed ${esc(t.qb_usual_status)}` : "started the last game"})` : ""}.${isNum(t.qb_p) && t.qb_alt ? ` ${t.qb_status === "Questionable" ? `${esc(t.qb)} is listed Questionable, and starters listed Questionable have started ${pct(t.qb_p)} of the time since 2016` : `${esc(t.qb_alt)} is listed Questionable, and regulars coming back with that listing have started ${pct(1 - t.qb_p)} of the time since 2016`}, so the next game is priced with ${esc(t.qb)} at ${pct(t.qb_p)} and ${esc(t.qb_alt)} at ${pct(1 - t.qb_p)}.` : ""} The expected starter's value is ${sgn(t.qb_val, 3)} EPA per dropback vs an average starter${Math.abs(t.qb_pts || 0) >= 0.3 ? `, ${sgn(t.qb_pts)} points per game vs the team's recent starters` : ""}.${t.qb_reg ? ` ${esc(t.qb_reg)} (listed ${esc(t.qb_reg_status || "injured")}) has a ${pct(t.qb_reg_next)} chance to be back for the next game and ${pct(t.qb_reg_po)} by the playoffs, going by how fast injured starters have come back since 2008. The playoff odds play out both.` : ""}</div>` : "";
+  const qbChip = (who, st) => `<span class="pill bad">${esc(who)} · ${esc(st)}</span>`;
+  const qbBits = [];
+  if (t.qb_changed && t.qb_usual) qbBits.push(/^no longer/.test(t.qb_usual_status || "") ? qbChip(t.qb_usual, "off the roster")
+    : t.qb_usual_status && t.qb_usual_status !== "Active" ? qbChip(t.qb_usual, t.qb_usual_status) : `<span class="pill">${esc(t.qb_usual)} started the last game</span>`);
+  if (t.qb_reg) qbBits.push(`${qbChip(t.qb_reg, t.qb_reg_status || "Injured")}<span title="How fast injured starters have come back since 2008. The playoff odds play out both.">${pct(t.qb_reg_next)} back next game · ${pct(t.qb_reg_po)} by the playoffs</span>`);
+  else if (isNum(t.qb_p) && t.qb_alt) {
+    const q = t.qb_status === "Questionable";
+    qbBits.push(`${qbChip(q ? t.qb : t.qb_alt, "Questionable")}<span title="How often ${q ? "starters" : "regulars coming back"} listed Questionable have started since 2016. The next game is priced with both quarterbacks.">${pct(q ? t.qb_p : 1 - t.qb_p)} to start</span>`);
+  }
+  const qbNote = t.qb ? `<div class="qb-strip"><span class="k">Quarterback</span><b>${esc(t.qb)}</b><span class="num" title="EPA per dropback vs an average starter">${sgn(t.qb_val, 3)} EPA/db</span>${Math.abs(t.qb_pts || 0) >= 0.3 ? `<span class="num" title="Points per game vs the team's recent starters">${sgn(t.qb_pts)} pts vs recent starters</span>` : ""}${qbBits.join("")}</div>` : "";
   const sched = d.schedule.map((g) => gameLine(g, name)).join("");
   const pl = d.players.filter((p) => (p.db_n || 0) + (p.rush_n || 0) + (p.tgt_n || 0) >= 10).slice(0, 14).map((p) => {
     const best = ["db", "rush", "tgt"].filter((k) => p[k + "_n"]).sort((a, b) => (p[b + "_imp"] ?? -9) - (p[a + "_imp"] ?? -9))[0];
@@ -114,19 +123,18 @@ async function viewTeam(slug) {
       </div>
       <div class="section">${qbNote}<div class="tiles">${tiles}</div></div>
       <div class="section grid g2 top">
-        <div class="card"><h2>Power through the season</h2><p class="note" style="margin-top:-4px">Power before each week's games, from what was known then.</p><div class="chart" id="hist" data-tc="${esc(tcOf(t))}"></div></div>
-        <div class="card flush"><div style="padding:16px 20px 6px"><h2>Schedule</h2><p class="note" style="margin-top:-4px">Win probability for games to come; the forecast made before kickoff for games played.${d.schedule.some((g) => !isNum(g.home_pts)) ? " Each win probability opens that game in the Matchup Lab." : ""}</p></div>
+        <div class="card"><h2 title="Power before each week's games, from what was known then">Power through the season</h2><div class="chart" id="hist" data-tc="${esc(tcOf(t))}"></div></div>
+        <div class="card flush"><div style="padding:16px 20px 6px"><h2>Schedule</h2></div>
           <div class="tbl-wrap"><table><tbody>${sched}</tbody></table></div></div>
       </div>
       ${idCards(d.identity, RATINGS.season)}
       <div class="section grid g2 top">
-        <div class="card flush"><div style="padding:16px 20px 6px"><h2>Skill players <a class="small" style="font-weight:500" href="#/players?team=${encodeURIComponent(name)}">all players →</a></h2>
-          <p class="note" style="margin-top:-4px">Value = EPA per play above the league average in the player's main role, shrunk toward a typical backup. Impact = points per game above that backup.</p></div>
+        <div class="card flush"><div style="padding:16px 20px 6px"><h2>Skill players <a class="small" style="font-weight:500" href="#/players?team=${encodeURIComponent(name)}">all players →</a></h2></div>
           <div class="tbl-wrap"><table><thead><tr><th class="l nosort">Player</th><th class="nosort" title="Position.">Pos</th><th class="nosort" title="Plays in the player's main role: dropbacks, designed runs, or targets.">Plays</th><th class="nosort" title="Expected points added per play in the player's main role, compared with the league average.">Value</th><th class="nosort" title="Points per game the player adds over a typical backup in that role.">Impact</th></tr></thead><tbody>${pl}</tbody></table></div></div>
-        <div class="card flush"><div style="padding:16px 20px 6px"><h2>Seasons</h2><p class="note" style="margin-top:-4px">Net = adjusted points per game (offense minus defense) at the end of each season.</p></div>
+        <div class="card flush"><div style="padding:16px 20px 6px"><h2>Seasons</h2></div>
           <div class="tbl-wrap"><table><thead><tr><th class="l nosort">Season</th><th class="nosort" title="Wins and losses.">W-L</th><th class="nosort" title="Adjusted points per game, offense minus defense, at the end of the season.">Net</th><th class="nosort hide-sm" title="Expected points added per play on offense minus per play allowed on defense.">EPA net</th><th class="l nosort">Postseason</th></tr></thead><tbody>${hist}</tbody></table></div></div>
       </div>
-      ${inj ? `<div class="section card"><h2>${CFB ? "Availability report" : "Injury report"}</h2><ul class="clean arrow">${inj}</ul><p class="note">Only the quarterback's status changes the forecast.</p></div>` : ""}`;
+      ${inj ? `<div class="section card"><h2>${CFB ? "Availability report" : "Injury report"}</h2><ul class="clean arrow">${inj}</ul></div>` : ""}`;
   lineChart($("#hist"), d.power.map(([w, p]) => ({ x: w <= REG_WEEKS ? `Wk ${w}` : "Now", y: p })), "var(--tc, var(--accent))", "Power");
 }
 

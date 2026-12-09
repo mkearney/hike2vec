@@ -31,17 +31,6 @@ function heroSide(G, t) {
         <span class="small faint">${esc(t.record || "")}${to !== null ? ` <span class="tos" title="${to} timeout${to === 1 ? "" : "s"} left" aria-label="${to} timeouts left">${[0, 1, 2].map((k) => `<i class="${k < to ? "on" : ""}"></i>`).join("")}</span>` : ""}</span></div>
       <b class="lg-score num" data-side="${t.side}">${G.state === "pre" ? "" : t.score}</b></div>`;
 }
-// after the game: who won, what the forecast said, and the winner's lowest point along the way
-function finalLine(G, pre) {
-  const { hs, as } = G.final;
-  if (hs === as) return `<div class="lg-wp"><p class="small muted lg-wp-note">Tie game.${isNum(pre) ? ` Before kickoff: ${esc(pre >= 0.5 ? G.home.nick : G.away.nick)} ${pct(Math.max(pre, 1 - pre))}.` : ""}</p></div>`;
-  const w = hs > as ? G.home : G.away, of = (p) => (w === G.home ? p : 1 - p);
-  const low = G.points.filter((p) => !p.end).reduce((m, p) => (!m || of(p.wp) < of(m.wp) ? p : m), null);
-  const bits = [`${esc(w.nick)} win.`];
-  if (isNum(pre)) bits.push(`Before kickoff, the model gave them ${pct(of(pre))}.`);
-  if (low && of(low.wp) < 0.5) bits.push(`Their lowest point was ${pct(of(low.wp))}${low.play ? `, ${qName(low.play.q)} ${esc(low.play.clk || "")}` : ""}.`);
-  return `<div class="lg-wp"><p class="small muted lg-wp-note">${bits.join(" ")}</p></div>`;
-}
 function heroHTML(G) {
   const last = G.plays[G.plays.length - 1];
   const dd = G.state === "in" && last && last.e && last.e.down >= 1 && last.e.down <= 4 && last.e.yl >= 1
@@ -50,10 +39,10 @@ function heroHTML(G) {
   const pre = G.pg ? G.pg.p_home : null;
   const wpH = isNum(G.wp) ? G.wp : G.state === "pre" ? pre : null;
   const since = isNum(pre) && isNum(G.wp) && G.state !== "pre" && !G.final ? G.wp - pre : null;
-  const wpLine = G.final ? finalLine(G, pre) : isNum(wpH) ? `<div class="lg-wp">
+  const wpLine = G.final ? "" : isNum(wpH) ? `<div class="lg-wp">
         <div class="lg-wp-nums"><span class="a"><b class="num">${pct(1 - wpH)}</b> ${esc(G.away.abbr)}</span><span class="lg-wp-k">${G.final ? "Final" : G.state === "pre" ? "Pregame win probability" : "Win probability"}</span><span class="h">${esc(G.home.abbr)} <b class="num">${pct(wpH)}</b></span></div>
         <div class="prob lg-bar" role="img" aria-label="${esc(`${G.away.nick} ${pct(1 - wpH)}, ${G.home.nick} ${pct(wpH)}`)}"><i style="width:${(1 - wpH) * 100}%"></i><i style="width:${wpH * 100}%"></i></div>
-        ${G.state === "pre" || G.final ? "" : `<p class="small faint lg-wp-note">${isNum(pre) ? `Before kickoff: ${esc(pre >= 0.5 ? G.home.nick : G.away.nick)} ${pct(Math.max(pre, 1 - pre))}.` : ""}${isNum(since) && Math.abs(since) >= 0.005 ? ` Since then, ${esc(since > 0 ? G.home.nick : G.away.nick)} ${dpct(Math.abs(since))}.` : ""}</p>`}
+        ${G.state === "pre" || G.final ? "" : `<p class="small faint lg-wp-note">${isNum(pre) ? `Pre-game ${esc(pre >= 0.5 ? G.home.abbr : G.away.abbr)} ${pct(Math.max(pre, 1 - pre))}` : ""}${isNum(since) && Math.abs(since) >= 0.005 ? ` · ${esc(since > 0 ? G.home.abbr : G.away.abbr)} ${dpct(Math.abs(since))} since` : ""}</p>`}
       </div>` : "";
   return `
       ${heroSide(G, G.away)}
@@ -153,11 +142,12 @@ function numbersHTML(G, S) {
     ["Yards per play", per(a, "yds", "n"), per(h, "yds", "n"), (v) => fmt(v, 1), "Passes and runs."],
     ["Explosive plays", a.expl, h.expl, (v) => String(v), "Passes of 20 yards or more and runs of 10 or more."],
     ["Turnovers", a.to, h.to, (v) => String(v), "Interceptions and lost fumbles."],
+    ["Plays", a.n, h.n, (v) => String(v), "Passes and runs, without kneel-downs and spikes."],
   ];
-  const better = (k, va, vh) => (!isNum(va) || !isNum(vh) || va === vh ? "" : (k === "Turnovers" ? va < vh : va > vh) ? "a" : "h");
+  const better = (k, va, vh) => (k === "Plays" || !isNum(va) || !isNum(vh) || va === vh ? "" : (k === "Turnovers" ? va < vh : va > vh) ? "a" : "h");
   return `<table class="lg-num"><thead><tr><th class="l" scope="col"><span class="sr">Stat</span></th><th scope="col">${logo(G.away)}<span class="sr">${esc(G.away.nick)}</span></th><th scope="col">${logo(G.home)}<span class="sr">${esc(G.home.nick)}</span></th></tr></thead><tbody>
       ${rows.map(([k, va, vh, f, tipT]) => { const b = better(k, va, vh); return `<tr><th class="l" scope="row" title="${esc(tipT)}">${k}</th><td class="${b === "a" ? "lead a" : ""}">${isNum(va) ? f(va) : "–"}</td><td class="${b === "h" ? "lead h" : ""}">${isNum(vh) ? f(vh) : "–"}</td></tr>`; }).join("")}
-      </tbody></table><p class="note">Plays: ${a.n} for ${esc(G.away.abbr)}, ${h.n} for ${esc(G.home.abbr)}. Passes and runs only, without kneel-downs and spikes.</p>`;
+      </tbody></table>`;
 }
 
 function playersHTML(G, S) {
@@ -166,9 +156,8 @@ function playersHTML(G, S) {
   const role = (p) => { const r = [["db", "dropback"], ["ru", "run"], ["tg", "target"]].filter(([k]) => p[k]).sort((a, b) => p[b[0]] - p[a[0]]); return r.map(([k, l]) => `${p[k]} ${l}${p[k] === 1 ? "" : "s"}`).join(", "); };
   const row = (p) => `<tr><td class="l"><span class="teamcell">${logo(G.T[p.team])}<span class="nm"><b>${esc(p.name)}</b></span></span></td><td class="l faint small hide-xs">${role(p)}</td><td class="num"><b class="${p.epa >= 0 ? "pos" : "neg"}">${sgn(p.epa, 1)}</b></td></tr>`;
   const best = ps.slice(0, 6), worst = ps.length > 8 ? ps.slice(-2) : [];
-  return `<table class="lg-pl"><thead><tr><th class="l" scope="col">Player</th><th class="l hide-xs" scope="col">Plays</th><th scope="col" title="Total expected points added on the player's dropbacks, runs, and targets.">EPA</th></tr></thead>
-      <tbody>${best.map(row).join("")}${worst.length ? `<tr class="gap"><td colspan="3"></td></tr>${worst.map(row).join("")}` : ""}</tbody></table>
-      <p class="note">Total EPA on each player's dropbacks, runs, and targets. A completion counts for both the passer and the receiver.</p>`;
+  return `<table class="lg-pl"><thead><tr><th class="l" scope="col">Player</th><th class="l hide-xs" scope="col">Plays</th><th scope="col" title="Total expected points added on the player's dropbacks, runs, and targets. A completion counts for both the passer and the receiver.">EPA</th></tr></thead>
+      <tbody>${best.map(row).join("")}${worst.length ? `<tr class="gap"><td colspan="3"></td></tr>${worst.map(row).join("")}` : ""}</tbody></table>`;
 }
 
 function drivesHTML(G, open) {
@@ -209,11 +198,11 @@ function pregameHTML(G) {
   const h = G.home, a = G.away, fav = g.p_home >= 0.5 ? h : a;
   const sc = isNum(g.pts_home) ? `${esc(a.abbr)} ${Math.round(g.pts_away)}, ${esc(h.abbr)} ${Math.round(g.pts_home)}` : "";
   const lab = h.site && a.site ? `<a class="lab-a small" href="${labHref(h.site.team, a.site.team, G.neutral ? "n" : "a", G.stype === 3)}">${LAB_ICON}Matchup Lab →</a>` : "";
-  const qbs = g.qb_away && g.qb_home ? `<p class="small muted" style="margin:6px 0 0">Expected quarterbacks: ${esc(g.qb_away)} and ${esc(g.qb_home)}.</p>` : "";
-  const wx = g.wx ? `<p class="small muted" style="margin:6px 0 0">${g.wx.in ? "Indoors." : `${g.wx.src === "o" ? "Weather" : "Forecast"} at kickoff: ${esc(wxText(g.wx))}.`}</p>` : "";
+  const qbs = g.qb_away && g.qb_home ? `<p class="small muted" style="margin:6px 0 0" title="Expected starting quarterbacks">QB ${esc(g.qb_away)} · ${esc(g.qb_home)}</p>` : "";
+  const wx = g.wx ? `<p class="small muted" style="margin:6px 0 0">${g.wx.in ? "Indoors" : `<span title="${g.wx.src === "o" ? "Weather" : "Forecast"} at kickoff">${esc(wxText(g.wx))}</span>`}</p>` : "";
   return `<div class="card lg-pre"><h2>Before kickoff</h2>
-      <p style="margin:0">${esc(fav.nick)} by ${fmt(Math.abs(g.margin), 1)}${sc ? `, ${sc}` : ""}. ${esc(fav.nick)} ${pct(Math.max(g.p_home, 1 - g.p_home))} to win.</p>${qbs}${wx}
-      <div class="g-foot" style="margin-top:10px"><span class="small faint">The game model's forecast, made before kickoff.</span>${lab}</div></div>`;
+      <p style="margin:0">${esc(fav.nick)} by ${fmt(Math.abs(g.margin), 1)}${sc ? ` · ${sc}` : ""} · ${pct(Math.max(g.p_home, 1 - g.p_home))} to win</p>${qbs}${wx}
+      <div class="g-foot" style="margin-top:10px"><span></span>${lab}</div></div>`;
 }
 
 // ---------------------------------------------------------------- the page
@@ -242,8 +231,8 @@ async function viewGame(id) {
           <div class="sr" aria-live="polite" id="lg-say"></div>
           <div class="lg-grid">
             <div class="lg-main">
-              <div class="card lg-chart-card" ${LIVE ? "" : "hidden"}><div class="section-head"><h2>Win probability</h2><span class="small faint">Before every play · <a href="#/method?card=wp">how it works</a></span></div><div class="chart" id="lg-chart"></div></div>
-              <div class="card flush lg-drives lg-ingame"><div class="section-head lg-pad"><h2>Drives</h2><span class="small faint lg-legend"><span>EPA: expected points added</span><span>%: change in the driving team's win chance</span></span></div><div id="lg-drives"></div></div>
+              <div class="card lg-chart-card" ${LIVE ? "" : "hidden"}><div class="section-head"><h2>Win probability</h2><a class="small" href="#/method?card=wp">Method</a></div><div class="chart" id="lg-chart"></div></div>
+              <div class="card flush lg-drives lg-ingame"><div class="section-head lg-pad"><h2>Drives</h2></div><div id="lg-drives"></div></div>
             </div>
             <aside class="lg-side-col">
               <div class="card lg-ingame" data-live="1"><h2>Biggest swings</h2><div id="lg-swings"></div></div>

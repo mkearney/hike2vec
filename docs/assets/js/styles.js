@@ -14,12 +14,13 @@ async function viewStyles() {
   SS.season = SS.season || STYLE.current;
   const seasons = Object.keys(STYLE.seasons).map(Number).sort((a, b) => b - a);
   app.innerHTML = `
-      <div class="page-head"><div><h1>Team styles</h1><p class="sub">How a team plays, separate from how well. ${CFB ? "Each team-season gets seven or eight tendencies per side of the ball from the play-by-play, like how often it throws when it doesn't have to, its pace, and its third- and fourth-down habits. Each is compared with all of Division I that season. College play-by-play doesn't record shotgun, huddles, pass depth, or run direction." : "Each team-season gets a dozen tendencies per side of the ball from the play-by-play, like how often it throws when it doesn't have to, how deep, how fast, and what it does on fourth down. Each is compared with the league that season."} A factor analysis of every team-season since 2009 boils those down to three named dimensions per side. A clustering step (k-means) sorts teams into five archetypes.</p></div>${art("latent")}</div>
+      <div class="page-head"><div><h1>Team styles</h1></div>${art("latent")}</div>
       <div class="controls">${seg("blk", [["offense", "Offense"], ["defense", "Defense"]], SS.blk)}
         <select id="ss" aria-label="Season">${seasons.map((s) => `<option ${s === SS.season ? "selected" : ""}>${s}</option>`).join("")}</select>
         <select id="sx" aria-label="X axis"></select><select id="sy" aria-label="Y axis"></select>${CFB ? confSelect("sconf", SS.conf, RATINGS.teams) : ""}</div>
-      <div class="grid g2 top"><div class="card"><div class="map-wrap" id="map"></div><p class="note">Each dot is a team. Hover for its numbers, or click to open it; dots in a crowd go unlabeled.</p></div><div id="archs"></div></div>
-      <div class="section grid g3" id="dims"></div>`;
+      <div class="grid g2 top"><div class="card"><div class="map-wrap" id="map"></div></div><div id="archs"></div></div>
+      <div class="section grid g3" id="dims"></div>
+      <details class="section fold"><summary>How team styles work</summary><div class="prose" style="max-width:none"><p>How a team plays, separate from how well. ${CFB ? "Each team-season gets seven or eight tendencies per side of the ball from the play-by-play, like how often it throws when it doesn't have to, its pace, and its third- and fourth-down habits. Each is compared with all of Division I that season. College play-by-play doesn't record shotgun, huddles, pass depth, or run direction." : "Each team-season gets a dozen tendencies per side of the ball from the play-by-play, like how often it throws when it doesn't have to, how deep, how fast, and what it does on fourth down. Each is compared with the league that season."} A factor analysis of every team-season since 2009 boils those down to three named dimensions per side. A clustering step (k-means) sorts teams into five archetypes.</p></div></details>`;
   onSeg("blk", (v) => { SS.blk = v; drawStyles(); });
   $("#ss").addEventListener("change", (e) => { SS.season = Number(e.target.value); drawStyles(); });
   $("#sx").addEventListener("change", (e) => { SS.x = Number(e.target.value); drawStyles(); });
