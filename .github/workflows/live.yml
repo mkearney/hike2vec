@@ -1,6 +1,7 @@
 name: live
 
-# Updates the site within a few minutes of every final, NFL and college.
+# Updates the site within a few minutes of every final, NFL and college, and once more shortly before each kickoff
+# whose stored forecast predates the last injury news (live.pregame_due).
 #
 # GitHub's cron is best-effort (it can go hours without firing), so a run doesn't just look once: while games are in
 # progress or about to kick off it polls ESPN's scoreboards every minute, for up to 45 minutes, and refreshes as soon

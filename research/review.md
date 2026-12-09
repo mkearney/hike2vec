@@ -33,20 +33,34 @@ The fifth is the CFP simulation, which priced conference title games as bowls (t
 week). They're priced as regular-season games now. College blends in the network at 20 percent, so this moved title
 game margins a little.
 
-## Judgment calls, not changed
+## Weather and quarterbacks before kickoff
 
-Past games use the weather that happened, in the totals model everywhere and in the college linear model's two
-weather inputs. A forecast made before kickoff only had a weather forecast. Replacing the test seasons' recorded
-weather with each venue's normals (the worst case) gives these numbers. NFL totals RMSE goes from 13.57 to 13.65. College
-totals go from 16.80 to 16.85. The college linear model goes from 0.4956 to 0.4962, against 0.4965 without the
-weather inputs, so they still help, by about a third of what the backtest shows. The totals edge slope falls from 0.15
-to 0.11 in college and from 0.09 to 0 in the NFL. Storing the forecast each game was priced with, from now on, would
-let the backtest use it in a few seasons.
+Past games used the weather that happened, in the totals model everywhere and in the college linear model's two
+weather inputs. A forecast made before kickoff only had a weather forecast. They now use what the weather service
+forecast the day before: the newest GFS MOS run at least 24 hours before kickoff, for the same airport station, from
+the Mesonet's archive (`weather.build_mos`, back to 2008). That covers 3,550 NFL games and 25,949 college games. The
+rest, where the station has no archived forecast, use halfway between the venue's normals and the record. The site
+still shows the recorded weather for a finished game.
+
+Here's what the hindsight was worth, in the season-ahead backtest. NFL totals RMSE goes from 13.57 to 13.59, against
+13.65 with only the normals, so a day-ahead forecast keeps most of what the weather adds. College totals go from 16.80
+to 16.82. The college linear model goes from 0.4956 to 0.4959, against 0.4965 without its weather inputs. The college
+totals edge slope falls from 0.15 to 0.12, and its replay bets from 53.5 percent to 51.8, under break-even. In the
+NFL, a sure chance of rain is worth 4.6 fewer points (it was 3.6 for rain that fell), and 10 mph of wind 4.0 (4.8).
+
+Each stored forecast now also keeps the weather inputs it was priced with.
 
 The backtest knows each game's actual starting quarterback (the one who took the first dropback). Live forecasts use
 the projected starter. Closing lines know the starter too, so the comparison with the line is fair, but the backtest
-is a little better than a forecast made days ahead. The stored forecasts record the projected starters, so this can be
-graded once there's a season of them.
+is a little better than a forecast made days ahead. Most of the gap is timing: starters are usually settled by
+Friday's injury report, and the forecast already splits a Questionable starter's game between both quarterbacks. To
+close the rest, the live workflow now refreshes about an hour before each kickoff whose stored forecast is older than
+85 minutes before kickoff (`live.pregame_due`), after NFL inactives come out. The stored forecasts record the
+projected starters, so the guesses can be graded once there's a season of them.
+
+The full backtests were rerun with every fix. The blend against games with a closing line: NFL 0.6224 (unchanged),
+college 0.4909 to 0.4921. Elo: 0.6345 to 0.6343 and 0.5254 to 0.5259. The college spread edge slope fell from 0.15 to
+0.12.
 
 ## Small, left alone
 

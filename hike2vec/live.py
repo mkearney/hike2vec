@@ -4,8 +4,9 @@ GitHub's scheduled workflows are best-effort (a new repo's 10-minute cron can go
 workflow doesn't rely on its schedule alone:
 
 * ``python -m hike2vec watch [minutes]`` polls ESPN's scoreboard every minute while games are in progress or kick off
-  within two hours, and exits 0 as soon as a game has ended that the site doesn't have (exit 1 if nothing new when it
-  stops: no games near, or time is up). The workflow then refreshes, commits and deploys.
+  within two hours, and exits 0 as soon as a game has ended that the site doesn't have, or a game kicks off within
+  the hour with a forecast made before the last injury news (``pregame_due``). It exits 1 if nothing is due when it
+  stops: no games near, or time is up. The workflow then refreshes, commits and deploys.
 * ``python -m hike2vec active [minutes]`` exits 0 if a game is in progress or kicks off within that many minutes.
   At the end of every live run the workflow uses it to start its own next run, so one cron firing carries the
   updates through a whole slate of games.
@@ -108,6 +109,52 @@ def new_finals(events: list[dict]) -> list[dict]:
     return out
 
 
+# A refresh shortly before kickoff, so the stored forecast sees the last injury news (NFL inactives come out 90
+# minutes before kickoff). It runs when a game kicks off within PREGAME_MIN minutes, at least PREGAME_LEAD minutes
+# away so the refresh can finish first, and its stored forecast was made more than PREGAME_STALE minutes before kickoff.
+PREGAME_MIN, PREGAME_LEAD, PREGAME_STALE = 75, 15, 85
+
+
+def made_times(league: str = "nfl") -> dict[str, dt.datetime | None]:
+    """Upcoming game id -> when its stored forecast was made (None: no stored forecast), from the published
+    games.json. A game that isn't there gets no pregame refresh, since a refresh wouldn't forecast it either."""
+    f = ROOT / "docs" / league / "data" / "games.json"
+    try:
+        up = json.loads(f.read_text())["upcoming"]
+    except Exception:
+        return {}
+    out: dict[str, dt.datetime | None] = {}
+    for g in up:
+        try:
+            out[str(g["id"])] = dt.datetime.fromisoformat(str(g["made"]).replace("Z", "+00:00"))
+        except Exception:
+            out[str(g["id"])] = None
+    return out
+
+
+def pregame_due(events: list[dict], now: dt.datetime | None = None, made: dict | None = None) -> list[dict]:
+    """Games about to kick off whose stored forecast is older than the last injury news (see PREGAME_MIN). ``made``:
+    league -> {game id -> when its forecast was made}; read from the site's games.json when not given."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    made = {} if made is None else made
+    out = []
+    for e in events:
+        k = e.get("kickoff")
+        if e.get("state") != "pre" or not k:
+            continue
+        if not (now + dt.timedelta(minutes=PREGAME_LEAD) <= k <= now + dt.timedelta(minutes=PREGAME_MIN)):
+            continue
+        lg = e.get("league", "nfl")
+        if lg not in made:
+            made[lg] = made_times(lg)
+        if e["id"] not in made[lg]:
+            continue
+        m = made[lg][e["id"]]
+        if m is None or m < k - dt.timedelta(minutes=PREGAME_STALE):
+            out.append(e)
+    return out
+
+
 def all_scoreboards(leagues=None) -> list[dict]:
     return [e for lg in (leagues or leagues_from_env()) for e in scoreboard(lg)]
 
@@ -157,6 +204,11 @@ def watch(max_min: float = 45, lead_min: float = 120) -> bool:
         if new:
             print(f"new final(s): {', '.join(e['name'] or e['id'] for e in new)}")
             report(new)
+            return True
+        soon = pregame_due(ev)
+        if soon:
+            print(f"refresh before kickoff: {', '.join(e['name'] or e['id'] for e in soon)}")
+            report(soon)
             return True
         elapsed = (time.time() - t0) / 60
         if not is_active(ev, lead_min):

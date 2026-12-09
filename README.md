@@ -28,10 +28,11 @@ recruiting talent, the grades of the recruits a team signed in its last four cla
 
 Every game also gets its conditions: whether the stadium has a roof, the venue's elevation, and for open-air games
 the temperature, wind, rain, and snow over the first three and a half hours after kickoff. Past games use what the
-nearest airport weather station recorded. Games in the coming week use an hourly forecast, and later games use the
-venue's normal weather for that date and kickoff time. The conditions go into the total points model, which turns the
+weather service forecast for the nearest airport the day before, so the models learn from what a forecast could
+know. The site still shows what the station recorded. Games in the coming week use an hourly forecast, and later
+games use the venue's normal weather for that date and kickoff time. The conditions go into the total points model, which turns the
 margin into predicted final scores. In the NFL, each 10 mph of wind above 5 costs about 4 points of combined
-scoring, and rain about 3.5. Weather, altitude, turf, dome teams playing outside, and teams far from their home
+scoring, and a forecast of certain rain about 4.5. Weather, altitude, turf, dome teams playing outside, and teams far from their home
 climate were also tested in the margin models. In the NFL none made the win probabilities better. In college, two
 did, a little: a team loses about a point per 10 degrees colder than its home normal, and in the wind a passing edge
 counts for less and a running edge for more. Those two are inputs to the college linear model
@@ -62,8 +63,8 @@ trees, so each play gets its EPA and its change in win probability right in the 
 checks that the exported trees match the fitted models.
 
 In a season-ahead backtest from 2016 to 2025 (405,155 plays), the model's log loss is 0.454 per play. Holding the
-pregame forecast all game scores 0.619, and the same model without the pregame forecast scores 0.483. The forecast
-matters most early: in the first quarter it's 0.593 against 0.617 for the forecast alone.
+pregame forecast all game scores 0.621, and the same model without the pregame forecast scores 0.483. The forecast
+matters most early: in the first quarter it's 0.594 against 0.619 for the forecast alone.
 
 College games get the same page when a ranked team plays, and for conference title games, bowls, and the playoffs
 (FBS and FCS). The ranking is the College Football Playoff committee's top 25 once it's out, and the AP poll before
@@ -72,8 +73,8 @@ things differ from the NFL version. College play text names the team that called
 matched by name. Overtime has no clock and each team gets the ball at the 25, so the trees priced it worse than a coin
 flip. Overtime plays get a small logistic regression instead, on the score, expected points, and the pregame forecast.
 
-In the same kind of backtest, 2016 to 2025, the college model's log loss is 0.363 per play. Holding the pregame
-forecast all game scores 0.506, and the model without the forecast scores 0.418. In overtime it's 0.664, against 0.693
+In the same kind of backtest, 2016 to 2025, the college model's log loss is 0.364 per play. Holding the pregame
+forecast all game scores 0.507, and the model without the forecast scores 0.418. In overtime it's 0.664, against 0.693
 for a coin flip.
 
 ## How it does
@@ -84,11 +85,11 @@ coin flip scores 0.693.
 
 | | NFL (3,361 games) | College (12,287 games) |
 |---|---|---|
-| hike2vec | 0.6224 | 0.4909 |
-| Elo | 0.6345 | 0.5254 |
+| hike2vec | 0.6224 | 0.4921 |
+| Elo | 0.6343 | 0.5259 |
 | Closing line | 0.6167 | 0.4825 |
 
-The line still wins, by 0.006 in the NFL and 0.008 in college. For 2014 to 2023 the closing line is the median of
+The line still wins, by 0.006 in the NFL and 0.010 in college. For 2014 to 2023 the closing line is the median of
 the sportsbooks in ESPN's odds list, because ESPN's consensus line in those years is sometimes the opener. Across all games the model picks the winner 65
 percent of the time in the NFL and 75 percent in college.
 
@@ -124,8 +125,8 @@ and the Kalman rating already handled this, but the points rating alone misses b
 
 `hike2vec/edge.py` asks whether the forecasts know anything the line doesn't. On the backtest it fits one slope per
 market: result minus line, on our forecast minus line. A slope of 0 means the line already knows everything we do.
-It's 0.12 for NFL spreads and 0.15 for college spreads. Replayed season by season at −110, the bets it flags won 49.2
-percent in the NFL and 51.7 percent in college. A bettor needs 52.4 percent to break even. The game models never see
+It's 0.12 for NFL spreads and 0.12 for college spreads. Replayed season by season at −110, the bets it flags won 50.5
+percent in the NFL and 50.3 percent in college. A bettor needs 52.4 percent to break even. The game models never see
 a line, and this layer doesn't change that. A public record of simulated bets, with no money involved, tests it going
 forward at [hoop2vec.net/bets](https://hoop2vec.net/bets/). `research/edge.md` has the details.
 
@@ -145,7 +146,9 @@ rosters, and injury reports behind the NFL roster value. The [US Cities Database
 travel distance.
 
 Weather for past games comes from the [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/request/download.phtml)
-archive of hourly airport (ASOS) reports. `hike2vec/stations.csv.gz` lists the stations with a long hourly record.
+archive of hourly airport (ASOS) reports, and the forecasts made for those games from its
+[archive](https://mesonet.agron.iastate.edu/mos/) of the weather service's GFS MOS forecasts (2008 on).
+`hike2vec/stations.csv.gz` lists the stations with a long hourly record.
 US stations come from the Mesonet's own station lists, and stations abroad from
 [Meteostat](https://meteostat.net)'s. Forecasts come from the
 [National Weather Service](https://www.weather.gov/documentation/services-web-api), so games outside the US get the

@@ -194,6 +194,21 @@ def test_live_activity_and_new_finals(monkeypatch):
     assert live.new_finals([{**ev[0], "id": "9", "league": "cfb"}]) == []
 
 
+def test_pregame_refresh_is_due_once_before_kickoff():
+    import datetime as dt
+    from hike2vec import live
+    now = dt.datetime(2026, 11, 29, 17, 0, tzinfo=dt.timezone.utc)
+    k = now + dt.timedelta(minutes=60)
+    e = {"id": "1", "state": "pre", "completed": False, "kickoff": k, "name": "A@B", "league": "nfl"}
+    old, fresh = k - dt.timedelta(hours=20), k - dt.timedelta(minutes=50)
+    assert live.pregame_due([e], now, {"nfl": {"1": old}}) == [e]              # the forecast is from last night
+    assert live.pregame_due([e], now, {"nfl": {"1": None}}) == [e]             # no stored forecast yet
+    assert live.pregame_due([e], now, {"nfl": {"1": fresh}}) == []             # already refreshed
+    assert live.pregame_due([e], now, {"nfl": {}}) == []                       # not a game the site forecasts
+    assert live.pregame_due([{**e, "kickoff": now + dt.timedelta(minutes=10)}], now, {"nfl": {"1": old}}) == []  # too late
+    assert live.pregame_due([{**e, "kickoff": now + dt.timedelta(hours=3)}], now, {"nfl": {"1": old}}) == []     # too early
+    assert live.pregame_due([{**e, "state": "in"}], now, {"nfl": {"1": old}}) == []
+
 def test_college_play_text():
     ca = parse.college_actors
     assert ca("Rocco Becht pass complete to Dominic Overby for 6 yds to the KSU 49", "pass") == ("Rocco Becht", None, "Dominic Overby")

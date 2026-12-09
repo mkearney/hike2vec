@@ -86,10 +86,14 @@ def _weather(r) -> dict | None:
     src = getattr(r, "wx_source", None)
     if src == "indoor":
         return {"in": 1}
-    if src not in ("observed", "forecast") or not np.isfinite(getattr(r, "wx_temp", np.nan)):
+    ot = getattr(r, "wxo_temp", np.nan)
+    if ot == ot and ot is not None:        # a finished game shows what the station recorded
+        return {"t": int(round(ot)), "w": int(round(r.wxo_wind)) if np.isfinite(r.wxo_wind) else None,
+                "r": round(float(r.wxo_rain), 2), "s": round(float(r.wxo_snow), 2), "src": "o"}
+    if src != "forecast" or not np.isfinite(getattr(r, "wx_temp", np.nan)):
         return None
     return {"t": int(round(r.wx_temp)), "w": int(round(r.wx_wind)) if np.isfinite(r.wx_wind) else None,
-            "r": round(float(r.wx_rain), 2), "s": round(float(r.wx_snow), 2), "src": src[0]}
+            "r": round(float(r.wx_rain), 2), "s": round(float(r.wx_snow), 2), "src": "f"}
 
 
 def publish(st: dict):
@@ -166,7 +170,9 @@ def publish(st: dict):
     pre = upT[pregame_rows(upT, now)] if len(upT) else upT
     if len(pre):
         # the projected starters go with each stored forecast, so "who starts" can be graded once games are played
-        rows = pre[["event_id", "pred", "total_pred", "a_qb_id", "b_qb_id", "p_qb_a", "p_qb_b"]].rename(
+        # so do the weather inputs it was priced with (the forecast, or the venue's normals)
+        wx = [c for c in ("wx_source", "wx_temp", "wx_wind", "wx_rain", "wx_snow") if c in pre]
+        rows = pre[["event_id", "pred", "total_pred", "a_qb_id", "b_qb_id", "p_qb_a", "p_qb_b"] + wx].rename(
             columns={"a_qb_id": "qb_home", "b_qb_id": "qb_away", "p_qb_a": "p_qb_home", "p_qb_b": "p_qb_away"}
         ).assign(made=now.isoformat(), src="live")
         stored = store_forecasts(rows)
@@ -219,6 +225,12 @@ def publish(st: dict):
             d.update({"home_pts": int(r.home_pts), "away_pts": int(r.away_pts), "src": r.src, "ot": bool(getattr(r, "ot", False))})
         return d
     upcoming = [game_row(r, False) for r in upT.sort_values("date").itertuples()]
+    # when each upcoming game's stored forecast was made: the live watch runs a refresh shortly before kickoff when
+    # it's older than that (live.pregame_due)
+    made = stored.set_index("event_id")["made"].to_dict() if len(stored) and "made" in stored else {}
+    for d in upcoming:
+        if made.get(d["id"]):
+            d["made"] = str(made[d["id"]])
     results = [game_row(r, True) for r in doneT.sort_values("date").itertuples()]
     # this season's record of the forecasts
     summ = {}

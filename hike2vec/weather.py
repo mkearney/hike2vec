@@ -147,6 +147,118 @@ def summarize(obs: pd.DataFrame, kick: pd.Timestamp) -> dict | None:
             "precip": float(w["p01i"].fillna(0).sum()), "rain": bool(RAIN.search(codes)), "snow": bool(SNOW.search(codes))}
 
 
+# ------------------------------------------------------------------ archived forecasts
+# What the weather service forecast for a past game the day before, from the Mesonet's archive of its GFS MOS
+# (Model Output Statistics) forecasts for the same airport stations, back to 2008. Past games get these as model
+# inputs instead of what the station recorded, which no forecast made before kickoff could have known. The site still
+# shows the recorded weather for a finished game.
+MOS = "https://mesonet.agron.iastate.edu/cgi-bin/request/mos.py"
+MOS_DIR = OBS / "mos"
+MOS_TABLE = HIST / "weather_mos.parquet"
+MOS_COLS = ["event_id", "station", "run", "temp", "wind", "rain", "snow"]
+LEAD_H = 24.0          # the newest forecast run at least this many hours before kickoff
+MOS_RUNS = (0, 12)     # forecast runs kept (UTC hour)
+MOS_MAX_H = 72         # forecast hours kept per run
+
+
+def mos(icao: str, season: int, refresh: bool = False) -> pd.DataFrame:
+    """A station's archived GFS MOS forecasts for a season's window (runs at MOS_RUNS, up to MOS_MAX_H hours out),
+    cached on disk: run, valid time, temperature (F), wind (knots), 6-hour chance of precipitation (percent), and the
+    conditional chances of snow and of freezing precipitation (percent)."""
+    path = MOS_DIR / str(season) / f"{icao}.csv.gz"
+    if path.exists() and not refresh:
+        d = pd.read_csv(path)
+    else:
+        a, b = _window(season)
+        b = min(b, pd.Timestamp.now(tz="UTC") + pd.Timedelta(days=1))
+        raw = get(f"{MOS}?station={icao}&model=GFS&sts={a:%Y-%m-%dT%H:%MZ}&ets={b:%Y-%m-%dT%H:%MZ}&format=csv",
+                  timeout=300).text
+        d = pd.read_csv(io.StringIO(raw), dtype=str) if raw.startswith("runtime") else pd.DataFrame()
+        if len(d):
+            run = pd.to_datetime(d["runtime"], utc=True, format="ISO8601")    # a midnight time can come as a bare date
+            ft = pd.to_datetime(d["ftime"], utc=True, format="ISO8601")
+            keep = run.dt.hour.isin(MOS_RUNS) & ((ft - run) <= pd.Timedelta(hours=MOS_MAX_H))
+            d = d.loc[keep].reindex(columns=["runtime", "ftime", "tmp", "wsp", "p06", "pos", "poz"])   # old runs lack pos, poz
+        else:
+            d = pd.DataFrame(columns=["runtime", "ftime", "tmp", "wsp", "p06", "pos", "poz"])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+        d.to_csv(tmp, index=False, compression="gzip")
+        tmp.replace(path)
+    if not len(d):
+        return pd.DataFrame(columns=["runtime", "ftime", "tmp", "wsp", "p06", "pos", "poz"])
+    d["runtime"] = pd.to_datetime(d["runtime"], utc=True, format="ISO8601")
+    d["ftime"] = pd.to_datetime(d["ftime"], utc=True, format="ISO8601")
+    for c, hi in (("tmp", 130), ("wsp", 80), ("p06", 100), ("pos", 100), ("poz", 100)):
+        d[c] = pd.to_numeric(d[c], errors="coerce")
+        d[c] = d[c].where(d[c].between(-60, hi))        # the archive writes missing values as 999 and the like
+    return d
+
+
+def mos_summary(m: pd.DataFrame, kick: pd.Timestamp, lead_h: float = LEAD_H) -> dict | None:
+    """The game window as forecast by the newest run at least lead_h hours before kickoff: mean temperature and wind
+    (mph), the chance of rain, and the chance of snow (freezing rain counts as snow, as in the station records). The
+    6-hour chances of precipitation that overlap the window are combined as if independent."""
+    runs = m.loc[m["runtime"] <= kick - pd.Timedelta(hours=lead_h), "runtime"]
+    if not len(runs):
+        return None
+    f = m[m["runtime"] == runs.max()]
+    end = kick + pd.Timedelta(hours=WINDOW_H)
+    w = f[(f["ftime"] >= kick - pd.Timedelta(hours=1.5)) & (f["ftime"] <= end + pd.Timedelta(hours=1.5))]
+    w = w[w["tmp"].notna() & w["wsp"].notna()]
+    if not len(w):
+        return None
+    p = f[(f["ftime"] > kick) & (f["ftime"] - pd.Timedelta(hours=6) < end) & f["p06"].notna()]
+    pop = float(1 - np.prod(1 - p["p06"].to_numpy(float) / 100)) if len(p) else np.nan
+    if np.isnan(pop):
+        return None
+    cold = w[["pos", "poz"]].fillna(0).sum(axis=1).clip(0, 100).mean() / 100
+    return {"run": runs.max(), "temp": float(w["tmp"].mean()), "wind": float(w["wsp"].mean() * 1.151),
+            "rain": pop * (1 - cold), "snow": pop * cold}
+
+
+def build_mos(g: pd.DataFrame, events: dict | None = None, workers: int = 3) -> pd.DataFrame:
+    """The archived day-before forecast for every finished open-air game in g that MOS_TABLE lacks, added to it. A
+    game takes the nearest of its stations (up to three) that has a forecast for it; a game none has keeps no row."""
+    from concurrent.futures import ThreadPoolExecutor
+    old = pd.read_parquet(MOS_TABLE) if MOS_TABLE.exists() else pd.DataFrame(columns=MOS_COLS)
+    v = venue_info(g, events)
+    todo = v[v["home_pts"].notna() & ~v["indoor"] & ~v["event_id"].astype(str).isin(set(old["event_id"].astype(str)))]
+    if not len(todo):
+        return old
+    cur = current_season()
+    got: dict[str, dict] = {}
+    cache: dict = {}
+
+    def load(key):
+        st, season = key
+        try:
+            return key, mos(st, season, refresh=season >= cur)
+        except Exception as e:
+            print(f"  forecast archive {st} {season}: {e}")
+            return key, None
+    for k in range(3):
+        left = todo[[str(e) not in got and len(n) > k for e, n in zip(todo["event_id"], todo["near"])]]
+        if not len(left):
+            break
+        keys = sorted({(n[k], int(s_)) for n, s_ in zip(left["near"], left["season"])} - set(cache))
+        with ThreadPoolExecutor(workers) as ex:
+            cache.update(dict(ex.map(load, keys)))
+        for r in left.itertuples(index=False):
+            m = cache.get((r.near[k], int(r.season)))
+            if m is None or not len(m):
+                continue
+            t = pd.Timestamp(r.date)
+            x = mos_summary(m, t.tz_convert("UTC") if t.tzinfo else t.tz_localize("UTC"))
+            if x:
+                got[str(r.event_id)] = {"event_id": str(r.event_id), "station": r.near[k], **x}
+    new = pd.DataFrame(list(got.values()), columns=MOS_COLS)
+    out = pd.concat([old, new], ignore_index=True).drop_duplicates("event_id", keep="last").astype({"event_id": str})
+    MOS_TABLE.parent.mkdir(parents=True, exist_ok=True)
+    out.to_parquet(MOS_TABLE, index=False)
+    return out
+
+
 # ------------------------------------------------------------------ venues
 def venue_info(g: pd.DataFrame, events: dict[int, list[dict]] | None = None) -> pd.DataFrame:
     """Per game: location, roof (indoor), nearest station and its elevation. ESPN's schedule flags indoor venues;
@@ -385,9 +497,11 @@ def features(w: pd.DataFrame) -> pd.DataFrame:
 
 
 def game_weather(games: pd.DataFrame, events: dict | None = None, offline: bool = False) -> pd.DataFrame:
-    """Kickoff conditions for every game: what the station recorded for finished games, the forecast for games
-    within FORECAST_DAYS, and the venue's normals otherwise (or when a station has no record). One row per game with
-    event_id, indoor, elev, temp, wind, rain, snow and source (observed, forecast, normal or indoor)."""
+    """Kickoff conditions for every game, as model inputs: for finished games the archived day-before forecast
+    (build_mos), for games within FORECAST_DAYS the current forecast, and the venue's normals otherwise. One row per
+    game with event_id, indoor, elev, temp, wind, rain, snow and source (archive, observed, forecast, normal or
+    indoor; "observed" means no archived forecast, so the inputs are halfway between the normals and the record),
+    plus obs_temp, obs_wind, obs_rain and obs_snow, what the station recorded, which the site shows."""
     done = games[games["home_pts"].notna()]
     if offline or not len(done):
         tab = pd.read_parquet(TABLE) if TABLE.exists() else pd.DataFrame(columns=COLS)
@@ -414,9 +528,28 @@ def game_weather(games: pd.DataFrame, events: dict | None = None, offline: bool 
         out[f"{s}_clim"] = np.where(h["h_indoor"].to_numpy(float) > 0.5, INDOOR_TEMP, hn["temp"].to_numpy(float))
     obs = tab[tab["source"] == "observed"].astype({"event_id": str}).set_index("event_id")
     have = out["event_id"].isin(obs.index) & ~out["indoor"]
+    # what the station recorded, for the site to show; the model inputs come next
     for c in ("temp", "wind", "rain", "snow"):
-        out.loc[have, c] = out.loc[have, "event_id"].map(obs[c]).astype(float).to_numpy()
+        out["obs_" + c] = np.nan
+        out.loc[have, "obs_" + c] = out.loc[have, "event_id"].map(obs[c]).astype(float).to_numpy()
+    # a finished game's inputs are what was forecast the day before (the forecast archive), so the backtest knows no
+    # more than a forecast made before kickoff. Without an archived forecast: halfway between the venue's normals and
+    # what the station recorded.
+    arc = pd.read_parquet(MOS_TABLE).astype({"event_id": str}).set_index("event_id") if MOS_TABLE.exists() else None
+    if not offline and len(done):
+        try:
+            arc = build_mos(done, events).astype({"event_id": str}).set_index("event_id")
+        except Exception as e:   # the archive is down: carry on with what's stored
+            print(f"  forecast archive: {e!r}")
+    fc = out["event_id"].isin(arc.index) & ~out["indoor"] if arc is not None else pd.Series(False, index=out.index)
+    for c in ("temp", "wind", "rain", "snow"):
+        mid = (out.loc[have, c].astype(float) + out.loc[have, "obs_" + c]) / 2
+        out.loc[have, c] = mid.where(mid.notna(), out.loc[have, "obs_" + c])
+        if fc.any():
+            out.loc[fc, c] = out.loc[fc, "event_id"].map(arc[c]).astype(float).to_numpy()
     out.loc[have, "source"] = "observed"
+    if fc.any():
+        out.loc[fc, "source"] = "archive"
     if not offline:
         up = v["home_pts"].isna().to_numpy() & ~out["indoor"].to_numpy()
         for i in np.flatnonzero(up):
@@ -447,12 +580,15 @@ def attach(t: pd.DataFrame, gw: pd.DataFrame) -> pd.DataFrame:
     raw = pd.DataFrame({c: key.map(g[c]).to_numpy() for c in ("indoor", "elev", "temp", "wind", "rain", "snow")}, index=t.index)
     raw["indoor"] = raw["indoor"].fillna(False).astype(bool)
     f = features(raw)
-    drop = WX + MATCHUP + ["wx_" + c for c in ("indoor", "temp", "wind", "rain", "snow", "source")] + ["a_clim", "b_clim"]
+    drop = (WX + MATCHUP + ["wx_" + c for c in ("indoor", "temp", "wind", "rain", "snow", "source")] + ["a_clim", "b_clim"]
+            + ["wxo_" + c for c in ("temp", "wind", "rain", "snow")])
     t = t.drop(columns=[c for c in drop if c in t])
     t = pd.concat([t, f], axis=1)
     for c in ("indoor", "temp", "wind", "rain", "snow"):
         t["wx_" + c] = raw[c].to_numpy()
     t["wx_source"] = key.map(g["source"]).to_numpy()
+    for c in ("temp", "wind", "rain", "snow"):        # what the station recorded (shown on the site, never an input)
+        t["wxo_" + c] = key.map(g["obs_" + c]).to_numpy(float) if "obs_" + c in g else np.nan
     for s in ("a", "b"):
         t[f"{s}_clim"] = key.map(g[f"{s}_clim"]).to_numpy(float) if f"{s}_clim" in g else np.nan
     if all(f"{s}_{c}_{k}" in t for s in "ab" for p in ("", "p_") for c in (f"{p}pass", f"{p}rush") for k in "od"):

@@ -200,7 +200,9 @@ Three things changed on the site.
 
 The totals model in both leagues takes the conditions as inputs: roof, temperature, wind, rain, snow, and elevation.
 It turns a game's predicted margin into predicted final scores, so those move with the weather. A finished game uses
-the weather the nearest station recorded. A game in the coming week uses the hourly forecast for its kickoff window.
+the weather the nearest station recorded. (Since December 2026 a finished game's inputs are the forecast made the
+day before, so the models learn only what a forecast could know; `research/review.md`. The site still shows what was
+recorded.) A game in the coming week uses the hourly forecast for its kickoff window.
 A later game, or one outside the US, uses the venue's normal weather for that date and time of day.
 
 The college linear game model adds the two weather inputs above: each team's cold or heat shock against its home

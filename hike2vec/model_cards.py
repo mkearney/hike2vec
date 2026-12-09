@@ -313,9 +313,6 @@ def limits_edge(c: Ctx):
             weak.append(f"{label} {lo} to {hi}")
     out = ("It's fit on closing lines, but picks lock 48 hours before kickoff at the line posted then. The bets are "
            "simulated; no money is involved.")
-    if _edge(c, "total"):
-        out += (" The totals backtest uses the weather that happened, which a line set before kickoff couldn't know, "
-                "so b for totals is likely too high.")
     if weak:
         out = (f"The 95 percent interval for b includes zero: {', '.join(weak)}. " if len(weak) == 1 else
                f"The 95 percent intervals for b include zero: {', '.join(weak)}. ") + out
@@ -514,6 +511,8 @@ GAMES = {"nfl": "Every NFL game since 2009", "cfb": "Every Division I game (FBS 
 RATINGS = {"nfl": "Every NFL game since 2008", "cfb": "Every Division I game since 2008"}
 NEW_NFL, NEW_CFB = ("new", "2026-11-26", NFL, "First release."), ("new", "2026-11-27", CFB, "First release.")
 RECENT = ("minor", "2026-11-27", NFL, "Recent seasons count more in training (0.8 per season back).")
+WX_FORECAST_CFB = ("minor", "2026-12-08", CFB, "Past games use the day-before weather forecast instead of the weather "
+                   "that happened, which no forecast made before kickoff could know.")
 LEVEL_FIX = ("patch", "2026-12-08", CFB, "A team that moved up from FCS starts each of its FCS seasons at the FCS "
              "level. It used to get its current level in every season, which the backtest couldn't have known.")
 
@@ -532,7 +531,9 @@ CARDS = [
      "trained": ("run", "game_models", "weight and σ re-picked at the monthly retrain"),
      "changes": [NEW_NFL, NEW_CFB,
                  ("patch", "2026-12-08", ALL, "A game's stored forecast is the last one made before kickoff. Runs "
-                  "during a game used to replace it, so a finished game often showed the season-ahead forecast.")]},
+                  "during a game used to replace it, so a finished game often showed the season-ahead forecast."),
+                 ("minor", "2026-12-08", ALL, "A refresh about an hour before kickoff stores each game's forecast after "
+                  "the last injury news.")]},
 
     {"id": "network", "group": "game", "leagues": ALL, "name": "Matchup network",
      "purpose": "Predicts the margin from both teams' full feature vectors, so it can find interactions.",
@@ -563,8 +564,9 @@ CARDS = [
                                "season, whether a team's playoff seed is already settled.")),
      "perf": perf_backtest("linear"),
      "eval": lambda c: game_eval(c, "linear", SEASON_AHEAD),
-     "limits": lambda c: ("Effects add in straight lines, so style matchups are limited to the wind terms. The backtest "
-                          "uses the weather that happened; live forecasts use a forecast or the venue's normal weather."
+     "limits": lambda c: ("Effects add in straight lines, so style matchups are limited to the wind terms. Past games "
+                          "use the weather forecast from the day before; games more than a week out use the venue's "
+                          "normal weather."
                           if c.lg == "cfb" else
                           "Effects add in straight lines, so no style matchups. Weather, roofs, altitude, and how far a "
                           "team is from its home climate were tested as inputs and didn't make forecasts better. "
@@ -579,7 +581,8 @@ CARDS = [
                   "whether a team's seed is settled (those teams did about 7 points worse than forecast)."),
                  ("minor", "2026-12-07", CFB, "Recruiting talent over the last four classes is an input."),
                  ("patch", "2026-12-08", NFL, "Roster value counts the last year of each contract extension. It used "
-                  "to drop it, so about 15 well-paid players a season counted at a minimum salary.")]},
+                  "to drop it, so about 15 well-paid players a season counted at a minimum salary."),
+                 WX_FORECAST_CFB]},
 
     {"id": "total", "group": "game", "leagues": ALL, "name": "Total points model",
      "purpose": "Predicts the combined score, which turns the margin into predicted final scores.",
@@ -590,12 +593,15 @@ CARDS = [
                   "and elevation."),
      "perf": perf_total,
      "eval": lambda c: game_eval(c, "linear", SEASON_AHEAD),
-     "limits": ("No pace or betting total as inputs. Past games use the weather recorded at the nearest airport. Games "
-                "in the coming week use a forecast, and later games the venue's normal weather for that date."),
+     "limits": ("No pace or betting total as inputs. Past games use what the weather service forecast the day before "
+                "for the nearest airport, so the backtest knows no more than a forecast could. Games in the coming week "
+                "use the current forecast, and later games the venue's normal weather for that date."),
      "inputs": ["adjusted", "ep"],
      "trained": ("run", "game_models", "retrained monthly"),
      "changes": [NEW_NFL, NEW_CFB, RECENT,
-                 ("minor", "2026-12-05", ALL, "Roof, temperature, wind, rain, snow, and elevation are inputs.")]},
+                 ("minor", "2026-12-05", ALL, "Roof, temperature, wind, rain, snow, and elevation are inputs."),
+                 ("minor", "2026-12-08", ALL, "Past games use the day-before weather forecast instead of the weather "
+                  "that happened, which no forecast made before kickoff could know.")]},
 
     {"id": "rest", "group": "game", "leagues": NFL, "name": "Locked-seed rest flag",
      "purpose": "Marks teams with nothing left to play for in the last regular-season week, since they often rest starters.",

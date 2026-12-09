@@ -70,7 +70,7 @@ def test_stale_results_name_the_newer_version(tmp_path):
     ep = {"name": "Expected points (EPA)", "v": "1.0.1", "date": "2026-12-08"}
     assert b["qb"]["stale"] == ep
     assert b["linear"]["stale"] == {"name": None, "v": "1.2.1", "date": "2026-12-08"}
-    assert b["blend"]["stale"] == {"name": None, "v": "1.0.1", "date": "2026-12-08"}
+    assert b["blend"]["stale"] == {"name": None, "v": "1.1.0", "date": "2026-12-08"}
     (a / "runs.json").write_text(json.dumps({"game_backtest": "2026-12-07"}))
     b = {m["id"]: m for m in MC.build("nfl", tmp_path)["models"]}
     assert b["qb"]["stale"]["date"] == b["linear"]["stale"]["date"] == "2026-12-08"
