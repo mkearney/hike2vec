@@ -73,7 +73,8 @@ document.addEventListener("click", (e) => {
 async function route() {
   hideTip();
   leave();   // a live view stops its updates
-  await freshData();
+  const fresh = freshData();
+  if (VERSION !== null) await fresh;   // the first view has nothing older to replace, so it doesn't wait for the check
   const h = location.hash.replace(/^#\/?/, "") || "ratings";
   const [path, query] = h.split("?");
   const [name, arg, arg2] = path.split("/");
