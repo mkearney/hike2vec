@@ -20,7 +20,7 @@ function statusLine(G) {
   if (/END_PERIOD/.test(t.name || "")) return `End of the ${ord(G.q)}`;
   return `${G.q >= 5 ? qName(G.q) : `${ord(G.q)} quarter`} · ${esc(st.displayClock || "")}`;
 }
-const FOOTBALL = `<svg class="poss" viewBox="0 0 20 12" aria-hidden="true"><ellipse cx="10" cy="6" rx="9" ry="5.2"/><path d="M6.5 6h7M8.2 4.6v2.8M10 4.6v2.8M11.8 4.6v2.8"/></svg>`;
+const FOOTBALL = art("ball");   // the logo's football (hike2vec/brand.py), beside the team that has it
 function heroSide(G, t) {
   const to = G.state === "in" && isNum(t.used) && !(CFB && G.q >= 5) ? clamp(toCap(G.q) - t.used, 0, 3) : null;
   const name = t.site ? `<a href="#/team/${slugify(t.site.team)}">${esc(t.nick)}</a>` : esc(t.nick);
