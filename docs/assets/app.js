@@ -17,6 +17,7 @@ import { viewPlayoffs } from "./js/playoffs.js";
 import { viewProspects } from "./js/prospects.js";
 import { resetModel } from "./js/model.js";
 import { viewMatchup } from "./js/matchup.js";
+import { viewTrades } from "./js/trades.js";
 import { viewGames } from "./js/games.js";
 import { viewRecord } from "./js/record.js";
 import { viewGame } from "./js/game.js";
@@ -35,7 +36,7 @@ $("#theme").addEventListener("click", () => {
 });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", relogo);
 const routes = { ratings: viewRatings, team: viewTeam, players: viewPlayers, player: viewPlayer, playoffs: viewPlayoffs, prospects: viewProspects,
-  matchup: viewMatchup, games: viewGames, game: viewGame, record: viewRecord, styles: viewStyles, method: viewMethod };
+  matchup: viewMatchup, trades: viewTrades, games: viewGames, game: viewGame, record: viewRecord, styles: viewStyles, method: viewMethod };
 const NAV = { team: "ratings", player: "players", game: "games" };
 // the data on the server changes after every final. An open page keeps what it loaded, so before each view it
 // checks the stamp the pipeline writes last (version.json) and starts over with fresh data when it has changed.
@@ -86,7 +87,7 @@ async function route() {
     nav.scrollLeft += on.getBoundingClientRect().left - nav.getBoundingClientRect().left - (nav.clientWidth - on.offsetWidth) / 2;
   }
   const fn = routes[name] || viewRatings;
-  const sec = { ratings: "Ratings", players: "Players", prospects: "Prospects", playoffs: CFB ? "CFP" : "Playoffs", matchup: "Matchups", games: "Games", record: "Track record", styles: "Styles", method: "Method" }[name];
+  const sec = { ratings: "Ratings", players: "Players", prospects: "Prospects", playoffs: CFB ? "CFP" : "Playoffs", matchup: "Matchups", trades: "Trades", games: "Games", record: "Track record", styles: "Styles", method: "Method" }[name];
   document.title = [name === "team" && arg ? decodeURIComponent(arg).replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : sec, LG, "hike2vec"].filter(Boolean).join(" · ");
   app.innerHTML = `<div class="loading">${art("mark")}<span>Loading…</span></div>`;
   try {

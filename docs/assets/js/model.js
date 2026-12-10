@@ -32,8 +32,9 @@ function linX(A, B, home, playoff, wk) {
   for (const n of MODEL.lin.names.slice(x.length)) x.push(extra[n] ?? 0);
   return x;
 }
-function predict(a, b, site, playoff) {
-  const A = { ...VEC.teams[a] }, B = { ...VEC.teams[b] };
+// over: team -> vector, in place of the published one (the Trades page's teams after a trade)
+function predict(a, b, site, playoff, over = null) {
+  const A = { ...((over && over[a]) || VEC.teams[a]) }, B = { ...((over && over[b]) || VEC.teams[b]) };
   const home = site === "a" ? 1 : site === "b" ? -1 : 0;
   const dist = miles(VEC.loc[a], VEC.loc[b]) / 1000;
   A.travel = site === "b" ? dist : 0; B.travel = site === "a" ? dist : 0;
@@ -60,4 +61,6 @@ function predict(a, b, site, playoff) {
   return { margin, p: Phi(margin / MODEL.sigma), total, grp, A, B };
 }
 
-export { MODEL, loadModel, resetModel, predict };
+const teamVec = (t) => ({ ...VEC.teams[t] });
+
+export { MODEL, loadModel, resetModel, predict, teamVec };

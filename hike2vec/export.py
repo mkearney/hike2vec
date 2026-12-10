@@ -388,6 +388,15 @@ def publish(st: dict):
 
     # ---------------------------------------------------------------- players
     pl = _players(st, key, TM)
+    if not COLLEGE:   # the Trades tab: rosters, contracts, and quarterback values (trades.py)
+        try:
+            from . import trades
+            rost = pd.DataFrame(st["rosters"] if st.get("rosters") else espn.rosters(list(key)))
+            rost["team"] = rost["team_id"].map(key)
+            write("trades.json", trades.build(S, rost.dropna(subset=["team"]), pl.rename(columns={"id": "athlete_id"}), rows,
+                                              lambda pid: st["book"].value(pid, S)[0]))
+        except Exception as e:   # extra, like the prospects board: a failure here shouldn't stop the rest
+            log(f"  trades skipped: {e!r}")
     # ---------------------------------------------------------------- teams
     _teams(st, key, TM, rows, results, upcoming, PH, pl, sty)
     # ---------------------------------------------------------------- college: NFL draft prospects

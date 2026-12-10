@@ -907,3 +907,64 @@ h3.def { width: fit-content; text-underline-offset: 4px; }
   .fd-names { font-size: 13.5px; }
   .fd-names .logo { width: 22px; height: 22px; }
 }
+
+/* ---------------------------------------------------------------- trades (NFL) */
+.tr-board { display: flex; align-items: stretch; gap: 10px; }
+.tr-team { flex: 1 1 0; min-width: 0; padding: 0 0 14px; border-top: 3px solid var(--tc, var(--accent)); display: flex; flex-direction: column; }
+.tr-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px; }
+.tr-head .logo { width: 34px; height: 34px; }
+.tr-head select { flex: 1; min-width: 0; border: 0; background: transparent; font-size: 19px; font-weight: 700; letter-spacing: -.02em; padding: 2px 4px; cursor: pointer; }
+.tr-head select:hover { background: var(--surface-2); }
+.tr-swap { flex: none; width: 28px; display: grid; place-items: center; color: var(--text-3); }
+.tr-swap svg, .tr-add svg, .tr-x svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tr-add { flex: none; width: 84px; font: inherit; font-size: 13px; color: var(--text-3); background: transparent; border: 1.5px dashed var(--border); border-radius: var(--radius);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: pointer; }
+.tr-add:hover { color: var(--text); border-color: var(--text-3); }
+.tr-list { list-style: none; margin: 0; padding: 0 8px; }
+.tr-asset, .tr-opt { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto 62px 30px 22px; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 10px; }
+.tr-asset + .tr-asset { border-top: 1px solid var(--border); border-radius: 0; }
+.tr-hs { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; background: var(--surface-2); }
+.tr-pk { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--text-2); font-size: 14px; }
+.tr-nm { display: grid; min-width: 0; line-height: 1.25; }
+.tr-nm > :first-child { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.tr-sub { font-size: 12px; color: var(--text-3); }
+.tr-num { font-variant-numeric: tabular-nums; text-align: right; font-size: 13.5px; }
+.tr-imp { font-variant-numeric: tabular-nums; font-size: 12.5px; border-radius: 6px; padding: 2px 6px; min-width: 38px; text-align: right; }
+.tr-imp.none { color: var(--text-3); text-align: center; }
+.tr-to, .tr-x { width: 28px; height: 28px; padding: 0; border: 0; background: transparent; border-radius: 8px; display: grid; place-items: center; color: var(--text-3); cursor: default; position: relative; }
+.tr-to .logo { width: 22px; height: 22px; }
+.tr-to::before { content: ""; position: absolute; left: -7px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border: solid var(--text-3); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
+.tr-to.cyc, .tr-x { cursor: pointer; }
+.tr-to.cyc:hover, .tr-x:hover { background: var(--surface-2); color: var(--text); }
+.tr-x { width: 22px; height: 22px; }
+.tr-x svg { width: 15px; height: 15px; }
+.tr-head .tr-x { margin-left: auto; }
+.tr-adder { position: relative; margin: 8px 16px 0; }
+.tr-adder input { width: 100%; }
+.tr-opts { display: none; position: absolute; z-index: 10; left: 0; right: 0; top: 100%; margin-top: 4px; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; box-shadow: var(--shadow-lg, 0 10px 30px rgba(0, 0, 0, .12)); max-height: 340px; overflow: auto; padding: 4px; }
+.tr-opts.open { display: block; }
+.tr-opt { grid-template-columns: minmax(0, 1fr) auto 62px; cursor: pointer; }
+.tr-opt:hover { background: var(--surface-2); }
+.tr-picks { display: grid; gap: 6px; margin: 12px 16px 0; }
+.tr-picks > div { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.tr-y { font-size: 12px; font-weight: 600; color: var(--text-3); width: 38px; }
+.tr-chip { font: inherit; font-size: 12.5px; font-weight: 600; width: 27px; height: 27px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface);
+  color: var(--text-2); cursor: pointer; padding: 0; font-variant-numeric: tabular-nums; }
+.tr-chip:hover { border-color: var(--tc, var(--accent)); color: var(--text); }
+.tr-chip.on { background: var(--tc, var(--accent)); border-color: var(--tc, var(--accent)); color: var(--tc-on, #fff); }
+.tr-got { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 16px 0; padding-top: 12px; border-top: 1px dashed var(--border); }
+.tr-gi { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 550; padding: 3px 10px 3px 4px; border-radius: 999px; background: var(--surface-2); }
+.tr-gi .logo { width: 18px; height: 18px; }
+.tr-out:empty { display: none; }
+.tr-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 16px 0; }
+.tr-tiles .tile { background: var(--surface-2); border: 0; }
+.tr-tiles .v.up, .tr-tiles .mv.up { color: var(--good); }
+.tr-tiles .v.dn, .tr-tiles .mv.dn { color: var(--bad); }
+@media (max-width: 760px) {
+  .tr-board { flex-direction: column; gap: 6px; }
+  .tr-swap { width: auto; height: 22px; }
+  .tr-swap svg { transform: rotate(90deg); }
+  .tr-add { width: auto; flex-direction: row; padding: 12px; }
+  .tr-asset { grid-template-columns: 32px minmax(0, 1fr) auto 56px 30px 22px; gap: 6px; }
+}

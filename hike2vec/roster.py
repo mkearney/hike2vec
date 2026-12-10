@@ -64,7 +64,11 @@ def _file(tag: str, name: str, fresh: bool) -> str:
 
 def shares() -> pd.DataFrame:
     """Each player's contract share of the cap for each season it covers (gsis_id, season, share)."""
-    c = pd.read_parquet(_file("contracts", "historical_contracts.parquet", fresh=True), columns=["gsis_id", "contract_history"])
+    return shares_from(pd.read_parquet(_file("contracts", "historical_contracts.parquet", fresh=True), columns=["gsis_id", "contract_history"]))
+
+
+def shares_from(c: pd.DataFrame) -> pd.DataFrame:
+    """shares() for a contracts table already loaded (gsis_id, contract_history)."""
     rows = []
     for gid, hist in zip(c["gsis_id"], c["contract_history"]):
         if not isinstance(gid, str) or hist is None:

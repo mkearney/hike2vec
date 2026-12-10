@@ -78,4 +78,4 @@ function fieldCard(A, B, r) {
     <h3 class="fd-grp">Forecast</h3>${forecast}<h3 class="fd-grp">On the field</h3>${floor}</div></div>`;
 }
 
-export { viewMatchup };
+export { viewMatchup, strip };

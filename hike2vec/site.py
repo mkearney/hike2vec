@@ -53,7 +53,7 @@ def module_preloads(root: str) -> str:
 # back) instead of after the modules load. data.js get() takes these responses. Team pages also need teams/<slug>.json.
 EARLY_FILES = {"ratings": ["style.json"], "team": ["style.json"], "styles": ["style.json"], "players": ["players.json"],
                "player": ["players.json"], "prospects": ["prospects.json"], "playoffs": ["playoffs.json"],
-               "matchup": ["model.json", "vectors.json"], "games": ["games.json"], "game": ["games.json", "live_model.json"]}
+               "matchup": ["model.json", "vectors.json"], "trades": ["trades.json", "model.json", "vectors.json"], "games": ["games.json"], "game": ["games.json", "live_model.json"]}
 EARLY_DATA = ('''
   <script>
     (() => {
@@ -181,13 +181,14 @@ LEAGUES = {
 PRO_LEAGUES = ("nfl",)
 COLLEGE_LEAGUES = ("cfb",)
 NAV = [("ratings", "Ratings"), ("players", "Players"), ("prospects", "Prospects"), ("playoffs", "Playoffs"),
-       ("matchup", "Matchups"), ("games", "Games"), ("record", "Track record"), ("styles", "Styles"), ("method", "Method")]
+       ("matchup", "Matchups"), ("trades", "Trades"), ("games", "Games"), ("record", "Track record"), ("styles", "Styles"), ("method", "Method")]
 AVG_TEAM = {"nfl": "an average NFL team", "cfb": "an average FBS team"}
 
 
 def nav(league: str) -> str:
     rename = {"playoffs": "CFP"} if league in COLLEGE_LEAGUES else {}
-    skip = set() if league in COLLEGE_LEAGUES else {"prospects"}       # NFL draft prospects live on the college side
+    # NFL draft prospects live on the college side; trades are for the pros
+    skip = {"trades"} if league in COLLEGE_LEAGUES else {"prospects"}
     return "\n".join(f'        <a href="#/{k}" data-route="{k}">{rename.get(k, v)}</a>' for k, v in NAV if k not in skip)
 
 
