@@ -867,13 +867,14 @@ h3.def { width: fit-content; text-underline-offset: 4px; }
 }
 
 /* Matchups: edges. Each row is a strip of field between two goalposts; the football sits nearer the team it favors */
-.fd-card { --turf: color-mix(in srgb, #4f9a4c 20%, var(--surface)); --turf-2: color-mix(in srgb, #4f9a4c 25%, var(--surface)); --chalk: color-mix(in srgb, #fff 70%, var(--turf)); }
-:root[data-theme="dark"] .fd-card { --chalk: color-mix(in srgb, #fff 28%, var(--turf)); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .fd-card { --chalk: color-mix(in srgb, #fff 28%, var(--turf)); } }
+.fd-card { --turf: color-mix(in srgb, #4f9a4c 20%, var(--surface)); --turf-2: color-mix(in srgb, #4f9a4c 25%, var(--surface)); --chalk: color-mix(in srgb, #fff 70%, var(--turf)); --fifty: #fff; }
+:root[data-theme="dark"] .fd-card { --chalk: color-mix(in srgb, #fff 28%, var(--turf)); --fifty: color-mix(in srgb, #fff 60%, var(--turf)); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .fd-card { --chalk: color-mix(in srgb, #fff 28%, var(--turf)); --fifty: color-mix(in srgb, #fff 60%, var(--turf)); } }
 .fd { max-width: 880px; margin: 0 auto; }
 .fd-head, .fd-row { display: grid; grid-template-columns: 180px minmax(0, 1fr); align-items: center; }
-.fd-names { display: flex; justify-content: space-between; padding: 0 2px; font-size: 13px; font-weight: 700; }
-.fd-names span { display: flex; gap: 7px; align-items: center; }
+.fd-names { display: flex; justify-content: space-between; align-items: center; padding: 0 4px 2px; font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
+.fd-names span { display: flex; gap: 8px; align-items: center; }
+.fd-names .logo { width: 26px; height: 26px; }
 .fd-names .a { color: var(--ta-ink, var(--accent-ink)); }
 .fd-names .b { color: var(--tb-ink, var(--hot)); }
 .fd-grp { margin: 14px 0 2px; }
@@ -888,7 +889,7 @@ h3.def { width: fit-content; text-underline-offset: 4px; }
 .fd-field { position: relative; height: 32px; margin-bottom: 2px; overflow: hidden; border-radius: 3px; background: var(--turf); }
 .fd-field .yards { left: 9%; right: 9%; top: 0; bottom: 0;
   background: repeating-linear-gradient(90deg, var(--chalk) 0 1.5px, transparent 1.5px 10%), repeating-linear-gradient(90deg, var(--turf) 0 10%, var(--turf-2) 10% 20%); }
-.fd-field::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--chalk); }
+.fd-field::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 3.5px; margin-left: -1.75px; background: var(--fifty); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 20%, transparent); }
 .fd-field > i { position: absolute; pointer-events: none; }
 .fd-field .ez { top: 0; bottom: 0; width: 9%; }
 .fd-field .ez.a { left: 0; background: color-mix(in srgb, var(--ta, var(--accent)) 45%, var(--turf)); border-right: 2px solid var(--chalk); }
@@ -903,5 +904,6 @@ h3.def { width: fit-content; text-underline-offset: 4px; }
   .fd-head, .fd-row { grid-template-columns: minmax(0, 1fr); }
   .fd-head .fd-lab { display: none; }
   .fd-row .fd-lab { font-size: 12.5px; font-weight: 500; color: var(--text-2); padding: 4px 0 0; text-align: center; }
-  .fd-names { font-size: 12px; }
+  .fd-names { font-size: 13.5px; }
+  .fd-names .logo { width: 22px; height: 22px; }
 }
