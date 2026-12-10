@@ -4,8 +4,8 @@ The logo is the bracket mark (a football between vector brackets) followed by th
 JetBrains Mono ExtraBold, with a leather-brown 2. It is hoop2vec's logo with the ball swapped. Both halves are SVG
 paths (the letters are the font's own outlines), so the logo is identical everywhere, needs no web font, and never
 shifts while fonts load. The mark also stands alone (favicon, app icons, loading state, home hero). Spot art: Seam
-Vector (ratings: the ball's seam runs on into an arrow), Play Call (the matchup model: O's, X's and routes), Pass Arc
-(forecasts: a pass toward the goalposts) and Style Ball (team identities scattered in a football-shaped space).
+Vector (ratings: an arrow leaves the ball's nose), Play Call (the matchup model: O's, X's and routes), Pass Arc
+(forecasts: a pass toward the goalposts) and Style Ball (team identities scattered across the ball).
 
 Inline SVGs carry no colors of their own: classes map to theme tokens in style.css (``.art .f-ink`` etc.), so every
 mark follows the light/dark theme. The ball's gradient is defined once per page, inside the logo, and every mark on
@@ -154,12 +154,28 @@ BALL_GRADIENT = ('<linearGradient id="h2v-ball" x1="0" y1="0" x2="0" y2="1">'
                  f'<stop class="ball-lo" offset="1" stop-color="{BALL_LO}"/></linearGradient>')
 
 
-def _mark_shapes() -> str:
-    return (f'<path class="f-ink" d="{BRACKETS}"/>'
-            f'<path class="f-orb" d="{FOOTBALL}" fill="url(#h2v-ball) {BRAND}"/>'
+def _ball_shapes() -> str:
+    return (f'<path class="f-orb" d="{FOOTBALL}" fill="url(#h2v-ball) {BRAND}"/>'
             f'<path class="f-lace" d="{STRIPES}"/>'
             f'<path class="s-lace" d="{LACES}" fill="none" stroke-width="{_n(LACE_W)}" stroke-linecap="round"/>'
             f'<path class="s-lace" d="{STITCH}" fill="none" stroke-width="{_n(STITCH_W)}" stroke-linecap="round"/>')
+
+
+def _mark_shapes() -> str:
+    return f'<path class="f-ink" d="{BRACKETS}"/>' + _ball_shapes()
+
+
+def _ball(cx: float, cy: float, w: float, turn: float = 0) -> str:
+    """The logo's football without the brackets, w units long, centred at (cx, cy) and turned ``turn`` degrees:
+    the same gradient, stripes, and laces. Every football on the site is this one."""
+    rot = f" rotate({_n(turn)})" if turn else ""
+    return f'<g transform="translate({_r(cx)} {_r(cy)}){rot} scale({_n(w / (2 * FB_A))})">{_ball_shapes()}</g>'
+
+
+def ball(cls: str = "poss") -> str:
+    """The logo's football alone, for inline use (who has the ball in a live game)."""
+    return _paint(f'<svg class="art {cls}" viewBox="-56 -36 112 72" width="16" height="10.3" aria-hidden="true">'
+                  f'{_ball_shapes()}</svg>')
 
 
 def mark(cls: str = "brand-mark") -> str:
@@ -236,28 +252,10 @@ def favicon() -> str:
     return "data:image/svg+xml," + svg.replace("#", "%23")
 
 
-def _fb(cx: float, cy: float, w: float, cls: str = "f-ball", laces: str = "s-cut", lw: float = 1.6) -> str:
-    """A small horizontal football centered at (cx, cy), w wide."""
-    h = w * 0.36
-    x0, x1 = cx - w / 2, cx + w / 2
-    k = w * 0.17
-    out = (f'<path class="{cls}" d="M{_r(x0)} {_r(cy)}C{_r(x0 + k)} {_r(cy - h)} {_r(x1 - k)} {_r(cy - h)} {_r(x1)} {_r(cy)}'
-           f'C{_r(x1 - k)} {_r(cy + h)} {_r(x0 + k)} {_r(cy + h)} {_r(x0)} {_r(cy)}Z"/>')
-    if laces:
-        s = w * 0.11
-        out += (f'<path class="{laces}" d="M{_r(cx - 2.2 * s)} {_r(cy)}H{_r(cx + 2.2 * s)}'
-                + "".join(f'M{_r(cx + d * s)} {_r(cy - s)}V{_r(cy + s)}' for d in (-1.5, -0.5, 0.5, 1.5))
-                + f'" fill="none" stroke-width="{lw}" stroke-linecap="round"/>')
-    return out
-
-
 # ------------------------------------------------------------------ spot illustrations (120 x 120)
 def _vector() -> str:
-    """Ratings: a football whose seam runs on into a vector arrow."""
-    return ('<path class="f-ball" d="M8 60C21 31 75 31 88 60C75 89 21 89 8 60Z"/>'
-            '<path class="s-cut" d="M30 50V70M38 50V70M46 50V70M54 50V70" fill="none" stroke-width="4" stroke-linecap="round"/>'
-            '<path class="s-cut" d="M20 43Q26 60 20 77M76 43Q70 60 76 77" fill="none" stroke-width="3"/>'
-            '<path class="s-ink" d="M24 60H104" stroke-width="5" stroke-linecap="round"/>'
+    """Ratings: the ball, with a vector arrow leaving its nose."""
+    return (_ball(44, 60, 76) + '<path class="s-ink" d="M86 60H104" stroke-width="5" stroke-linecap="round"/>'
             '<path class="f-ink s-ink" d="M99 49L113 60L99 71Z" stroke-width="3" stroke-linejoin="round"/>')
 
 
@@ -305,16 +303,14 @@ def _arc() -> str:
         f = i / (n - 1)
         dots += f'<circle class="f-ink" cx="{_r(x)}" cy="{_r(y)}" r="{1.9 + 1.9 * f:.2f}" opacity="{0.45 + 0.55 * f:.2f}"/>'
     return (dots + '<path class="s-ink" d="M98 106V72M84 72H112M84 72V28M112 72V28" stroke-width="5" stroke-linecap="round" fill="none"/>'
-            + _fb(68, 40, 24, lw=1.6))
+            + _ball(68, 40, 30, -20))
 
 
 def _latent() -> str:
-    """Team styles: teams scattered in a football-shaped style space."""
-    pts = [(36, 52, 3.4), (52, 44, 2.6), (74, 48, 3.4), (84, 64, 2.6), (62, 74, 3.4), (40, 70, 2.6), (68, 60, 2.2)]
-    return ('<path class="f-soft s-ink" d="M8 60C21 26 99 26 112 60C99 94 21 94 8 60Z" stroke-width="2.5"/>'
-            '<path class="s-ink" d="M8 60H112M60 34V86M30 40Q37 60 30 80M90 40Q83 60 90 80" fill="none" stroke-width="2" opacity=".7"/>'
-            + "".join(f'<circle class="f-blue" cx="{x}" cy="{y}" r="{r}"/>' for x, y, r in pts)
-            + '<circle class="f-ball s-cut" cx="60" cy="60" r="7" stroke-width="2.5"/>')
+    """Team styles: teams scattered across the ball, as points in a style space."""
+    pts = [(24, 52, 3.6), (32, 72, 3), (50, 38, 3), (88, 50, 3.6), (96, 66, 3), (72, 82, 3.6)]
+    return (_ball(60, 60, 112)
+            + "".join(f'<circle class="f-ink s-cut" cx="{x}" cy="{y}" r="{r}" stroke-width="2"/>' for x, y, r in pts))
 
 
 ART = {"vector": _vector, "neural": _neural, "arc": _arc, "latent": _latent}
@@ -325,7 +321,8 @@ def art(name: str, cls: str = "spot") -> str:
 
 
 def templates() -> str:
-    return "".join(f'<template id="art-{k}">{art(k)}</template>' for k in ART) + f'<template id="art-mark">{mark("spot")}</template>'
+    return ("".join(f'<template id="art-{k}">{art(k)}</template>' for k in ART)
+            + f'<template id="art-mark">{mark("spot")}</template><template id="art-ball">{ball()}</template>')
 
 
 # ------------------------------------------------------------------ raster (share images, PNG icons)
