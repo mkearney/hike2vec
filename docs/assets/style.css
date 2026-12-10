@@ -201,6 +201,17 @@ tbody tr.xdetail:hover td { background: var(--surface-2); }
 .xd .pbar { background: var(--surface-3); }
 .rk { color: var(--text-3); font-size: 10.5px; margin-left: 3px; display: inline-block; min-width: 18px; text-align: left; }
 .heat { border-radius: 6px; padding: 2px 6px; display: inline-block; min-width: 44px; text-align: right; }
+/* contracts: surplus as a bar from a center line (right = worth more than pay), then the amount */
+#pmode { margin-left: auto; }
+.surplus { display: inline-flex; align-items: center; gap: 10px; justify-content: flex-end; }
+.surplus .num { min-width: 64px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.surplus.pos .num { color: var(--heat-pos); }
+.surplus.neg .num { color: var(--heat-neg); }
+.sbar { position: relative; width: 72px; height: 8px; border-radius: 4px; background: var(--surface-2); flex: none; }
+.sbar::after { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--border); }
+.sbar i { position: absolute; top: 0; bottom: 0; }
+.surplus.pos .sbar i { background: color-mix(in srgb, var(--heat-pos) 70%, transparent); border-radius: 0 4px 4px 0; }
+.surplus.neg .sbar i { background: color-mix(in srgb, var(--heat-neg) 70%, transparent); border-radius: 4px 0 0 4px; }
 .mv { font-size: 10.5px; margin-left: 4px; font-weight: 600; }
 .mv.up { color: var(--good); } .mv.dn { color: var(--bad); }
 .pos { color: var(--good); } .neg { color: var(--bad); }
@@ -452,6 +463,10 @@ h2.day { margin: 22px 0 10px; font-size: 16px; }
   .filters select { width: 100%; }
   .fsum { grid-column: 1 / -1; justify-content: flex-end; }
   .rownum { width: 20px; font-size: 11px; }
+  .players-table .k-hide, .sbar { display: none; }   /* contracts on a phone: player, impact, pay, years, surplus */
+  .players-table.kmode td:nth-child(2) { white-space: normal; min-width: 92px; line-height: 1.25; }
+  .players-table.kmode .surplus .num { min-width: 0; }
+  .players-table.kmode th, .players-table.kmode td { padding-left: 5px; padding-right: 5px; }
   .topbar { position: static; }       /* a phone keeps its screen for the page; the menu is a scroll away */
   .nav { margin-left: -9px; }
   .nav a { padding: 6px 9px; }
@@ -907,3 +922,5 @@ h3.def { width: fit-content; text-underline-offset: 4px; }
   .fd-names { font-size: 13.5px; }
   .fd-names .logo { width: 22px; height: 22px; }
 }
+.tile .v.kpos { color: var(--heat-pos); }
+.tile .v.kneg { color: var(--heat-neg); }
