@@ -1,6 +1,6 @@
 // The Matchups page: any two teams, anywhere.
 
-import { $, esc, fmt, sgn, pct, art } from "./util.js";
+import { $, esc, fmt, pct, ord, art } from "./util.js";
 import { app, CFB } from "./league.js";
 import { logo, tcPair } from "./colors.js";
 import { seg, onSeg, combo } from "./controls.js";
@@ -27,28 +27,52 @@ async function viewMatchup(_, params) {
 }
 function renderMatchup(st) {
   const r = predict(st.a, st.b, st.site, st.po);
-  const last = (v) => v.p_pts_o - v.p_pts_d;
-  const A = { ...TEAMS[st.a], last: last(r.A) }, B = { ...TEAMS[st.b], last: last(r.B) };
+  const A = TEAMS[st.a], B = TEAMS[st.b];
   const sa = (r.total + r.margin) / 2, sb = (r.total - r.margin) / 2;
-  const maxAbs = Math.max(3, ...r.grp.map(([, v]) => Math.abs(v)));
-  const tips = { "Team strength": "This season's and last season's ratings, Elo, and the dynamic rating", "Matchup network": "The neural network's share of the blend" };
-  const bd = r.grp.map(([l, v]) => `<div class="bd-row"><span${tips[l] ? ` class="def" title="${tips[l]}"` : ""}>${esc(l)}</span><div class="bd-bar"><span class="zero"></span><i style="${v >= 0 ? `left:50%;width:${(v / maxAbs) * 50}%;background:var(--ta, var(--accent))` : `right:50%;width:${(-v / maxAbs) * 50}%;background:var(--tb, var(--hot))`}"></i></div><span class="num">${sgn(v)}</span></div>`).join("");
-  const duel = [["Power", "power", 1, false], ["Adj. points scored", "off", 1, false], ["Adj. points allowed", "def", 1, true], ["EPA/play, offense", "epa_o", 3, false], ["EPA/play, defense", "epa_d", 3, true],
-    ["Pass EPA, offense", "pass_o", 3, false], ["Run EPA, offense", "rush_o", 3, false], ["QB value (EPA/db)", "qb_val", 3, false], ["Elo", "elo", 0, false], ["Dynamic rating", "kal", 1, false],
-    ["Last season, adj. margin", "last", 1, false]].map(([l, k, d, inv]) => {
-    const a = A[k], b = B[k], better = inv ? a < b : a > b;
-    return `<div class="duel"><span class="${better ? "best" : ""}">${fmt(a, d)}</span><span class="small muted" style="text-align:center">${l}</span><span class="r ${!better && a !== b ? "best" : ""}">${fmt(b, d)}</span></div>`;
-  }).join("");
   $("#mres").dataset.tc = tcPair(A, B, st.site === "a" ? "1" : st.site === "b" ? "2" : "");
   $("#mres").innerHTML = `
       <div class="section card"><div class="versus"><div class="side">${logo(A, "md")}<div><h2>${esc(A.name)}</h2><div class="small muted">${rec(A)} · QB ${esc(A.qb || "?")}</div></div></div>
-        <div class="score"><b>${Math.round(sa)}</b><span class="faint">–</span><b>${Math.round(sb)}</b></div>
+        <div class="score" title="${esc(r.margin >= 0 ? A.team : B.team)} by ${fmt(Math.abs(r.margin))}, total ${fmt(r.total)}"><b>${Math.round(sa)}</b><span class="faint">–</span><b>${Math.round(sb)}</b></div>
         <div class="side right"><div><h2>${esc(B.name)}</h2><div class="small muted">${rec(B)} · QB ${esc(B.qb || "?")}</div></div>${logo(B, "md")}</div></div>
-        <div class="split" style="margin-top:16px"><div style="width:${Math.max(r.p * 100, 8)}%">${pct(r.p)}</div><div style="width:${Math.max((1 - r.p) * 100, 8)}%">${pct(1 - r.p)}</div></div>
-        <p class="note" style="text-align:center"><span title="Predicted margin">${esc(A.team)} ${sgn(r.margin)}</span> · <span title="Predicted total points">total ${fmt(r.total)}</span></p></div>
-      <div class="section grid g2 top">
-        <div class="card"><h2>Where the margin comes from</h2><div class="breakdown"><div class="bd-row bd-ends"><span></span><div><span>← ${esc(B.team)}</span><span>${esc(A.team)} →</span></div><span></span></div>${bd}</div></div>
-        <div class="card"><h2>Side by side</h2>${duel}</div></div>`;
+        <div class="split" style="margin-top:16px"><div style="width:${Math.max(r.p * 100, 8)}%">${pct(r.p)}</div><div style="width:${Math.max((1 - r.p) * 100, 8)}%">${pct(1 - r.p)}</div></div></div>
+      ${fieldCard(A, B, r)}`;
+}
+
+// ---------------------------------------------------------------- edges, goal line to goal line
+// Each row is a strip of field with a goalpost at each end. The football sits nearer the team the row favors.
+// Numbers stay in the hover text.
+const POST = `<svg class="post" viewBox="0 0 24 44" aria-hidden="true"><path class="up" d="M12 42V22M3 22H21M3 22.8V2M21 22.8V2"/></svg>`;
+const BALL = `<svg class="fb" viewBox="0 0 30 18" aria-hidden="true"><ellipse class="hide" cx="15" cy="9" rx="13.5" ry="7.5"/><path class="stripe" d="M5.5 4.2Q4.6 9 5.5 13.8M24.5 4.2Q25.4 9 24.5 13.8"/>
+  <path class="lace" d="M10 9H20M11.5 7.2V10.8M14 7.2V10.8M16.5 7.2V10.8M19 7.2V10.8"/></svg>`;
+function strip(lab, f, tip) {
+  const pos = 50 - f * 38, side = f > 0.04 ? "a" : f < -0.04 ? "b" : "";
+  const trail = side ? `<i class="fd-trail ${side}" style="${f > 0 ? `left:${pos.toFixed(1)}%;right:50%` : `left:50%;right:${(100 - pos).toFixed(1)}%`}"></i>` : "";
+  return `<div class="fd-row" title="${esc(tip)}"><span class="fd-lab">${esc(lab)}</span>
+    <div class="fd-play"><span class="fd-post a">${POST}</span><span class="fd-post b">${POST}</span><div class="fd-field"><i class="yards"></i><i class="ez a"></i><i class="ez b"></i>${trail}
+      <span class="fd-shadow" style="left:${pos.toFixed(1)}%"></span><span class="fd-ball" style="left:${pos.toFixed(1)}%">${BALL}</span></div></div></div>`;
+}
+// offense against defense on one stat; both ends of the field count. hi: higher is better for the offense
+const FIELD = [["Scoring", "off", "def"], ["Passing", "pass_o", "pass_d"], ["Running", "rush_o", "rush_d"], ["Play success", "sr_o", "sr_d"]];
+const FIELD_TIP = { "Play success": "Share of plays that gain enough yards to stay on schedule" };
+function fieldCard(A, B, r) {
+  const all = RATINGS.teams, n = all.length;
+  const rank = (k, v, s) => 1 + all.filter((t) => typeof t[k] === "number" && s * (t[k] - v) > 0).length;
+  const clamp = (v) => Math.max(-1, Math.min(1, v));
+  const pts = (v) => (Math.abs(v) < 0.05 ? "No edge" : `${v > 0 ? A.team : B.team} +${fmt(Math.abs(v))} points`);
+  const TIPS = { "Team strength": "This season's and last season's ratings, Elo, and the dynamic rating", "Matchup network": "How the neural network's read of these two teams moves the line" };
+  const forecast = r.grp.map(([l, v]) => strip(l === "Matchup network" ? "Matchup model" : l, Math.abs(v) < 0.3 ? 0 : clamp(v / 8), `${TIPS[l] ? TIPS[l] + ". " : ""}${pts(v)}.`)).join("");
+  // z-scores, not percentiles, so two top teams still pull apart. Defense stats: lower is better
+  const Z = (k, v) => { const xs = all.map((t) => t[k]).filter((x) => typeof x === "number"), m = xs.reduce((a, x) => a + x, 0) / xs.length;
+    const sd = Math.sqrt(xs.reduce((a, x) => a + (x - m) ** 2, 0) / xs.length) || 1; return (v - m) / sd; };
+  const edge = (o, d, ko, kd) => Z(ko, o[ko]) + Z(kd, d[kd]);   // offense quality plus how much the defense gives up
+  const floor = FIELD.map(([l, ko, kd]) => {
+    const fav = (edge(A, B, ko, kd) - edge(B, A, ko, kd)) / 2 / 1.5;
+    const tip = `${FIELD_TIP[l] ? FIELD_TIP[l] + ". " : ""}${A.team} offense ${ord(rank(ko, A[ko], 1))}, ${B.team} defense ${ord(rank(kd, B[kd], -1))}. ${B.team} offense ${ord(rank(ko, B[ko], 1))}, ${A.team} defense ${ord(rank(kd, A[kd], -1))}. Ranks of ${n}.`;
+    return strip(l, Math.abs(fav) < 0.06 ? 0 : clamp(fav), tip);
+  }).join("");
+  return `<div class="section card fd-card"><div class="fd">
+    <div class="fd-head"><span class="fd-lab"></span><div class="fd-names"><span class="a">${logo(A, "sm")}${esc(A.team)}</span><span class="b">${esc(B.team)}${logo(B, "sm")}</span></div></div>
+    <h3 class="fd-grp">Forecast</h3>${forecast}<h3 class="fd-grp">On the field</h3>${floor}</div></div>`;
 }
 
 export { viewMatchup };
