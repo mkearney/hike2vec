@@ -4,12 +4,20 @@ import { $, esc, isNum, etTime, sgn, pct, slugify } from "./util.js";
 import { cache, CFB } from "./league.js";
 import { logo } from "./colors.js";
 
+// A file asked for twice while it loads is fetched once. The page head starts the first view's files before the modules
+// load (window.EARLY, hike2vec/site.py EARLY_DATA), and the first get() of each takes that response.
+const loading = {};
+async function load(name) {
+  const early = window.EARLY && window.EARLY[name];
+  if (early) delete window.EARLY[name];
+  const r = (early && (await early)) || (await fetch(`data/${name}`, { cache: "no-cache" }));
+  if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`);
+  return (cache[name] = await r.json());
+}
 async function get(name, optional = false) {
   if (name in cache) return cache[name];
   try {
-    const r = await fetch(`data/${name}`, { cache: "no-cache" });
-    if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`);
-    return (cache[name] = await r.json());
+    return await (loading[name] ||= load(name).finally(() => delete loading[name]));
   } catch (e) {
     if (optional) return (cache[name] = null);
     throw e;
