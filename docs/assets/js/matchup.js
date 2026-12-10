@@ -42,14 +42,20 @@ function renderMatchup(st) {
 // Each row is a strip of field with a goalpost at each end. The football sits nearer the team the row favors.
 // Numbers stay in the hover text.
 const POST = `<svg class="post" viewBox="0 0 24 44" aria-hidden="true"><path class="up" d="M12 42V22M3 22H21M3 22.8V2M21 22.8V2"/></svg>`;
-const BALL = `<svg class="fb" viewBox="0 0 30 18" aria-hidden="true"><ellipse class="hide" cx="15" cy="9" rx="13.5" ry="7.5"/><path class="stripe" d="M5.5 4.2Q4.6 9 5.5 13.8M24.5 4.2Q25.4 9 24.5 13.8"/>
-  <path class="lace" d="M10 9H20M11.5 7.2V10.8M14 7.2V10.8M16.5 7.2V10.8M19 7.2V10.8"/></svg>`;
+// the logo's football (hike2vec/brand.py), without the brackets. Stripes and laces are cut out with a mask so the
+// turf shows through, as they're cut in the page color on the logo. The fill is the logo's gradient (#h2v-ball).
+let ballN = 0;
+const BALL = () => { const id = `fbm${ballN++}`;
+  return `<svg class="fb" viewBox="-56 -48 112 96" aria-hidden="true"><mask id="${id}"><path d="M-54.8 0C-26.8 -46.4 26.8 -46.4 54.8 0C26.8 46.4 -26.8 46.4 -54.8 0Z" fill="#fff"/>
+    <path d="M-37.1 -16.37L-29.5 -22.26L-29.5 22.26L-37.1 16.37ZM37.1 -16.37L29.5 -22.26L29.5 22.26L37.1 16.37Z"/><g fill="none" stroke="#000" stroke-linecap="round"><path d="M-19.6 0H19.6" stroke-width="5"/>
+    <path d="M-16.85 -7.9V7.9M-5.6 -7.9V7.9M5.6 -7.9V7.9M16.85 -7.9V7.9" stroke-width="4.4"/></g></mask>
+    <path class="f-orb" d="M-54.8 0C-26.8 -46.4 26.8 -46.4 54.8 0C26.8 46.4 -26.8 46.4 -54.8 0Z" fill="url(#h2v-ball)" mask="url(#${id})"/></svg>`; };
 function strip(lab, f, tip) {
   const pos = 50 - f * 38, side = f > 0.04 ? "a" : f < -0.04 ? "b" : "";
-  const trail = side ? `<i class="fd-trail ${side}" style="${f > 0 ? `left:${pos.toFixed(1)}%;right:50%` : `left:50%;right:${(100 - pos).toFixed(1)}%`}"></i>` : "";
+  const trail = side ? `<i class="fd-trail ${side}" style="${f > 0 ? `left:calc(${pos.toFixed(1)}% + 14px);right:50%` : `left:50%;right:calc(${(100 - pos).toFixed(1)}% + 14px)`}"></i>` : "";
   return `<div class="fd-row" title="${esc(tip)}"><span class="fd-lab">${esc(lab)}</span>
     <div class="fd-play"><span class="fd-post a">${POST}</span><span class="fd-post b">${POST}</span><div class="fd-field"><i class="yards"></i><i class="ez a"></i><i class="ez b"></i>${trail}
-      <span class="fd-shadow" style="left:${pos.toFixed(1)}%"></span><span class="fd-ball" style="left:${pos.toFixed(1)}%">${BALL}</span></div></div></div>`;
+      <span class="fd-shadow" style="left:${pos.toFixed(1)}%"></span><span class="fd-ball" style="left:${pos.toFixed(1)}%">${BALL()}</span></div></div></div>`;
 }
 // offense against defense on one stat; both ends of the field count. hi: higher is better for the offense
 const FIELD = [["Scoring", "off", "def"], ["Passing", "pass_o", "pass_d"], ["Running", "rush_o", "rush_d"], ["Play success", "sr_o", "sr_d"]];
