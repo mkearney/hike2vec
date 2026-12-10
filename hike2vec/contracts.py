@@ -5,12 +5,12 @@ contract is the one marked active. Its average per year (APY) is the usual way t
 salary, bonuses, and cap hits move money between years. Years left counts this season. An extension starts the season
 after it's signed and runs for the years it adds, as in roster.py.
 
-Worth prices this season's play at each position's going rate. Contribution is the player's Impact (points per game
-over a backup, summed over his roles) times the share of his team's games he played. Within a position group, every
-player is paid at least a floor (about a minimum salary), and the group's pay above the floor is split in proportion
-to contribution. So a group's total worth equals its total pay, and surplus (worth minus pay) ranks contracts against
-others at the same position: a quarterback is compared with quarterbacks, not with safeties. Offensive linemen,
-kickers, and punters have no rating, so they get pay and years but no worth.
+The rating asks whether a player is playing up to his contract. Within his position group, his pay ranks him among
+everyone paid, and so does his contribution this season: Impact (points per game over a backup, summed over his
+roles) times the share of his team's games he played. The score is his contribution percentile minus his pay
+percentile, from -100 to +100. Paid like the 5th-best quarterback and playing like the 5th-best is 0, a fair deal.
+Players with a starter's contract are always rated; cheaper players once they've had a regular's role (see REGULAR).
+Offensive linemen, kickers, and punters have no rating, so they get pay and years only.
 
 Players are matched to ESPN athlete ids through nflverse's player table and this season's weekly rosters.
 """
@@ -22,11 +22,16 @@ import pandas as pd
 from .defenders import GROUP as DEF_GROUP
 from .roster import _file
 
-# position groups that set their own price; anything else gets no worth
+# position groups that rank players against each other; anything else gets no rating
 PRICE_GROUP = {"QB": "QB", "RB": "RB", "FB": "RB", "WR": "WR", "TE": "TE", **DEF_GROUP}
 ROLES = ("db", "rush", "tgt", "def")
-FLOOR_Q = 0.10            # the floor is this quantile of APY in the priced pool (about a minimum salary)
-MIN_GROUP = 15            # a group needs this many paid players to set a price
+MIN_GROUP = 15            # a group needs this many rated players to rank them
+# Who gets rated: anyone with a starter's contract (top quarter of pay in the group), and anyone else once he's had a
+# regular's role. Plays per team game: dropbacks for quarterbacks, runs plus targets for backs, targets for receivers;
+# defenders need credited plays in half their team's games. Without this, a backup who threw three passes would
+# rank as a bargain.
+TOP_PAY_Q = 0.75
+REGULAR = {"QB": 15.0, "RB": 6.0, "WR": 2.5, "TE": 2.0}
 
 
 def current(season: int) -> pd.DataFrame:
@@ -70,8 +75,10 @@ def espn_ids(season: int) -> pd.DataFrame:
 
 
 def attach(tab: pd.DataFrame, season: int) -> pd.DataFrame:
-    """Add apy, yrs, worth, and surplus (millions per year) to the players table (one row per player, ``athlete_id``,
-    ``team``, ``pos``, ``g``, and the role impacts). A failed download leaves the table as it was."""
+    """Add apy, yrs (pay per year in millions, seasons left), pay_rk and imp_rk (ranks among the paid players in the
+    position group, 1 = best paid or most impact), grp_n (how many), and score (-100 to +100) to the players table
+    (one row per player, ``athlete_id``, ``team``, ``pos``, ``g``, and the role impacts). A failed download leaves the
+    table as it was."""
     try:
         k = current(season)
     except Exception as e:
@@ -86,17 +93,28 @@ def attach(tab: pd.DataFrame, season: int) -> pd.DataFrame:
     t["yrs"] = aid.map(k["yrs"]).where(ok)
     imp = sum(t[f"{r}_imp"].fillna(0.0) for r in ROLES if f"{r}_imp" in t)
     team_g = t.groupby("team")["g"].transform("max").clip(lower=1)
-    t["_c"] = (imp * t["g"].fillna(0) / team_g).clip(lower=0.0)
-    t["_grp"] = t["pos"].map(PRICE_GROUP)
-    paid = t["apy"].notna() & t["_grp"].notna()
-    floor = float(t.loc[paid, "apy"].quantile(FLOOR_Q)) if paid.any() else 0.0
-    t["worth"] = np.nan
-    for grp, d in t[paid].groupby("_grp"):
-        if len(d) < MIN_GROUP or d["_c"].sum() <= 0:
+    t["_c"] = imp * t["g"].fillna(0) / team_g
+    grp = t["pos"].map(PRICE_GROUP)
+    col = lambda c: t[c].fillna(0) if c in t else pd.Series(0.0, index=t.index)
+    vol = {"QB": col("db_n"), "RB": col("rush_n") + col("tgt_n"), "WR": col("tgt_n"), "TE": col("tgt_n")}
+    per_g = pd.Series(np.nan, index=t.index)
+    for g_, v in vol.items():
+        m = grp == g_
+        per_g[m] = (v / team_g)[m]
+    regular = (per_g >= grp.map(REGULAR)) | (grp.isin(["DL", "LB", "DB"]) & (col("def_g") / team_g >= 0.5))
+    paid = t["apy"].notna() & grp.notna()
+    top = t["apy"] >= t[paid].groupby(grp[paid])["apy"].transform(lambda a: a.quantile(TOP_PAY_Q)).reindex(t.index)
+    paid &= regular | top
+    for c in ("pay_rk", "imp_rk", "grp_n", "score"):
+        t[c] = np.nan
+    for _, d in t[paid].groupby(grp[paid]):
+        n = len(d)
+        if n < MIN_GROUP:
             continue
-        rate = max(d["apy"].sum() - floor * len(d), 0.0) / d["_c"].sum()
-        t.loc[d.index, "worth"] = floor + rate * d["_c"]
-    t["surplus"] = t["worth"] - t["apy"]
-    n = int(t["worth"].notna().sum())
-    print(f"  contracts: {int(t['apy'].notna().sum())} paid, {n} priced (floor {floor:.2f}M)")
-    return t.drop(columns=["_c", "_grp"])
+        t.loc[d.index, "pay_rk"] = d["apy"].rank(ascending=False, method="min")
+        t.loc[d.index, "imp_rk"] = d["_c"].rank(ascending=False, method="min")
+        t.loc[d.index, "grp_n"] = n
+        # percentiles, ties averaged, so a pile of minimum salaries sits at its middle
+        t.loc[d.index, "score"] = 100 * (d["_c"].rank(pct=True) - d["apy"].rank(pct=True))
+    print(f"  contracts: {int(t['apy'].notna().sum())} paid, {int(t['score'].notna().sum())} rated")
+    return t.drop(columns=["_c"])

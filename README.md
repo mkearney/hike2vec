@@ -44,12 +44,12 @@ the site seeds every win/loss combination of the remaining games. A team with th
 flagged, and the flag is an input to the linear game model (`research/rest.md`).
 
 The NFL Players page has a Contracts view. Pay is a contract's average per year, from nflverse's copy of the
-[Over The Cap](https://overthecap.com) contract history. Worth prices this season's play at each position's going rate.
-A player's contribution is his Impact (points per game over a backup) times the share of his team's games he played.
-Every player in a position group gets at least a floor (about a minimum salary), and the group's pay above the floor
-is split by contribution. So a group's total worth equals its total pay, and surplus (worth minus pay) compares a
-quarterback with other quarterbacks. Offensive linemen, kickers, and punters have no rating, so they show pay only
-(`hike2vec/contracts.py`).
+[Over The Cap](https://overthecap.com) contract history. The Deal rating asks whether a player is playing up to his
+contract. Within his position group, he's ranked by pay and by this season's contribution: his Impact (points per
+game over a backup) times the share of his team's games he played. The score is his contribution percentile minus his
+pay percentile. Paid like the 5th-best quarterback and playing like the 5th-best is Fair. Five steps run from Overpaid
+to Bargain. Anyone with a starter's contract is rated, and cheaper players once they've had a regular's role.
+Offensive linemen, kickers, and punters have no rating, so they show pay only (`hike2vec/contracts.py`).
 
 The site's Method page has a card for every model, with its version, how it was tested, and how it did. The text and
 change logs live in `hike2vec/model_cards.py`, and the numbers come from the stored backtests. To change a model, add

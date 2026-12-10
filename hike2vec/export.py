@@ -740,9 +740,9 @@ def _players(st, key, TM) -> pd.DataFrame:
         if not COLLEGE and not pd.isna(getattr(r, "apy", np.nan)):
             d["apy"] = _r(r.apy, 2)
             d["yrs"] = int(r.yrs)
-            if not pd.isna(r.worth):
-                d["worth"] = _r(r.worth, 2)
-                d["surplus"] = _r(r.surplus, 2)
+            if not pd.isna(r.score):
+                d["k_score"] = int(round(r.score))
+                d["pay_rk"], d["imp_rk"], d["grp_n"] = int(r.pay_rk), int(r.imp_rk), int(r.grp_n)
         out.append(d)
     write("players.json", {"season": S, "players": out})
     # careers: one file per team for the players on its roster now

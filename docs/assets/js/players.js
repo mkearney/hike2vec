@@ -6,7 +6,7 @@ import { logo } from "./colors.js";
 import { sortTable } from "./tables.js";
 import { seg, onSeg } from "./controls.js";
 import { get, TEAMS, RATINGS, teams, teamLink, confSelect, inConf } from "./data.js";
-import { money, signedMoney, surplusScale, surplusCell } from "./contracts.js";
+import { money, deal, ranks, dealCell } from "./contracts.js";
 
 // ================================================================ PLAYERS
 const playerHref = (p, teamSlug) => `#/player/${teamSlug || slugify(p.team)}/${p.id}`;
@@ -44,11 +44,10 @@ const PV = {
   k: { label: "Kickers", min: (p) => (p.fga || 0) + (p.xpa || 0) > 0, sort: "fgm", cols: [["fgm", "FGM", 0, false, "Field goals made."], ["fga", "FGA", 0, false, "Field goals attempted."],
     ["xpm", "XPM", 0, false, "Extra points made."], ["xpa", "XPA", 0, false, "Extra points attempted."]] },
 };
-// Contracts (NFL): the tab's Impact, then pay and what this season's play is worth at the position's going rate
+// Contracts (NFL): the tab's Impact, then pay, years left, and the deal rating
 const KCOLS = [["apy", "Per year", "Average salary per year over the whole contract."],
   ["yrs", "Yrs", "Seasons left on the contract, counting this one."],
-  ["worth", "Worth", "What this season's play is worth per year, at the going rate for the position. Impact sets the price, and games missed count against it."],
-  ["surplus", "Surplus", "Worth minus pay, per year. Above zero, the play is worth more than the pay."]];
+  ["k_score", "Deal", "Impact this season ranked against pay, among players at the same position. Paid like the 5th best and playing like the 5th best is Fair."]];
 // definitions by field, for the player page's season tables
 const PDEF = Object.assign(Object.fromEntries(Object.values(PV).flatMap((v) => v.cols.map((c) => [c[0], c[4]]))), {
   rush_att: "Rushing attempts.", targets: "Passes thrown to the player.",
@@ -59,7 +58,7 @@ const PDEF = Object.assign(Object.fromEntries(Object.values(PV).flatMap((v) => v
 const PF_DEF = { team: "", conf: "", q: "", everyone: false, gmin: 0, grp: "" };
 const PF = { view: "qb", mode: "stats", sort: "db_imp", dir: -1, limit: 100, ...PF_DEF };
 const HAS_K = !CFB;   // contracts: NFL only
-const modeSort = (v) => (PF.mode === "contracts" ? (v === "k" ? "apy" : "surplus") : PV[v].sort);
+const modeSort = (v) => (PF.mode === "contracts" ? (v === "k" ? "apy" : "k_score") : PV[v].sort);
 async function viewPlayers(_, params) {
   const [d] = await Promise.all([get("players.json"), teams()]);
   // raw EPA per play in each role, next to Value (which is vs average and shrunk)
@@ -141,15 +140,13 @@ function drawPlayers(d) {
     { k: "name", label: "Player", cls: "l", asc: true, fmt: (p) => playerLink(p) },
     { k: "team", label: "Team", cls: K ? "l k-hide" : "l", asc: true, fmt: (p) => teamLink(p.team) }, { k: "pos", label: "Pos", cls: K ? "faint k-hide" : "faint", asc: true, title: "Position." },
     { k: "g", label: "G", cls: K ? "k-hide" : "", title: "Games played." }];
-  const scale = K ? surplusScale(rows) : 1;
   const stat = K ? V.cols.filter(([k]) => k === V.sort && k.endsWith("_imp")) : V.cols;
   stat.forEach(([k, label, dg, signed, title]) => {
     const dist = rows.map((r) => r[k]).filter(isNum);
     cols.push({ k, label, title, fmt: (p) => !isNum(p[k]) ? `<span class="faint">–</span>` : signed ? `<span class="heat" style="${heat(pctRank(dist, p[k]))}">${sgn(p[k], dg)}</span>` : fmt(p[k], dg) });
   });
-  if (K) KCOLS.filter(([k]) => PF.view !== "k" || k === "apy" || k === "yrs").forEach(([k, label, title]) => cols.push({ k, label, title,
-    cls: k === "worth" ? "faint k-hide" : "",
-    fmt: (p) => k === "surplus" ? surplusCell(p.surplus, scale) : k === "yrs" ? fmt(p.yrs, 0) : `<span class="num">${money(p[k])}</span>` }));
+  if (K) KCOLS.filter(([k]) => PF.view !== "k" || k !== "k_score").forEach(([k, label, title]) => cols.push({ k, label, title,
+    fmt: (p) => k === "k_score" ? dealCell(p) : k === "yrs" ? fmt(p.yrs, 0) : `<span class="num">${money(p[k])}</span>` }));
   const n = rows.length;
   $("#ptbl").classList.toggle("kmode", K);
   sortTable($("#ptbl"), rows, cols, { ...PF, set sort(v) { PF.sort = v; }, get sort() { return PF.sort; }, set dir(v) { PF.dir = v; }, get dir() { return PF.dir; } }, () => drawPlayers(d));
@@ -181,9 +178,10 @@ async function viewPlayer(teamSlug, _, pid) {
   };
   const tiles = cur ? ["db", "rush", "tgt"].filter((k) => cur[k + "_n"]).map((k) => `<div class="tile" title="${RATINGS.season} Value: EPA per play above the league average, shrunk toward a typical backup"><span class="k">${{ db: "Per dropback", rush: "Per run", tgt: "Per target" }[k]}</span><span class="v num">${sgn(cur[k + "_val"], 3)}</span><span class="r">${cur[k + "_n"]} plays · ${sgn(cur[k + "_imp"], 2)} pts/g</span></div>`).join("") : "";
   const dtile = cur && isNum(cur.def_val) ? `<div class="tile" title="${RATINGS.season} Value: EPA credited per game for the plays the player made, shrunk toward a below-average regular. It can't see coverage or blocking."><span class="k">Defense, per game</span><span class="v num">${fmt(cur.def_val, 2)}</span><span class="r">${cur.def_g} games · ${sgn(cur.def_imp, 2)} pts/g vs replacement</span></div>` : "";
-  // contract (NFL): pay per year and seasons left, then surplus with what the play is worth
-  const ktiles = cur && isNum(cur.apy) ? `<div class="tile" title="${esc(KCOLS[0][2])}"><span class="k">Contract</span><span class="v num">${money(cur.apy)}</span><span class="r">per year · ${cur.yrs} ${cur.yrs === 1 ? "season" : "seasons"} left</span></div>${isNum(cur.surplus)
-    ? `<div class="tile" title="${esc(KCOLS[3][2])}"><span class="k">Surplus</span><span class="v num ${cur.surplus >= 0 ? "kpos" : "kneg"}">${signedMoney(cur.surplus)}</span><span class="r">worth ${money(cur.worth)} per year</span></div>` : ""}` : "";
+  // contract (NFL): pay per year and seasons left, then the deal rating with the ranks behind it
+  const kd = cur && isNum(cur.k_score) ? deal(cur.k_score) : null;
+  const ktiles = cur && isNum(cur.apy) ? `<div class="tile" title="${esc(KCOLS[0][2])}"><span class="k">Contract</span><span class="v num">${money(cur.apy)}</span><span class="r">per year · ${cur.yrs} ${cur.yrs === 1 ? "season" : "seasons"} left</span></div>${kd
+    ? `<div class="tile" title="${esc(KCOLS[2][2])}"><span class="k">Deal</span><span class="v kd${kd[2]}">${kd[1]}</span><span class="r">${esc(ranks(cur))}</span></div>` : ""}` : "";
   app.innerHTML = `
       <div class="card"><div class="team-hero">${p.headshot ? `<img class="logo lg" style="border-radius:50%;object-fit:cover;background:var(--surface-2)" src="${esc(p.headshot)}" alt="" onerror="this.style.visibility='hidden'">` : logo(team, "lg")}
         <div class="meta"><h1>${esc(p.name)}</h1><div class="badges">${teamLink(d.team, team)}<span class="muted small">${bio}</span>${p.status && p.status !== "Active" ? `<span class="pill bad">${esc(p.status)}</span>` : ""}</div></div></div></div>

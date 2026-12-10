@@ -1,4 +1,4 @@
-"""Contracts on the Players table: pay matched to players, worth priced within each position group."""
+"""Contracts on the Players table: pay matched to players, and impact ranked against pay within each position."""
 import numpy as np
 import pandas as pd
 
@@ -7,35 +7,32 @@ from hike2vec import contracts
 
 def _tab():
     rows = []
-    for i in range(20):   # quarterbacks: contribution rises with i
-        rows.append({"athlete_id": f"q{i}", "team": "Bills", "pos": "QB", "g": 10, "db_imp": i / 4})
-    for i in range(20):
-        rows.append({"athlete_id": f"w{i}", "team": "Jets", "pos": "WR", "g": 10, "tgt_imp": i / 10})
+    for i in range(20):   # quarterbacks with a starter's workload: impact rises with i
+        rows.append({"athlete_id": f"q{i}", "team": "Bills", "pos": "QB", "g": 10, "db_n": 300, "db_imp": i / 4})
+    rows.append({"athlete_id": "backup", "team": "Bills", "pos": "QB", "g": 2, "db_n": 5, "db_imp": 0.3})
     rows.append({"athlete_id": "ol", "team": "Jets", "pos": "OT", "g": 10})
-    rows.append({"athlete_id": "gone", "team": "Jets", "pos": "WR", "g": 10, "tgt_imp": 1.0})
+    rows.append({"athlete_id": "gone", "team": "Jets", "pos": "QB", "g": 10, "db_n": 300, "db_imp": 1.0})
     return pd.DataFrame(rows)
 
 
-def test_worth_matches_pay_within_each_group(monkeypatch):
-    k = {f"q{i}": ("Bills", 1.0 + 3 * i, 2) for i in range(20)} | {f"w{i}": ("Jets", 1.0 + i, 3) for i in range(20)}
-    k |= {"ol": ("Jets", 10.0, 1), "gone": ("Bills", 5.0, 1)}   # "gone": a contract with another team, out of date
+def _contracts(monkeypatch, k):
     K = pd.DataFrame([(a, *v) for a, v in k.items()], columns=["id", "cteam", "apy", "yrs"]).set_index("id")
     monkeypatch.setattr(contracts, "current", lambda season: K)
+
+
+def test_scores(monkeypatch):
+    k = {f"q{i}": ("Bills", 40.0 - 2 * i, 2) for i in range(20)}   # pay falls as impact rises
+    k |= {"backup": ("Bills", 1.0, 1), "ol": ("Jets", 10.0, 1), "gone": ("Bills", 5.0, 1)}
+    _contracts(monkeypatch, k)
     t = contracts.attach(_tab(), 2026).set_index("athlete_id")
-    for pos in ("QB", "WR"):
-        g = t[t["pos"] == pos].dropna(subset=["apy"])
-        assert np.isclose(g["worth"].sum(), g["apy"].sum())
-        assert np.isclose(g["surplus"].sum(), 0.0)
-    assert t.loc["q19", "worth"] > t.loc["q1", "worth"]
-    assert np.isnan(t.loc["ol", "worth"]) and t.loc["ol", "apy"] == 10.0   # no rating: pay, no worth
-    assert np.isnan(t.loc["gone", "apy"])
+    assert t.loc["q19", "score"] > 80 and t.loc["q0", "score"] < -80   # cheapest and best vs priciest and worst
+    assert t.loc["q19", "imp_rk"] == 1 and t.loc["q0", "pay_rk"] == 1
+    assert np.isnan(t.loc["backup", "score"])                           # cheap, and no regular's role yet
+    assert np.isnan(t.loc["ol", "score"]) and t.loc["ol", "apy"] == 10.0   # no rating: pay only
+    assert np.isnan(t.loc["gone", "apy"])                               # another team's contract: out of date
 
 
-def test_missed_games_lower_worth(monkeypatch):
-    tab = _tab()
-    tab.loc[tab["athlete_id"] == "q10", "g"] = 2
-    k = {f"q{i}": ("Bills", 1.0 + i, 2) for i in range(20)}
-    K = pd.DataFrame([(a, *v) for a, v in k.items()], columns=["id", "cteam", "apy", "yrs"]).set_index("id")
-    monkeypatch.setattr(contracts, "current", lambda season: K)
-    t = contracts.attach(tab, 2026).set_index("athlete_id")
-    assert t.loc["q10", "worth"] < t.loc["q9", "worth"]
+def test_paid_to_match_is_fair(monkeypatch):
+    _contracts(monkeypatch, {f"q{i}": ("Bills", 1.0 + i, 2) for i in range(20)})   # pay rises with impact
+    t = contracts.attach(_tab(), 2026)
+    assert t["score"].abs().max() < 1e-9
