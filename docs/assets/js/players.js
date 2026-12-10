@@ -6,6 +6,7 @@ import { logo } from "./colors.js";
 import { sortTable } from "./tables.js";
 import { seg, onSeg } from "./controls.js";
 import { get, TEAMS, RATINGS, teams, teamLink, confSelect, inConf } from "./data.js";
+import { money, deal, ranks, dealCell } from "./contracts.js";
 
 // ================================================================ PLAYERS
 const playerHref = (p, teamSlug) => `#/player/${teamSlug || slugify(p.team)}/${p.id}`;
@@ -43,6 +44,10 @@ const PV = {
   k: { label: "Kickers", min: (p) => (p.fga || 0) + (p.xpa || 0) > 0, sort: "fgm", cols: [["fgm", "FGM", 0, false, "Field goals made."], ["fga", "FGA", 0, false, "Field goals attempted."],
     ["xpm", "XPM", 0, false, "Extra points made."], ["xpa", "XPA", 0, false, "Extra points attempted."]] },
 };
+// Contracts (NFL): the tab's Impact, then pay, years left, and the deal rating
+const KCOLS = [["apy", "Per year", "Average salary per year over the whole contract."],
+  ["yrs", "Yrs", "Seasons left on the contract, counting this one."],
+  ["k_score", "Deal", "Impact this season ranked against pay, among players at the same position. Paid like the 5th best and playing like the 5th best is Fair."]];
 // definitions by field, for the player page's season tables
 const PDEF = Object.assign(Object.fromEntries(Object.values(PV).flatMap((v) => v.cols.map((c) => [c[0], c[4]]))), {
   rush_att: "Rushing attempts.", targets: "Passes thrown to the player.",
@@ -51,7 +56,9 @@ const PDEF = Object.assign(Object.fromEntries(Object.values(PV).flatMap((v) => v
 // Filters. By default each tab shows players with enough plays for a steady number (40+ dropbacks, say). A team link
 // shows the whole roster instead. The position menu is per tab, so it resets when the tab changes.
 const PF_DEF = { team: "", conf: "", q: "", everyone: false, gmin: 0, grp: "" };
-const PF = { view: "qb", sort: "db_imp", dir: -1, limit: 100, ...PF_DEF };
+const PF = { view: "qb", mode: "stats", sort: "db_imp", dir: -1, limit: 100, ...PF_DEF };
+const HAS_K = !CFB;   // contracts: NFL only
+const modeSort = (v) => (PF.mode === "contracts" ? (v === "k" ? "apy" : "k_score") : PV[v].sort);
 async function viewPlayers(_, params) {
   const [d] = await Promise.all([get("players.json"), teams()]);
   // raw EPA per play in each role, next to Value (which is vs average and shrunk)
@@ -64,7 +71,7 @@ async function viewPlayers(_, params) {
       <div class="page-head"><div>${tv ? `<h1>${esc(tv)} players</h1>
         <p class="sub">${d.season} season. <a href="#/team/${slugify(tv)}">Team page</a> · <a href="#/players?team=">All players</a></p></div></div>` : `<h1>Players</h1>
         <p class="sub">${d.season} season</p></div>${art("neural")}</div>`}
-      <div class="controls">${seg("pview", Object.entries(PV).map(([k, v]) => [k, v.label]), PF.view)}</div>
+      <div class="controls">${seg("pview", Object.entries(PV).map(([k, v]) => [k, v.label]), PF.view)}${HAS_K ? seg("pmode", [["stats", "Stats"], ["contracts", "Contracts"]], PF.mode) : ""}</div>
       <div class="controls filters">
         <input type="search" id="pq" placeholder="Search players…" value="${esc(PF.q)}" aria-label="Search players">
         ${confSelect("pconf", PF.conf, RATINGS.teams, CFB ? "All conferences" : "All divisions")}
@@ -92,7 +99,8 @@ async function viewPlayers(_, params) {
   };
   tabMenus(); teamOpts();
   const redraw = () => { PF.limit = 100; drawPlayers(d); };
-  onSeg("pview", (v) => { PF.view = v; PF.sort = PV[v].sort; PF.dir = -1; PF.grp = ""; tabMenus(); redraw(); });
+  onSeg("pview", (v) => { PF.view = v; PF.sort = modeSort(v); PF.dir = -1; PF.grp = ""; tabMenus(); redraw(); });
+  if (HAS_K) onSeg("pmode", (m) => { PF.mode = m; PF.sort = modeSort(PF.view); PF.dir = -1; redraw(); });
   $("#pgrp").addEventListener("change", (e) => { PF.grp = e.target.value; redraw(); });
   $("#pconf").addEventListener("change", (e) => { PF.conf = e.target.value; teamOpts(); redraw(); });
   // Picking a team shows its whole roster: the plays and games cutoffs drop to none.
@@ -122,19 +130,25 @@ function drawPlayers(d) {
     && (!V.pos || V.pos.includes(p.pos)) && (!V.def || isDef(p)) && (PF.view !== "k" || ["K", "PK"].includes(p.pos))
     && (!grp || grp.includes(p.pos)));
   if (PF.view === "k") rows = rows.filter(V.min);  // kickers with an attempt
+  const K = HAS_K && PF.mode === "contracts";
+  if (K) rows = rows.filter((p) => isNum(p.apy));
   // A menu set away from its default is tinted, and Reset shows, so a filter that hides players is never invisible.
   const off = Object.keys(PF_DEF).filter((k) => PF[k] !== PF_DEF[k]);
   [["#pconf", "conf"], ["#pteam", "team"], ["#pgrp", "grp"], ["#pvol", "everyone"], ["#pgmin", "gmin"]].forEach(([id, k]) => $(id).classList.toggle("set", off.includes(k)));
   $("#preset").hidden = !off.length;
   const cols = [{ k: "_n", label: "#", cls: "rownum", nosort: true, title: "Row number in the current sort.", fmt: (p, i) => i + 1 },
     { k: "name", label: "Player", cls: "l", asc: true, fmt: (p) => playerLink(p) },
-    { k: "team", label: "Team", cls: "l", asc: true, fmt: (p) => teamLink(p.team) }, { k: "pos", label: "Pos", cls: "faint", asc: true, title: "Position." },
-    { k: "g", label: "G", title: "Games played." }];
-  V.cols.forEach(([k, label, dg, signed, title]) => {
+    { k: "team", label: "Team", cls: K ? "l k-hide" : "l", asc: true, fmt: (p) => teamLink(p.team) }, { k: "pos", label: "Pos", cls: K ? "faint k-hide" : "faint", asc: true, title: "Position." },
+    { k: "g", label: "G", cls: K ? "k-hide" : "", title: "Games played." }];
+  const stat = K ? V.cols.filter(([k]) => k === V.sort && k.endsWith("_imp")) : V.cols;
+  stat.forEach(([k, label, dg, signed, title]) => {
     const dist = rows.map((r) => r[k]).filter(isNum);
     cols.push({ k, label, title, fmt: (p) => !isNum(p[k]) ? `<span class="faint">–</span>` : signed ? `<span class="heat" style="${heat(pctRank(dist, p[k]))}">${sgn(p[k], dg)}</span>` : fmt(p[k], dg) });
   });
+  if (K) KCOLS.filter(([k]) => PF.view !== "k" || k !== "k_score").forEach(([k, label, title]) => cols.push({ k, label, title,
+    fmt: (p) => k === "k_score" ? dealCell(p) : k === "yrs" ? fmt(p.yrs, 0) : `<span class="num">${money(p[k])}</span>` }));
   const n = rows.length;
+  $("#ptbl").classList.toggle("kmode", K);
   sortTable($("#ptbl"), rows, cols, { ...PF, set sort(v) { PF.sort = v; }, get sort() { return PF.sort; }, set dir(v) { PF.dir = v; }, get dir() { return PF.dir; } }, () => drawPlayers(d));
   if (!n) $("#ptbl tbody").innerHTML = `<tr><td colspan="${cols.length}" class="l faint">No players match.</td></tr>`;
   $("#pcount").textContent = `${n.toLocaleString()} ${n === 1 ? "player" : "players"}`;
@@ -162,13 +176,17 @@ async function viewPlayer(teamSlug, _, pid) {
     return `<div class="section card flush"><div style="padding:16px 20px 6px"><h2>${title}</h2></div><div class="tbl-wrap"><table class="career"><thead><tr><th class="l nosort">Season</th><th class="l nosort">Team</th><th class="nosort">G</th>${ks.map(([k, l, , t]) => `<th class="nosort" title="${esc(t || PDEF[k] || "")}">${l}</th>`).join("")}</tr></thead>
         <tbody>${rows.map((r) => `<tr><td class="l">${r.season}</td><td class="l">${TEAMS[r.team] ? teamLink(r.team) : esc(r.team || "")}</td><td>${r.g}</td>${ks.map(([k, , dg]) => `<td class="num">${dg === "s" ? sgn(r[k], 3) : fmt(r[k], dg)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></div>`;
   };
-  const tiles = cur ? ["db", "rush", "tgt"].filter((k) => cur[k + "_n"]).map((k) => `<div class="tile"><span class="k">${{ db: "Per dropback", rush: "Per run", tgt: "Per target" }[k]}</span><span class="v num">${sgn(cur[k + "_val"], 3)}</span><span class="r">${cur[k + "_n"]} plays · ${sgn(cur[k + "_imp"], 2)} pts/g</span></div>`).join("") : "";
-  const dtile = cur && isNum(cur.def_val) ? `<div class="tile"><span class="k">Defense, per game</span><span class="v num">${fmt(cur.def_val, 2)}</span><span class="r">${cur.def_g} games · ${sgn(cur.def_imp, 2)} pts/g vs replacement</span></div>` : "";
+  const tiles = cur ? ["db", "rush", "tgt"].filter((k) => cur[k + "_n"]).map((k) => `<div class="tile" title="${RATINGS.season} Value: EPA per play above the league average, shrunk toward a typical backup"><span class="k">${{ db: "Per dropback", rush: "Per run", tgt: "Per target" }[k]}</span><span class="v num">${sgn(cur[k + "_val"], 3)}</span><span class="r">${cur[k + "_n"]} plays · ${sgn(cur[k + "_imp"], 2)} pts/g</span></div>`).join("") : "";
+  const dtile = cur && isNum(cur.def_val) ? `<div class="tile" title="${RATINGS.season} Value: EPA credited per game for the plays the player made, shrunk toward a below-average regular. It can't see coverage or blocking."><span class="k">Defense, per game</span><span class="v num">${fmt(cur.def_val, 2)}</span><span class="r">${cur.def_g} games · ${sgn(cur.def_imp, 2)} pts/g vs replacement</span></div>` : "";
+  // contract (NFL): pay per year and seasons left, then the deal rating with the ranks behind it
+  const kd = cur && isNum(cur.k_score) ? deal(cur.k_score) : null;
+  const ktiles = cur && isNum(cur.apy) ? `<div class="tile" title="${esc(KCOLS[0][2])}"><span class="k">Contract</span><span class="v num">${money(cur.apy)}</span><span class="r">per year · ${cur.yrs} ${cur.yrs === 1 ? "season" : "seasons"} left</span></div>${kd
+    ? `<div class="tile" title="${esc(KCOLS[2][2])}"><span class="k">Deal</span><span class="v kd${kd[2]}">${kd[1]}</span><span class="r">${esc(ranks(cur))}</span></div>` : ""}` : "";
   app.innerHTML = `
       <div class="card"><div class="team-hero">${p.headshot ? `<img class="logo lg" style="border-radius:50%;object-fit:cover;background:var(--surface-2)" src="${esc(p.headshot)}" alt="" onerror="this.style.visibility='hidden'">` : logo(team, "lg")}
         <div class="meta"><h1>${esc(p.name)}</h1><div class="badges">${teamLink(d.team, team)}<span class="muted small">${bio}</span>${p.status && p.status !== "Active" ? `<span class="pill bad">${esc(p.status)}</span>` : ""}</div></div></div></div>
-      ${tiles ? `<div class="section tiles" title="${RATINGS.season} Value: EPA per play above the league average, shrunk toward a typical backup">${tiles}</div>` : ""}
-      ${dtile ? `<div class="section tiles" title="${RATINGS.season} Value: EPA credited per game for the plays the player made, shrunk toward a below-average regular. It can't see coverage or blocking.">${dtile}</div>` : ""}
+      ${tiles || (ktiles && !dtile) ? `<div class="section tiles">${tiles}${dtile ? "" : ktiles}</div>` : ""}
+      ${dtile ? `<div class="section tiles">${dtile}${ktiles}</div>` : ""}
       ${block("Passing", [["pass_cmp", "Cmp", 0], ["pass_att", "Att", 0], ["pass_yds", "Yds", 0], ["pass_td", "TD", 0], ["pass_int", "Int", 0], ["sacked", "Sk", 0], ["db_n", "Dropbacks", 0], ["db_rel", "EPA/db vs avg", "s", "Expected points added per dropback, compared with that season's league average. It isn't pulled toward a backup."]])}
       ${block("Rushing", [["rush_att", "Att", 0], ["rush_yds", "Yds", 0], ["rush_td", "TD", 0], ["rush_rel", "EPA/run vs avg", "s"]])}
       ${block("Receiving", [["targets", "Tgt", 0], ["rec", "Rec", 0], ["rec_yds", "Yds", 0], ["rec_td", "TD", 0], ["tgt_rel", "EPA/tgt vs avg", "s"]])}

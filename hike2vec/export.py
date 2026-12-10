@@ -7,7 +7,7 @@ import json
 import numpy as np
 import pandas as pd
 
-from . import cfp, defenders, espn, model, players, playoffs, qb, style
+from . import cfp, contracts, defenders, espn, model, players, playoffs, qb, style
 from .config import ARTIFACTS, COLLEGE, ESPN_SLUG, HIST, SITE_DATA, regular_weeks
 from .features import CUR
 from .pipeline import (FORECASTS, blend_predict, log, margin_matrices, pair_table, slug, team_meta,
@@ -709,6 +709,8 @@ def _players(st, key, TM) -> pd.DataFrame:
     tab["def_epa"] = tab["athlete_id"].map(cur["def_epa"]).where(is_def)
     tab["def_val"] = defenders.rate(tab["def_epa"], tab["def_g"], dv.attrs.get("prior", 0.0)) if len(dv) else np.nan
     tab["def_imp"] = defenders.impact(tab["def_val"], tab["pos"], tab["def_g"].fillna(0)) if len(dv) else np.nan
+    if not COLLEGE:
+        tab = contracts.attach(tab, S)
     out = []
     for r in tab.itertuples():
         if r.team is None or (pd.isna(r.db_n) and pd.isna(r.tackles)):
@@ -735,6 +737,12 @@ def _players(st, key, TM) -> pd.DataFrame:
             d["def_epa"] = _r(r.def_epa, 1)
             d["def_val"] = _r(r.def_val, 2)
             d["def_imp"] = _r(r.def_imp, 2)
+        if not COLLEGE and not pd.isna(getattr(r, "apy", np.nan)):
+            d["apy"] = _r(r.apy, 2)
+            d["yrs"] = int(r.yrs)
+            if not pd.isna(r.score):
+                d["k_score"] = int(round(r.score))
+                d["pay_rk"], d["imp_rk"], d["grp_n"] = int(r.pay_rk), int(r.imp_rk), int(r.grp_n)
         out.append(d)
     write("players.json", {"season": S, "players": out})
     # careers: one file per team for the players on its roster now
