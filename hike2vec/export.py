@@ -34,6 +34,22 @@ def _r(x, d=3):
         return None
 
 
+PARTS = ("elo", "points", "kalman", "linear", "net")
+
+
+def forecast_parts(M: dict, t: pd.DataFrame, w_net: float, now: dt.datetime) -> dict:
+    """parts.json: every game model's margin for the upcoming games, from the home side and keyed by ESPN event. The
+    site never loads it. hoop2vec's market.py saves it with every line snapshot, so the live record can test which
+    model's gap from the line carries the edge (research/bet_filter.md in hoop2vec: in the backtest it's the linear
+    model's). The margins are for the quarterbacks the site shows; a Questionable starter's mix is in the blend only."""
+    games = {}
+    if len(t):
+        P = {k: np.asarray(M[k].predict(t), float) for k in PARTS if k in M}
+        for i, eid in enumerate(t["event_id"].astype(str)):
+            games[eid] = {k: _r(v[i], 2) for k, v in P.items()}
+    return {"updated": now.strftime("%Y-%m-%d %H:%M UTC"), "w_net": _r(w_net, 3), "side": "home", "games": games}
+
+
 def clean(o):
     """JSON-safe: NaN/inf -> null, numpy scalars -> Python."""
     if isinstance(o, dict):
@@ -251,6 +267,10 @@ def publish(st: dict):
                                  (ln["margin"] + ln["home_line"]) != 0].mean())}
     write("games.json", {"season": S, "wk_now": wk_now, "label": week_label(S, wk_now), "sigma": sigma,
                          "rest_shift": round(lock_pts, 1) if rest else None, "upcoming": upcoming, "results": results, "summary": summ})
+    try:        # research data only: a failure here shouldn't stop the site's publish
+        write("parts.json", forecast_parts(M, upT, meta["w_net"], now))
+    except Exception as e:
+        log(f"  parts.json skipped: {e!r}")
 
     # ---------------------------------------------------------------- playoffs
     I = {t: i for i, t in enumerate(TEAMS)}

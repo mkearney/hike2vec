@@ -533,3 +533,23 @@ def test_closing_lines_replace_opening_consensus():
     # a game the pickcenter never priced still gets its close; one with no usable close stays out
     out = LN.apply_close(lines, pd.DataFrame({"event_id": ["1", "4", "5"], "home_line": [-2.5, 7.0, np.nan]}))
     assert len(out) == 4 and out.set_index("event_id").loc["4", "home_line"] == 7.0
+
+
+def test_forecast_parts_file():
+    """parts.json: each game model's home margin per upcoming game, rounded, with NaN as null."""
+    import datetime as dt
+    from hike2vec.export import forecast_parts
+
+    class Fixed:
+        def __init__(self, v):
+            self.v = np.asarray(v, float)
+
+        def predict(self, t):
+            return self.v[: len(t)]
+    M = {"elo": Fixed([3.012, -1.0]), "linear": Fixed([2.5, float("nan")]), "total": Fixed([44.0, 50.0])}
+    t = pd.DataFrame({"event_id": [401, 402]})
+    out = forecast_parts(M, t, 0.0, dt.datetime(2026, 12, 11, 15, 0, tzinfo=dt.timezone.utc))
+    assert out["side"] == "home" and out["updated"] == "2026-12-11 15:00 UTC"
+    assert out["games"] == {"401": {"elo": 3.01, "linear": 2.5}, "402": {"elo": -1.0, "linear": None}}
+    assert forecast_parts(M, t.iloc[:0], 0.0, dt.datetime(2026, 12, 11, tzinfo=dt.timezone.utc))["games"] == {}
+    json.dumps(out, allow_nan=False)
