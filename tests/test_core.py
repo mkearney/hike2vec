@@ -1,7 +1,14 @@
 """Core checks: play parsing (NFL and college), scoring cleanup, EPA, quarterback values, the game models' symmetry,
 NFL seeding, and the College Football Playoff simulation."""
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
+import pytest
 
 from hike2vec import cfp, epa, parse, playoffs, qb
 from hike2vec.model import Linear, lin_X
@@ -484,6 +491,29 @@ def test_home_punt_spots_flipped_back():
     assert bad["yl100"].tolist() == [70, 67, 60, 62, 75, 74]    # home punts flipped, away punt untouched
     good = parse.fix_punt_spots(game((67, 74)), "H")
     assert good["yl100"].tolist() == [70, 67, 60, 62, 75, 74]   # already right: left alone
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_live_page_flips_home_punt_spots_back():
+    """The game page reads the feed directly, so it makes the same fix as parse.fix_punt_spots (live.js fixPuntSpots)."""
+    src = (Path(__file__).resolve().parents[1] / "docs/assets/js/live.js").read_text()
+    m = re.search(r"\nfunction fixPuntSpots\(.*?\n}\n", src, re.S)
+    assert m, "fixPuntSpots not found in live.js"
+
+    def plays(home_punt_yl):
+        # (down, yards to the end zone at the start, team, text, yards to the end zone where it ended)
+        rows = [(3, 70, "H", "pass", 67), (4, home_punt_yl[0], "H", "X punts 45 yards", 78), (3, 60, "A", "pass", 62),
+                (4, 62, "A", "Y punts 50 yards", 88), (3, 75, "H", "rush", 74), (4, home_punt_yl[1], "H", "X punts 40 yards", 66)]
+        return [{"kind": "special" if "punts" in t else "pass", "low": t.lower(), "s": {"down": d, "yl": yl, "team": tm},
+                 "e": {"yl": e, "team": "A" if "punts" in t else tm}} for d, yl, tm, t, e in rows]
+
+    def run(ps):
+        js = (f"const isNum = (v) => v !== null && v !== undefined && !Number.isNaN(v);\n{m.group(0)}\n"
+              f"const ps = {json.dumps(ps)}; fixPuntSpots(ps, 'H'); console.log(JSON.stringify(ps.map((p) => p.s.yl)));")
+        return json.loads(subprocess.run(["node", "-e", js], check=True, capture_output=True, text=True).stdout)
+
+    assert run(plays((33, 26))) == [70, 67, 60, 62, 75, 74]   # home punts flipped, away punt untouched
+    assert run(plays((67, 74))) == [70, 67, 60, 62, 75, 74]   # already right: left alone
 
 
 def test_closing_lines_replace_opening_consensus():
