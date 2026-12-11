@@ -90,6 +90,30 @@ const halfOf = (q) => (q <= 2 ? 1 : q <= 4 ? 2 : 3);
 const cleanText = (s) => String(s || "").replace(RE_LEAD, "").trim();
 const shortName = (s) => String(s || "").replace(/^([A-Z][A-Za-z]{0,3}\.)(?=[A-Z])/, "$1 ");
 
+// The feed lists the start of the home team's punts from the wrong end of the field: a punt from the punter's own 15
+// shows up as starting at the other team's 15. The model then prices the punt as a team giving up a short field goal.
+// hike2vec/parse.py (fix_punt_spots) puts them back for training; this does the same here. Each home punt is checked
+// against where the play before it ended, when the same team had the ball. If most of a game's home punts sit at the
+// mirror image of that spot, all of them are flipped. Games without the problem are left alone.
+function fixPuntSpots(plays, homeId) {
+  const RE = / punts |punt is blocked|blocked punt/;
+  const punts = [];
+  let mirrored = 0, straight = 0, prev = null;
+  for (const p of plays) {
+    if (p.kind === "other" || !(p.s.down >= 1 && p.s.down <= 4 && isNum(p.s.yl) && p.s.team)) continue;
+    if (p.s.team === homeId && RE.test(p.low)) {
+      punts.push(p);
+      const e = prev && prev.e;
+      if (e && e.team === p.s.team && isNum(e.yl) && Math.abs(e.yl - 50) > 2) {
+        if (Math.abs(p.s.yl - (100 - e.yl)) <= 1) mirrored++;
+        else if (Math.abs(p.s.yl - e.yl) <= 1) straight++;
+      }
+    }
+    prev = p;
+  }
+  if (mirrored > straight) for (const p of punts) p.s.yl = 100 - p.s.yl;
+}
+
 // The feed's summary of one game -> everything the page shows. pg: the pregame forecast from games.json, if any.
 function readGame(js, pg) {
   const comp = (js.header && js.header.competitions || [])[0] || {};
@@ -131,6 +155,7 @@ function readGame(js, pg) {
         e: { down: e.down, togo: e.distance, yl: e.yardsToEndzone, team: e.team ? String(e.team.id) : null } });
     }
   }
+  fixPuntSpots(G.plays, home.id);
   // running score after each play: each side's suffix minimum (a score shown and then taken back didn't count),
   // then its running maximum
   const n = G.plays.length;
