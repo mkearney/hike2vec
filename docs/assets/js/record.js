@@ -68,7 +68,7 @@ function recChart(el, series) {
     const b = svg.getBoundingClientRect();
     const i = Math.max(0, Math.min(n, Math.round(((((e.clientX - b.left) / b.width) * W - P.l) / (W - P.l - P.r)) * n)));
     hl.setAttribute("x1", x(i)); hl.setAttribute("x2", x(i)); hl.style.display = "";
-    showTip(`<b>${day(pts[i][0])}</b><br>Us: ${fmt(pts[i][1])} points<br>Line: ${fmt(pts[i][2])} points<br>${pts[i][3]} games so far`, e);
+    showTip(`<b>${day(pts[i][0])}</b><br>Us: ${fmt(pts[i][1])} points<br>Line: ${fmt(pts[i][2])} points<br>${pts[i][3]} games`, e);
   };
   hz.addEventListener("pointermove", move);
   hz.addEventListener("pointerdown", move);
@@ -109,7 +109,7 @@ async function viewRecord() {
     const list = REC.all ? done : done.slice(0, SHOW);
     app.innerHTML = head + `
       ${tiles ? `<div class="tiles">${tiles}</div>` : ""}
-      ${s.n ? `<div class="card section"><div class="section-head"><h2 style="margin:0">Average miss so far</h2></div><div class="chart" id="rec-chart"></div></div>` : ""}
+      ${s.n ? `<div class="card section"><div class="section-head"><h2 style="margin:0">Average miss</h2></div><div class="chart" id="rec-chart"></div></div>` : ""}
       <div class="section"><div class="section-head"><h2 style="margin:0">Locked before kickoff</h2></div>
         ${open.length ? `<div class="card flush"><div class="tbl-wrap"><table class="rec"><thead><tr><th class="l nosort">Kickoff</th><th class="l nosort">Game</th>
           <th class="nosort" title="Our forecast of the final margin when it was locked">Our forecast</th><th class="nosort" title="The point spread when our forecast was locked">Line</th><th class="nosort" title="The side of the line our forecast favors">Our side</th></tr></thead>
