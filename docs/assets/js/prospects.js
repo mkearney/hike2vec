@@ -36,12 +36,12 @@ async function viewProspects() {
   app.innerHTML = `
       <div class="page-head"><div><h1>${d.draft_year} NFL Draft Prospects</h1></div>${art("neural")}</div>
       <div class="controls">
-        <input type="search" id="xq" placeholder="Search prospects or schools…" style="width:230px" value="${esc(XF.q)}" aria-label="Search prospects">
+        <input type="search" id="xq" placeholder="Search prospects or schools…" value="${esc(XF.q)}" aria-label="Search prospects">
         <select id="xpos" aria-label="Position"><option value="">All positions</option>${Object.entries(XPOS).map(([k, v]) => `<option value="${k}" ${k === XF.pos ? "selected" : ""}>${v}</option>`).join("")}</select>
         <select id="xcls" aria-label="Class"><option value="">All classes</option>${["Fr", "So", "Jr", "Sr", "Gr"].map((c) => `<option ${c === XF.cls ? "selected" : ""}>${c}</option>`).join("")}</select>
         ${seg("xview", [["draft", "Draft"], ["nfl", "NFL"], ["stats", "Stats"]], XF.view)}
       </div>
-      <div class="card flush tbl-wrap"><table id="xtbl" class="ratings-table"></table></div>
+      <div class="card flush tbl-wrap"><table id="xtbl" class="ratings-table stick2"></table></div>
       <div id="xmore" style="margin-top:10px"></div>
       ${prospectMethod(d)}`;
   const redraw = () => { XF.limit = 60; drawProspects(P); };

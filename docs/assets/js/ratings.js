@@ -45,11 +45,11 @@ async function viewRatings() {
         <h1><span class="hide-sm">${CFB ? "College Football" : "NFL"} </span>Power Ratings</h1>${stamp([`${r.season} · ${esc(r.label)}`], r.updated)}
       </div>${art("vector")}</div>
       <div class="controls">
-        <input type="search" id="q" placeholder="Search teams…" value="${esc(R.q)}" style="width:200px" aria-label="Search teams">
+        <input type="search" id="q" placeholder="Search teams…" value="${esc(R.q)}" aria-label="Search teams">
         ${confSelect("conf", R.conf, r.teams)}
         ${seg("view", views, R.view)}
       </div>
-      <div class="card flush tbl-wrap"><table id="tbl" class="ratings-table"></table></div>`;
+      <div class="card flush tbl-wrap"><table id="tbl" class="ratings-table stick2"></table></div>`;
   $("#q").addEventListener("input", (e) => { R.q = e.target.value; drawRatings(); });
   $("#conf").addEventListener("change", (e) => { R.conf = e.target.value; drawRatings(); });
   onSeg("view", (v) => { R.view = v; R.sort = "rank"; R.dir = 1; drawRatings(); });
