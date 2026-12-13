@@ -103,13 +103,18 @@ def structured(*, title: str, desc: str, url: str, image: str | None, S: dict, l
     return {"@context": "https://schema.org", "@graph": [site, page, *graph_extra]}
 
 
+THEME_COLOR = ('\n  <meta name="theme-color" content="#f6f6f4" media="(prefers-color-scheme: light)">'
+               '\n  <meta name="theme-color" content="#121211" media="(prefers-color-scheme: dark)">')
+THEME_COLOR_LIGHT = '\n  <meta name="theme-color" content="#f6f6f4">'
+
+
 def head(*, title: str, desc: str, path: str, root: str, img: str | None, stamp: str | None, img_alt: str,
          modified: str | None = None, home: bool = False, S: dict | None = None, league: str | None = None,
-         app: bool = False) -> str:
+         app: bool = False, light: bool = False) -> str:
     """<head> with everything link previews and browsers read: description, canonical URL, Open Graph and Twitter
     card tags, icons, theme color and a small schema.org record. ``stamp`` versions the share image's URL: it's a
     hash of the image itself, so the URL changes whenever the picture does and apps that cache previews by image URL
-    fetch the new one."""
+    fetch the new one. ``light`` keeps the page in the light theme whatever the reader's setting (the top 25)."""
     from .share import SITE_URL
     def e(x: str) -> str:  # attributes are double-quoted: escape &, <, > and " (apostrophes stay readable)
         return html.escape(x, quote=False).replace('"', "&quot;")
@@ -125,7 +130,7 @@ def head(*, title: str, desc: str, path: str, root: str, img: str | None, stamp:
   <meta name="twitter:image" content="{e(image)}">
   <meta name="twitter:image:alt" content="{e(img_alt)}">''' if image else "")
     return f'''<!doctype html>
-<html lang="en">
+<html lang="en"{' data-theme="light"' if light else ""}>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -133,9 +138,7 @@ def head(*, title: str, desc: str, path: str, root: str, img: str | None, stamp:
   <meta name="description" content="{e(desc)}">
   <link rel="canonical" href="{e(url)}">
   <meta name="robots" content="index, follow, max-image-preview:large">
-  <script>document.documentElement.classList.add("js")</script>{EARLY_DATA if app else ""}
-  <meta name="theme-color" content="#f6f6f4" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#121211" media="(prefers-color-scheme: dark)">
+  <script>document.documentElement.classList.add("js")</script>{EARLY_DATA if app else ""}{THEME_COLOR_LIGHT if light else THEME_COLOR}
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="hike2vec">
   <meta property="og:locale" content="en_US">
@@ -240,6 +243,39 @@ def league_page(league: str, S: dict | None = None) -> str:
 </body>
 </html>
 """
+
+
+T25_NAME = {"cfb": "College football"}
+
+
+def top25_page(league: str, S: dict | None = None) -> str:
+    """docs/<league>/top25/ (hike2vec.com/cfb/top25/): today's top 25 on one screen, made for a phone screenshot.
+    It's always in the light theme, with the logo, the league, and the date, and the rows stretch to fill the screen.
+    assets/js/top25.js draws it from data/ratings.json; the plain list here is for crawlers and readers without
+    JavaScript."""
+    from .share import _load, summary, version
+    S = S or summary(league)
+    e, name = html.escape, T25_NAME[league]
+    r = _load(league, "ratings.json") or {}
+    top = sorted(r.get("teams") or [], key=lambda t: t["rank"])[:25]
+    sg = lambda v: "" if v is None else (lambda x: f"{'+' if x > 0 else '−' if x < 0 else ''}{abs(x):.1f}")(round(v, 1))  # noqa: E731
+    rec = lambda t: f"{t.get('w', 0)}-{t.get('l', 0)}" + (f"-{t['t']}" if t.get("t") else "")  # noqa: E731
+    items = "".join(f"<li>{e(t['team'])}, {rec(t)}, {sg(t.get('power'))}</li>" for t in top)
+    v = S.get("v") or version(SITE_ROOT / league / "share.png")
+    title = f"{name} top 25 · hike2vec"
+    desc = f"{name} top 25 by hike2vec power rating" + (f", {S['updated']}" if S.get("updated") else "") + "."
+    alt = f"hike2vec {name.lower()} top 25" + (". Top 5: " + ", ".join(t["team"] for t in S["top"]) + "." if S.get("top") else "")
+    return head(title=title, desc=desc, path=f"{league}/top25/", root="../../", img=f"{league}/share.png" if v else None,
+                stamp=v, img_alt=alt, modified=_modified(S), S=S, league=league, light=True) + f'''<body class="t25-page" data-league="{league}">
+  <main class="t25" id="t25">
+    <header class="t25-top"><a class="brand" href="../" aria-label="hike2vec {e(name.lower())} ratings">{LOGO}</a>
+      <p class="stamp"><span>{e(name)}</span><span>{e(S.get("updated") or "")}</span></p></header>
+    <section class="crawl"><h1>{e(name)} top 25</h1><ol>{items}</ol></section>
+  </main>
+  <script type="module" src="../../assets/js/top25.js?v={asset_v("js/top25.js")}"></script>
+</body>
+</html>
+'''
 
 
 def crawl_summary(league: str, S: dict) -> str:
@@ -424,6 +460,9 @@ def write():
         d = SITE_ROOT / lg
         d.mkdir(parents=True, exist_ok=True)
         (d / "index.html").write_text(league_page(lg, summaries.get(lg)))
+        if lg in T25_NAME:
+            (d / "top25").mkdir(exist_ok=True)
+            (d / "top25" / "index.html").write_text(top25_page(lg, summaries.get(lg)))
     (SITE_ROOT / ".nojekyll").touch()
     a = SITE_ROOT / "assets"
     if not (a / "icon-512.png").exists():
@@ -450,6 +489,7 @@ def write_crawl_files(summaries: dict, teams: dict[str, list[str]] | None = None
     from .share import SITE_URL
     (SITE_ROOT / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {SITE_URL}/sitemap.xml\n")
     pages = [("", summaries.get("home", {}))] + [(f"{lg}/", summaries.get(lg, {})) for lg in LEAGUES]
+    pages += [(f"{lg}/top25/", summaries.get(lg, {})) for lg in T25_NAME]
     pages += [(f"{lg}/team/{slug}/", summaries.get(lg, {})) for lg, slugs in (teams or {}).items() for slug in slugs]
     urls = "".join(f"  <url><loc>{SITE_URL}/{p}</loc>" + (f"<lastmod>{S['iso']}</lastmod>" if S.get("iso") else "")
                    + ("<changefreq>hourly</changefreq>" if "/team/" not in p else "<changefreq>daily</changefreq>")

@@ -7,6 +7,7 @@ __pycache__/
 # share images, team pages and crawl files are rebuilt from it at every Pages deploy (python -m hike2vec site).
 /docs/*/data/
 /docs/*/team/
+/docs/*/top25/
 /docs/index.html
 /docs/*/index.html
 /docs/share.png
