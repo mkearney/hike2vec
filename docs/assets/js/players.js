@@ -1,6 +1,6 @@
 // Players: the sortable, filterable table of every player, and each player's own page.
 
-import { $, esc, isNum, fmt, sgn, slugify, art, pctRank, heat } from "./util.js";
+import { $, esc, isNum, fmt, sgn, slugify, art, pctRank, heat, stamp } from "./util.js";
 import { app, CFB } from "./league.js";
 import { logo } from "./colors.js";
 import { sortTable } from "./tables.js";
@@ -69,19 +69,18 @@ async function viewPlayers(_, params) {
   const tv = params.get("team");
   app.innerHTML = `
       <div class="page-head"><div>${tv ? `<h1>${esc(tv)} players</h1>
-        <p class="sub">${d.season} season. <a href="#/team/${slugify(tv)}">Team page</a> · <a href="#/players?team=">All players</a></p></div></div>` : `<h1>Players</h1>
-        <p class="sub">${d.season} season</p></div>${art("neural")}</div>`}
+        <p class="sub">${d.season} season. <a href="#/team/${slugify(tv)}">Team page</a> · <a href="#/players?team=">All players</a></p></div></div>` : `<div class="title-row"><h1>Players</h1>${stamp([`${d.season} season`])}</div></div>${art("neural")}</div>`}
       <div class="controls">${seg("pview", Object.entries(PV).map(([k, v]) => [k, v.label]), PF.view)}${HAS_K ? seg("pmode", [["stats", "Stats"], ["contracts", "Contracts"]], PF.mode) : ""}</div>
       <div class="controls filters">
         <input type="search" id="pq" placeholder="Search players…" value="${esc(PF.q)}" aria-label="Search players">
-        ${confSelect("pconf", PF.conf, RATINGS.teams, CFB ? "All conferences" : "All divisions")}
+        <div class="fsel">${confSelect("pconf", PF.conf, RATINGS.teams, CFB ? "All conferences" : "All divisions")}
         <select id="pteam" aria-label="Team"></select>
         <select id="pgrp" aria-label="Position"></select>
         <select id="pvol" aria-label="Minimum plays"></select>
-        <select id="pgmin" aria-label="Minimum games played">${[0, 2, 4, 6, 8, 10, 12, 14, 16].filter((g) => g <= Math.max(gmax, PF.gmin)).map((g) => `<option value="${g}" ${g === PF.gmin ? "selected" : ""}>${g ? `${g}+ games` : "Any games"}</option>`).join("")}</select>
+        <select id="pgmin" aria-label="Minimum games played">${[0, 2, 4, 6, 8, 10, 12, 14, 16].filter((g) => g <= Math.max(gmax, PF.gmin)).map((g) => `<option value="${g}" ${g === PF.gmin ? "selected" : ""}>${g ? `${g}+ games` : "Any games"}</option>`).join("")}</select></div>
         <span class="fsum"><button type="button" class="chip" id="preset" hidden>Reset filters</button><span id="pcount" class="small muted"></span></span>
       </div>
-      <div class="card flush tbl-wrap"><table id="ptbl" class="players-table"></table></div>
+      <div class="card flush tbl-wrap"><table id="ptbl" class="players-table stick2"></table></div>
       <div id="pmore" style="margin-top:10px"></div>`;
   // The position and minimum-plays menus follow the tab; a tab without either hides it.
   const tabMenus = () => {
