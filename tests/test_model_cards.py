@@ -1,5 +1,5 @@
-"""Model cards (hike2vec/model_cards.py): versions follow the change logs, every card is complete, numbers come from
-the stored backtests, and the settings the cards quote match the code."""
+"""Model cards (hike2vec/model_cards.py): versions follow the change logs, every card has the five sections, numbers
+come from the stored backtests, and the settings the cards quote match the code."""
 import json
 import re
 
@@ -8,7 +8,12 @@ import pytest
 from hike2vec import model_cards as MC
 
 SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
-FIELDS = ("name", "purpose", "approach", "data", "features", "limits")
+FIELDS = ("name", "purpose", "method", "inputs", "limits")
+CAPTIONS = {"Probability", "Classification", "Regression", "Ranking", "Betting", "Year to year"}
+
+
+def tiles(card):
+    return {t["k"]: t["v"] for g in card["perf"].get("groups") or [] for t in g["tiles"]}
 
 
 def test_versions_follow_the_change_log():
@@ -38,11 +43,18 @@ def test_every_card_is_complete(lg):
             assert isinstance(m[f], str) and len(m[f]) >= (3 if f == "name" else 10), (lg, m["id"], f)
             assert "—" not in m[f], (lg, m["id"], f)   # no em dashes in site copy
         assert SEMVER.match(m["version"]) and m["changelog"][0]["v"] == m["version"]
-        assert m["perf"]["kind"] in ("oos", "partial", "insample", "none")
-        if m["perf"]["kind"] == "none":
-            assert m["perf"]["text"]
-        if m["perf"]["kind"] == "oos":
-            assert m["eval"] and m["eval"]["method"] and m["eval"]["n"], (lg, m["id"])
+        p = m["perf"]
+        assert p["kind"] in ("oos", "partial", "insample", "none"), (lg, m["id"])
+        for g in p.get("groups") or []:
+            assert g["g"] in CAPTIONS and g["tiles"], (lg, m["id"], g["g"])
+        if p["kind"] == "none":   # no results to show, so no tiles or test description
+            assert not p.get("groups") and not p.get("eval"), (lg, m["id"])
+        else:                     # results always say how, when, and on what they were tested
+            assert p.get("groups") and p["eval"]["method"] and p["eval"]["period"], (lg, m["id"])
+        if p["kind"] == "oos":
+            assert p["eval"]["n"], (lg, m["id"])
+        for r in (p.get("bench") or {}).get("rows") or []:
+            assert r["k"] and r["v"], (lg, m["id"])
         assert m["trained"]["cadence"]
 
 
@@ -52,9 +64,8 @@ def test_game_results_are_the_stored_backtest(lg):
     cards = {m["id"]: m for m in MC.build(lg)["models"]}
     for cid, key in (("blend", "blend"), ("network", "net"), ("linear", "linear"), ("kalman", "kalman"),
                      ("adjusted", "points"), ("elo", "elo")):
-        tiles = {t["k"]: t["v"] for t in cards[cid]["perf"]["tiles"]}
-        assert tiles["Log loss"] == f"{bt[key]['log_loss']:.4f}"
-        assert cards[cid]["eval"]["n"] == f"{bt[key]['n']:,} games"
+        assert tiles(cards[cid])["Log loss"] == f"{bt[key]['log_loss']:.4f}"
+        assert cards[cid]["perf"]["eval"]["n"] == f"{bt[key]['n']:,} games"
 
 
 def test_stale_results_name_the_newer_version(tmp_path):
@@ -68,15 +79,15 @@ def test_stale_results_name_the_newer_version(tmp_path):
     # the newest change wins, here an input's: expected points changed after the backtest (2026-12-08). A card's own
     # change on the same day wins the tie, and names no other model
     ep = {"name": "Expected points (EPA)", "v": "1.0.1", "date": "2026-12-08"}
-    assert b["qb"]["stale"] == ep
-    assert b["linear"]["stale"] == {"name": None, "v": "1.2.1", "date": "2026-12-08"}
-    assert b["blend"]["stale"] == {"name": None, "v": "1.1.0", "date": "2026-12-08"}
+    assert b["qb"]["perf"]["stale"] == ep
+    assert b["linear"]["perf"]["stale"] == {"name": None, "v": "1.2.1", "date": "2026-12-08"}
+    assert b["blend"]["perf"]["stale"] == {"name": None, "v": "1.1.0", "date": "2026-12-08"}
     (a / "runs.json").write_text(json.dumps({"game_backtest": "2026-12-07"}))
     b = {m["id"]: m for m in MC.build("nfl", tmp_path)["models"]}
-    assert b["qb"]["stale"]["date"] == b["linear"]["stale"]["date"] == "2026-12-08"
+    assert b["qb"]["perf"]["stale"]["date"] == b["linear"]["perf"]["stale"]["date"] == "2026-12-08"
     (a / "runs.json").write_text(json.dumps({"game_backtest": "2026-12-08"}))
     b = {m["id"]: m for m in MC.build("nfl", tmp_path)["models"]}
-    assert "stale" not in b["linear"] and "stale" not in b["qb"]
+    assert "stale" not in b["linear"]["perf"] and "stale" not in b["qb"]["perf"]
 
 
 def test_stamp_writes_runs(tmp_path, monkeypatch):
@@ -95,24 +106,25 @@ def test_quoted_settings_match_the_code():
     if config.COLLEGE:
         pytest.skip("the NFL settings are checked in an NFL process")
     cards = {m["id"]: m for m in MC.build("nfl")["models"]}
-    assert f"K {ratings.ELO_K:g}, home edge {ratings.ELO_HFA:g}" in cards["elo"]["approach"]
+    assert f"K {ratings.ELO_K:g}, home edge {ratings.ELO_HFA:g} Elo points" in cards["elo"]["method"]
     k = ratings.KAL
-    assert f"weekly drift {k['week_sd']:g} points, {round(100 * k['carry'])}% carried" in cards["kalman"]["approach"]
-    assert f"home edge {k['hfa']:.1f}" in cards["kalman"]["approach"]
-    assert f"worth {qb.K_SHRINK:g} plays" in cards["qb"]["approach"]
-    assert f"Questionable starts {round(100 * qb.P_START_QUESTIONABLE)}%" in cards["qb"]["approach"]
-    assert f"with that listing {round(100 * qb.P_RETURN_QUESTIONABLE)}%" in cards["qb"]["approach"]
-    assert qb.W_QBR == 0.5 and "Half EPA per play" in cards["qb"]["approach"]
-    assert round(100 * qb.DECAY) == 60 and "60%" in cards["qb"]["approach"]
+    assert f"weekly drift {k['week_sd']:g} points, {round(100 * k['carry'])} percent carried" in cards["kalman"]["method"]
+    assert f"home edge {k['hfa']:.1f}" in cards["kalman"]["method"]
+    q = cards["qb"]["method"]
+    assert f"worth {qb.K_SHRINK:g} plays" in q
+    assert f"Questionable starts {round(100 * qb.P_START_QUESTIONABLE)} percent" in q
+    assert f"with that listing, {round(100 * qb.P_RETURN_QUESTIONABLE)} percent" in q
+    assert qb.W_QBR == 0.5 and "Half EPA per play" in q
+    assert round(100 * qb.DECAY) == 60 and "60 percent" in q
     r = players.ROLE
-    assert f"{r['db'][0]:g} dropbacks, {r['rush'][0]:g} rushes, {r['tgt'][0]:g} targets" in cards["player_epa"]["approach"]
+    assert f"{r['db'][0]:g} dropbacks, {r['rush'][0]:g} rushes, {r['tgt'][0]:g} targets" in cards["player_epa"]["method"]
 
 
 def test_site_build_writes_models_json(tmp_path):
     (tmp_path / "docs" / "cfb" / "data").mkdir(parents=True)
     MC.write_all(tmp_path)
     d = json.loads((tmp_path / "docs" / "cfb" / "data" / "models.json").read_text())
-    assert d["league"] == "cfb" and any(m["id"] == "cfp_selection" for m in d["models"])
+    assert d["league"] == "cfb" and {"cfp_selection", "power"} <= {m["id"] for m in d["models"]}
     assert not (tmp_path / "docs" / "nfl" / "data" / "models.json").exists()
 
 
@@ -121,11 +133,12 @@ def test_edge_card_reads_the_stored_fit(lg):
     e = json.loads((MC.ROOT / "artifacts" / lg / "edge.json").read_text())
     cards = {m["id"]: m for m in MC.build(lg)["models"]}
     card = cards["edge"]
-    assert f"For spreads b is {e['spread']['b']:.2f}" in card["approach"]
-    tiles = {t["k"]: t["v"] for t in card["perf"]["tiles"]}
-    assert tiles["Spread bets"] == f"{e['spread']['replay']['bets']['n']:,}"
+    assert f"b is {e['spread']['b']:.2f} for spreads" in card["method"]
+    r = e["spread"]["replay"]
+    assert tiles(card)["Bets won"] == f"{100 * r['bets']['win']:.1f}%"
+    assert card["perf"]["eval"]["n"].endswith(f"{r['bets']['n']:,} spread bets")
     if "total" in e:
-        assert f"over {e['total']['n']:,} games" in cards["total"]["perf"]["text"]
+        assert f"{e['total']['n']:,} games" in cards["total"]["perf"]["bench"]["rows"][0]["x"]
 
 
 def test_track_record_note_reads_track_json(tmp_path):
@@ -136,4 +149,13 @@ def test_track_record_note_reads_track_json(tmp_path):
     (tmp_path / "docs" / "data" / "track.json").write_text(json.dumps({"leagues": {"nfl": {
         "since": "2026-12-07T12:00:00Z", "summary": {"n": 1, "closer": 0.0, "miss_model": 23.8, "miss_line": 19.5}}}}))
     blend = next(m for m in MC.build("nfl", tmp_path)["models"] if m["id"] == "blend")
-    assert blend["perf"]["notes"][-1].startswith("Track record since Dec 7: 1 forecast locked 48 hours")
+    live = blend["perf"]["live"][0]
+    assert live.startswith("Since Dec 7, locked 48 hours before kickoff: closer to the final margin than the line 0%")
+    assert live.endswith("Average miss 23.8 points, line 19.5 (1 game).")
+
+
+@pytest.mark.parametrize("lg", MC.LEAGUES)
+def test_power_card_names_the_reference_team(lg):
+    power = next(m for m in MC.build(lg)["models"] if m["id"] == "power")
+    ref = {"nfl": "NFL", "cfb": "FBS"}[lg]
+    assert f"average {ref} team" in power["purpose"] and f"every {ref} team" in power["method"]

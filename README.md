@@ -31,7 +31,7 @@ the temperature, wind, rain, and snow over the first three and a half hours afte
 weather service forecast for the nearest airport the day before, so the models learn from what a forecast could
 know. The site still shows what the station recorded. Games in the coming week use an hourly forecast, and later
 games use the venue's normal weather for that date and kickoff time. The conditions go into the total points model, which turns the
-margin into predicted final scores. In the NFL, each 10 mph of wind above 5 costs about 4 points of combined
+margin into predicted final scores. In the NFL, so do the two starting quarterbacks. In the NFL, each 10 mph of wind above 5 costs about 4 points of combined
 scoring, and a forecast of certain rain about 4.5. Weather, altitude, turf, dome teams playing outside, and teams far from their home
 climate were also tested in the margin models. In the NFL none made the win probabilities better. In college, two
 did, a little: a team loses about a point per 10 degrees colder than its home normal, and in the wind a passing edge
@@ -134,7 +134,9 @@ and the Kalman rating already handled this, but the points rating alone misses b
 `hike2vec/edge.py` asks whether the forecasts know anything the line doesn't. On the backtest it fits one slope per
 market: result minus line, on our forecast minus line. A slope of 0 means the line already knows everything we do.
 It's 0.12 for NFL spreads and 0.12 for college spreads. Replayed season by season at −110, the bets it flags won 50.5
-percent in the NFL and 50.3 percent in college. A bettor needs 52.4 percent to break even. The game models never see
+percent in the NFL and 50.3 percent in college. A bettor needs 52.4 percent to break even. For NFL totals, b is 0.07. The market-aware total starts from the current total line and moves 7
+percent of the way toward ours. On games with an opening and closing total, it misses the final by 12.90 points, the
+same as the close and less than our own total (13.13) (`research/totals.md`). The game models never see
 a line, and this layer doesn't change that. A public record of simulated bets, with no money involved, tests it going
 forward at [hoop2vec.net/bets](https://hoop2vec.net/bets/). `research/edge.md` has the details.
 

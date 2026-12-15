@@ -1,18 +1,31 @@
 """Model cards: one compact card per model the site uses, shown on each league's Method page.
 
+Every card follows one standard, shared with hoop2vec. Five sections, always in this order and with these labels:
+
+* Purpose: one plain sentence on what the model produces.
+* Performance: how the model was tested and how it did. Results are grouped by what they measure (probability:
+  log loss, Brier score, calibration; classification: accuracy; regression: RMSE; ranking: AUC, rank correlation;
+  betting: win rate, return). Each test names its method, period, and sample size. Benchmarks (betting lines,
+  baselines, simpler models) and live tracking (forecasts locked before games) sit apart from the main results. A
+  model with no out-of-sample test says so, and no model is called tested because a model built on it was.
+* Method: the model type and what sets it apart (architecture, ensembles, regularization, constraints).
+* Inputs: the history it learns from and its main input groups, in one line.
+* Limitations: the caveat that matters most.
+
+Version, last training run, update cadence, and version history sit outside the five sections.
+
 Every card has a semantic version, MAJOR.MINOR.PATCH, worked out from its change log below:
 
 * MAJOR: a new methodology, architecture, or redesign.
 * MINOR: a meaningful improvement to the features, training, or modeling.
 * PATCH: a bug fix or a small implementation correction.
 
-Retraining on new data never changes a version. The last training run is shown on its own: from
-artifacts/<league>/runs.json, which stamp() updates whenever a model is trained or backtested, or, for models refit
-on every update (ratings, quarterback and player values), from the published data's own update time.
+Retraining on new data never changes a version, and neither does rewording a card. The last training run is shown on
+its own: from artifacts/<league>/runs.json, which stamp() updates whenever a model is trained or backtested, or, for
+models refit on every update (ratings, quarterback and player values), from the published data's own update time.
 
-Performance numbers are read from the stored backtests when the cards are built, never typed in here. A card whose
-model has no out-of-sample test says so. When a model (or one of its inputs) changed after its backtest ran, the card
-says the results predate that version.
+Performance numbers are read from the stored backtests when the cards are built, never typed in here. When a model
+(or one of its inputs) changed after its backtest ran, the card says the results predate that version.
 
 ``python -m hike2vec site`` writes docs/<league>/data/models.json for every league (site.write). Standard library
 only: the Pages deploy runs it without numpy or pandas.
@@ -30,14 +43,13 @@ ROOT = Path(__file__).resolve().parents[1]
 LEAGUES = ("nfl", "cfb")
 NFL, CFB, ALL = ("nfl",), ("cfb",), LEAGUES
 RUNS = "runs.json"
+LOCK_HOURS = 48   # hoop2vec bets.WINDOW_H for football: picks lock this long before kickoff
 
-VERSIONING = ("Versions are MAJOR.MINOR.PATCH. Major: a new method or architecture. Minor: a meaningful feature, "
-              "training, or modeling improvement. Patch: a bug fix. Retraining on new data doesn't change a version; "
-              "each card shows its last training run separately.")
-TESTING = ("Out-of-sample means scored on games the model never saw. A season-ahead backtest predicts each season with "
-           "models trained only on earlier seasons, from data available the week before; forward-chained tests do the "
-           "same one draft or class at a time. When a model changes after its backtest, its card says so until the "
-           "next monthly rerun.")
+VERSIONING = ("MAJOR.MINOR.PATCH. Major: new method. Minor: better features or training. Patch: bug fix. "
+              "Retraining doesn't change it.")
+TESTING = ("Out-of-sample: scored on games the model never saw. Season-ahead: each season predicted by models trained "
+           "on earlier seasons only, from data available the week before. Forward-chained: the same, one draft or class "
+           "at a time. Live tracking: forecasts locked before each game.")
 
 GROUPS = {"game": "Game forecasts", "ratings": "Team ratings", "players": "Quarterbacks and players",
           "post": {"nfl": "Playoffs", "cfb": "College Football Playoff"}, "prospects": "NFL draft prospects",
@@ -77,6 +89,13 @@ def spct(x, d=1):
 
 def span(a, b):
     return f"{a}–{b}" if a != b else f"{a}"
+
+
+def seasons(a, b):
+    return f"seasons {a}–{b}" if a != b else f"season {a}"
+
+
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
 def stamp(*keys: str, when: dt.date | None = None):
@@ -126,78 +145,116 @@ class Ctx:
         return ((self.A("backtest.json") or {}).get("subsets") or {}).get(sub) or {}
 
 
-def tiles(m: dict, rmse=True) -> list[dict]:
-    out = [{"k": "Log loss", "v": f4(m["log_loss"]), "h": "Lower is better. A coin flip scores 0.6931."},
-           {"k": "Picked right", "v": pct(m["accuracy"]), "h": "Share of games where the favorite won (ties left out)."},
-           {"k": "Brier", "v": f4(m["brier"]), "h": "Mean squared error of the win probability. Lower is better."}]
+# ------------------------------------------------------------------------ performance building blocks
+# A card's "perf" is {"kind", "groups", "eval", "text", "also", "bench", "live"}:
+#   kind    oos (out-of-sample), partial (part of the output tested out of sample), insample, or none
+#   groups  the main results, grouped by what they measure: [{"g": "Probability", "tiles": [{"k", "v", "h"}]}]
+#   eval    how they were tested: {"method", "period", "n", "run"}
+#   text    one line on what was or wasn't tested, when the kind needs it
+#   also    other results from the same test
+#   bench   benchmarks, apart from the results: {"metric", "rows": [{"k", "v", "ours", "x"}]}
+#   live    live tracking: forecasts locked before each game
+H_LL = "Lower is better. A coin flip scores 0.6931."
+H_BRIER = "Squared error of the win probability. Lower is better. A coin flip scores 0.25."
+H_ACC = "Share of games the favorite won (ties left out)."
+H_RMSE = "Root mean squared error of the predicted margin, in points."
+H_ECE = "Average gap between predicted and actual win rates, in percentage points. Lower is better."
+H_AUC = "1 is perfect, 0.5 is chance."
+BREAK_EVEN = 110 / 210   # win rate that breaks even at −110
+
+
+def T(k, v, h=None):
+    return {"k": k, "v": v, **({"h": h} if h else {})}
+
+
+def G(g, *tiles):
+    return {"g": g, "tiles": list(tiles)}
+
+
+def B(k, v, ours=None, x=None):
+    """A benchmark row: its value, ours on the same games when they aren't the main result's games, and a note in
+    parentheses (sample size, or the difference with its interval)."""
+    return {"k": k, "v": v, **({"ours": ours} if ours else {}), **({"x": x} if x else {})}
+
+
+def ci(d, lo, hi):
+    """Difference with its 95 percent interval, model minus benchmark."""
+    return f"{sgn(d)}, 95% CI {sgn(lo)} to {sgn(hi)}"
+
+
+def bench(metric, rows):
+    return {"metric": metric, "rows": rows} if rows else None
+
+
+def game_groups(m: dict, rmse=True) -> list[dict]:
+    out = [G("Probability", T("Log loss", f4(m["log_loss"]), H_LL), T("Brier score", f4(m["brier"]), H_BRIER)),
+           G("Classification", T("Accuracy", pct(m["accuracy"]), H_ACC))]
     if rmse and m.get("rmse") is not None:
-        out.append({"k": "Margin RMSE", "v": f"{m['rmse']:.1f}", "h": "Root mean squared error of the predicted margin, in points."})
+        out.append(G("Regression", T("Margin RMSE", f"{m['rmse']:.1f}", H_RMSE)))
     return out
 
 
-SEASON_AHEAD = "Season-ahead backtest"
-
-
-def game_eval(c: Ctx, key: str, what: str) -> dict | None:
+def game_eval(c: Ctx, key: str, method="Season-ahead backtest") -> dict | None:
     allm = c.bt("all").get(key)
     if not allm:
         return None
-    seasons = (c.A("backtest.json") or {}).get("seasons")
-    return {"method": what, "period": f"seasons {span(*seasons)}" if seasons else None,
-            "n": f"{num(allm['n'])} games", "run": c.run("game_backtest")}
+    s = (c.A("backtest.json") or {}).get("seasons")
+    return {"method": method, "period": seasons(*s) if s else None, "n": f"{num(allm['n'])} games",
+            "run": c.run("game_backtest")}
+
+
+def vs_linear(c: Ctx, key: str) -> list[dict]:
+    m, ref = c.bt("all").get(key) or {}, c.bt("all").get("linear")
+    v = m.get("vs_ref")
+    if key == "linear" or not v or not ref:
+        return []
+    return [B("Linear game model", f4(ref["log_loss"]), x=ci(v["delta"], v["lo"], v["hi"]))]
+
+
+def _track(c: Ctx):
+    """This league's entry in the copy of hoop2vec's track.json that the deploy puts in docs/data/."""
+    t = ((c._load(c.root / "docs" / "data" / "track.json") or {}).get("leagues") or {}).get(c.lg) or {}
+    since = ""
+    if t.get("since"):
+        _, mo, d = t["since"][:10].split("-")
+        since = f"Since {MONTHS[int(mo) - 1]} {int(d)}, "
+    return t.get("summary") or {}, f"{since}locked {LOCK_HOURS} hours before kickoff"
+
+
+def track(c: Ctx) -> list[str]:
+    """Live tracking: the Track record tab's headline."""
+    s, head = _track(c)
+    if not s.get("n") or s.get("miss_model") is None:
+        return []
+    return [f"{head}: closer to the final margin than the line {pct(s['closer'], 0)} of the time. Average miss "
+            f"{s['miss_model']:.1f} points, line {s['miss_line']:.1f} ({num(s['n'])} game{'' if s['n'] == 1 else 's'})."]
 
 
 # ------------------------------------------------------------------------ performance per card
-def season_label(lg, s):
-    return str(s) if s else "this season"
-
-
 def perf_blend(c: Ctx):
     m = c.bt("all").get("blend")
     if not m:
         return None
-    notes = []
+    rows, also = [], []
     ln = c.bt("lines")
     if ln.get("line") and ln.get("blend"):
-        notes.append(f"Closing lines: {f4(ln['line']['log_loss'])} on {num(ln['blend']['n'])} games "
-                     f"(this model {f4(ln['blend']['log_loss'])}).")
+        rows.append(B("Closing line", f4(ln["line"]["log_loss"]), f4(ln["blend"]["log_loss"]),
+                      f"{num(ln['blend']['n'])} games"))
     s = (c.D("games.json") or {}).get("summary") or {}
     if s.get("n"):
-        season = (c.D("meta.json") or {}).get("season")
+        season = (c.D("meta.json") or {}).get("season") or "This season"
+        also.append(f"{season} so far, same method: log loss {f4(s['log_loss'])}, accuracy {pct(s['accuracy'])} "
+                    f"({num(s['n'])} games).")
         line = s.get("lines") or {}
-        extra = f"; closing line {f4(line['line'])}" if line.get("n") and line.get("line") is not None else ""
-        notes.append(f"Live, {season_label(c.lg, season)}: {num(s['n'])} games, {pct(s['accuracy'])} right, "
-                     f"log loss {f4(s['log_loss'])}{extra}.")
-    if (t := track_note(c)):
-        notes.append(t)
-    return {"kind": "oos", "tiles": tiles(m), "notes": notes}
-
-
-MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-
-
-def track_note(c: Ctx, hours=48):
-    """The Track record tab's headline, from the copy of hoop2vec's track.json the deploy puts in docs/data/."""
-    t = ((c._load(c.root / "docs" / "data" / "track.json") or {}).get("leagues") or {}).get(c.lg) or {}
-    s = t.get("summary") or {}
-    if not s.get("n") or s.get("miss_model") is None:
-        return None
-    since = ""
-    if t.get("since"):
-        _, mo, d = t["since"][:10].split("-")
-        since = f" since {MONTHS[int(mo) - 1]} {int(d)}"
-    out = (f"Track record{since}: {num(s['n'])} forecast{'' if s['n'] == 1 else 's'} locked {hours} hours before kickoff, next to the line "
-           f"posted then. Ours was closer to the final margin {pct(s['closer'], 0)} of the time. Its average miss "
-           f"was {s['miss_model']:.1f} points; the line's was {s['miss_line']:.1f}.")
-    return out + (" That's too few games to say much yet." if s["n"] < 500 else "")
+        if line.get("n") and line.get("line") is not None:
+            rows.append(B(f"Betting line, {season}", f4(line["line"]), f4(line["model"]), f"{num(line['n'])} games"))
+    return {"kind": "oos", "groups": game_groups(m), "also": also, "bench": bench("Log loss", rows), "live": track(c)}
 
 
 def limits_blend(c: Ctx):
     ln = c.bt("lines")
-    if ln.get("line") and ln.get("blend"):
-        gap = ln["blend"]["log_loss"] - ln["line"]["log_loss"]
-        if gap > 0:
-            return f"Closing lines still beat it, by {gap:.4f} log loss: they see injuries, weather, and news it doesn't."
+    if ln.get("line") and ln.get("blend") and ln["blend"]["log_loss"] > ln["line"]["log_loss"]:
+        return "Closing lines still beat it: they price injuries, weather, and news it can't see."
     return "Doesn't see weather, late injury news, or market moves."
 
 
@@ -206,101 +263,92 @@ def perf_backtest(key):
         m = c.bt("all").get(key)
         if not m:
             return None
-        notes = []
-        v = m.get("vs_ref")
-        if v and key != "linear":
-            notes.append(f"vs the linear model, same games: {sgn(v['delta'])} log loss "
-                         f"(95% CI {sgn(v['lo'])} to {sgn(v['hi'])}).")
-        return {"kind": "oos", "tiles": tiles(m), "notes": notes}
+        return {"kind": "oos", "groups": game_groups(m), "bench": bench("Log loss", vs_linear(c, key))}
     return f
 
 
 def limits_net(c: Ctx):
     v = (c.bt("all").get("net") or {}).get("vs_ref")
-    if v and v["delta"] > 0:
-        return "Hard to interpret, and no better than the linear model in the backtest, so the blend leans on the linear model."
-    return "Hard to interpret: the Matchups page shows a forecast's parts, not its reasons."
-
-
-def perf_total(c: Ctx):
-    r = (c.A("backtest.json") or {}).get("total_rmse")
-    if r is None:
-        return {"kind": "none", "text": "Not backtested yet."}
-    e = _edge(c, "total")
-    text = "Only the error of the predicted total is stored."
-    if e.get("n"):
-        text = (f"Against betting totals: about {round(100 * e['b'])} percent of the gap between our total and the "
-                f"line showed up in results, over {num(e['n'])} games ({span(*e['seasons'])}). The Edge model card "
-                "has the replay.")
-    return {"kind": "oos", "tiles": [{"k": "Total RMSE", "v": f"{r:.1f}", "h": "Root mean squared error of the combined score, in points."}],
-            "text": text}
+    w = (c.A("blend.json") or {}).get("w_net")
+    if v and v["delta"] >= 0:
+        return ("Hard to interpret, and no better than the linear model in the backtest"
+                + (", so the game forecast leans on the linear model." if w is not None and w < 0.5 else "."))
+    if v and v["delta"] > -0.005:
+        return "Hard to interpret, for a small edge over the linear model."
+    return "Hard to interpret."
 
 
 def _edge(c: Ctx, market="spread"):
     return (c.A("edge.json") or {}).get(market) or {}
 
 
-BREAK_EVEN = "At −110 a bet has to win 52.4 percent of the time to break even."
+def perf_total(c: Ctx):
+    r = (c.A("backtest.json") or {}).get("total_rmse")
+    if r is None:
+        return {"kind": "none"}
+    e = _edge(c, "total")
+    rows = [B("Betting totals", f"{100 * e['b']:.0f}% of our gap showed up in results", x=f"{num(e['n'])} games, {span(*e['seasons'])}")] if e.get("n") else []
+    s, head = _track(c)
+    t = s.get("total") or {}
+    live = [f"{head}: over/under picks {num(t['w'])}-{num(t['l'])}" + (f"-{num(t['push'])}" if t.get("push") else "") + "."] \
+        if t.get("w", 0) + t.get("l", 0) else []
+    return {"kind": "oos", "groups": [G("Regression", T("Total RMSE", f"{r:.1f}",
+                                                       "Root mean squared error of the combined score, in points."))],
+            "text": "Graded on the total only, not each team's score.",
+            "bench": bench(None, rows), "live": live}
 
 
-def edge_approach(c: Ctx):
+def edge_method(c: Ctx):
     s, t = _edge(c), _edge(c, "total")
     if not s:
         return "Not fit yet."
-    out = ("One slope per market, fit through zero: result minus line = b × (our forecast minus line). For spreads b "
-           f"is {s['b']:.2f}, so about {round(100 * s['b'])} percent of the gap between our margin and the line shows "
-           "up in results.")
-    if t:
-        out += f" For totals it's {t['b']:.2f}."
-    out += (f" The chance our side wins is Φ(b × gap ÷ sd), where sd is {s['sd']:.1f} points for spreads"
-            + (f" and {t['sd']:.1f} for totals" if t else "") + f". Gaps past {s['cap']:g} points"
-            + (f" ({t['cap']:g} for totals)" if t and t["cap"] != s["cap"] else "") + " count as that size, since a bigger gap more often means "
-            "news the forecast missed. A pick is a bet when its expected return at the posted price is above zero. "
-            "The game models never see a line.")
-    return out
+    caps = f"{s['cap']:g} points" + (f" ({t['cap']:g} for totals)" if t and t["cap"] != s["cap"] else "")
+    return ("Regression through zero, one slope per market: result minus line = b × (our forecast minus line). "
+            f"b is {s['b']:.2f} for spreads" + (f" and {t['b']:.2f} for totals" if t else "") + f", with gaps capped at "
+            f"{caps}. A pick is a bet when Φ(b × gap ÷ sd), with sd {s['sd']:.1f} points"
+            + (f" ({t['sd']:.1f} for totals)" if t else "") + ", gives it a positive expected return.")
 
 
-def edge_data(c: Ctx):
+def edge_inputs(c: Ctx):
     s, t = _edge(c), _edge(c, "total")
     if not s:
         return "The season-ahead backtest's games with a sportsbook line."
-    out = (f"The season-ahead backtest's forecasts for {num(s['n'])} games with a sportsbook's closing spread "
-           f"({span(*s['seasons'])}): the books' median close through 2023, one book's after that.")
+    out = (f"Season-ahead forecasts for {num(s['n'])} games with a closing spread, {span(*s['seasons'])} (a median of "
+           "books through 2023, one book after)")
     if t:
-        out += (f" Totals: {num(t['n'])} games ({span(*t['seasons'])}). Before 2025 they use a consensus total, which "
-                "is sometimes the opening number.")
-    return out
+        out += f", and {num(t['n'])} with a betting total, {span(*t['seasons'])} (a consensus total before 2025)"
+    return out + ": our forecast minus the line."
 
 
 def _record(x):
-    return f"{num(x['w'])}-{num(x['l'])}, {pct(x['win'])} right, {spct(x['roi'])} per bet"
+    return f"{num(x['w'])}-{num(x['l'])}, {pct(x['win'])} won, {spct(x['roi'])} per bet"
 
 
 def perf_edge(c: Ctx):
     r = _edge(c).get("replay")
     if not r:
-        return {"kind": "none", "text": "Not tested yet."}
+        return {"kind": "none"}
     b, p = r["bets"], r["picks"]
-    notes = [f"Our side of every spread: {_record(p)}."]
+    also = []
     rt = _edge(c, "total").get("replay")
     if rt:
-        notes.append(f"Totals, {span(*rt['seasons'])}: " + (f"bets {_record(rt['bets'])}; " if rt["bets"]["n"]
-                                                              else "no picks flagged as bets; ")
-                     + f"every pick {_record(rt['picks'])}.")
-    return {"kind": "oos", "tiles": [
-        {"k": "Spread bets won", "v": pct(b["win"]), "h": "Share of flagged bets that covered the closing spread. " + BREAK_EVEN},
-        {"k": "Return per bet", "v": spct(b["roi"]), "h": "Profit per unit risked, at −110."},
-        {"k": "Spread bets", "v": num(b["n"]), "h": "Picks the replay flagged as bets."}],
-        "text": "Each season replayed with b fit on earlier seasons only, graded against the closing line. " + BREAK_EVEN,
-        "notes": notes}
+        also.append(f"Totals, {span(*rt['seasons'])}: " + (f"bets {_record(rt['bets'])}; " if rt["bets"]["n"]
+                                                          else "no picks flagged as bets; ")
+                    + f"every pick {_record(rt['picks'])}.")
+    return {"kind": "oos", "groups": [G(
+        "Betting", T("Bets won", pct(b["win"]), "Share of flagged spread bets that covered the closing spread."),
+        T("Return per bet", spct(b["roi"]), "Profit per unit risked, at −110."))],
+        "also": also,
+        "bench": bench(None, [B("Break-even at −110", f"{pct(BREAK_EVEN)} won"),
+                              B("Every spread pick, not just bets", f"{pct(p['win'])} won, {spct(p['roi'])} per bet",
+                                x=f"{num(p['w'])}-{num(p['l'])}")])}
 
 
 def eval_edge(c: Ctx):
     r = _edge(c).get("replay")
     if not r:
         return None
-    return {"method": "Season-by-season replay, b fit on earlier seasons only, at −110",
-            "period": f"seasons {span(*r['seasons'])}",
+    return {"method": "Season-by-season replay, b fit on earlier seasons", "period": seasons(*r["seasons"]),
             "n": f"{num(r['picks']['n'])} games, {num(r['bets']['n'])} spread bets", "run": c.run("edge")}
 
 
@@ -311,70 +359,63 @@ def limits_edge(c: Ctx):
         if e.get("b_se") and e["b"] - 1.96 * e["b_se"] <= 0:
             lo, hi = (f"{x:.2f}".replace("-", "−") for x in (e["b"] - 1.96 * e["b_se"], e["b"] + 1.96 * e["b_se"]))
             weak.append(f"{label} {lo} to {hi}")
-    out = ("It's fit on closing lines, but picks lock 48 hours before kickoff at the line posted then. The bets are "
-           "simulated; no money is involved.")
-    if weak:
-        out = (f"The 95 percent interval for b includes zero: {', '.join(weak)}. " if len(weak) == 1 else
-               f"The 95 percent intervals for b include zero: {', '.join(weak)}. ") + out
-    return out
+    out = f"Fit on closing lines, but picks lock {LOCK_HOURS} hours early."
+    return (f"b could be zero (95% CI {', '.join(weak)}). " + out) if weak else out
 
 
 def perf_rest(c: Ctx):
     r = c.A("rest.json")
     if not r:
-        return {"kind": "none", "text": "Not tested yet."}
+        return {"kind": "none"}
     f = r["forward"]
-    return {"kind": "oos", "tiles": [
-        {"k": "Teams", "v": num(r["teams"]), "h": "Teams with a locked seed going into the last week."},
-        {"k": "Off by", "v": f"{r['actual'] - r['forecast']:+.1f}".replace("-", "−"),
-         "h": "How far their margins fell short of the forecast without the flag, in points."},
-        {"k": "Log loss", "v": f4(f["after"]), "h": f"Those games, with the shift fit on earlier seasons. Without it: {f4(f['before'])}."}],
-        "text": (f"With the shift fit on earlier seasons only, log loss on those games falls from {f4(f['before'])} to "
-                 f"{f4(f['after'])} (95% CI {sgn(f['lo'])} to {sgn(f['hi'])}). Closing lines had already priced it in.")}
+    return {"kind": "oos", "groups": [G("Probability", T("Log loss", f4(f["after"]), "Those teams' last-week games. " + H_LL))],
+            "also": [f"Without the flag, these teams fell {abs(r['actual'] - r['forecast']):.1f} points short of the "
+                     "forecast."],
+            "bench": bench("Log loss", [B("Same games without the flag", f4(f["before"]),
+                                          x=ci(f["after"] - f["before"], f["lo"], f["hi"])),
+                                        B("Closing lines", "already priced it in")])}
 
 
 def eval_rest(c: Ctx):
     r = c.A("rest.json")
     if not r:
         return None
-    return {"method": "Season-ahead forecasts of last-week games, shifted for teams with a locked seed",
-            "period": f"seasons {span(*r['seasons'])}", "n": f"{num(r['teams'])} teams", "run": c.run("rest")}
+    return {"method": "Season-ahead, shift fit on earlier seasons", "period": seasons(*r["seasons"]),
+            "n": f"{num(r['teams'])} teams with a locked seed", "run": c.run("rest")}
 
 
-def perf_none(text):
-    return lambda c: {"kind": "none", "text": text}
+def perf_none(text=None):
+    return lambda c: {"kind": "none", **({"text": text} if text else {})}
 
 
 def perf_qb(c: Ctx):
     a = c.A("ablation.json")
     if not a:
-        return {"kind": "none", "text": "Not tested yet."}
-    return {"kind": "oos", "tiles": [
-        {"k": "Log loss, with QB", "v": f4(a["with_qb"]), "h": "Linear game model with the quarterback inputs."},
-        {"k": "Without QB", "v": f4(a["without_qb"]), "h": "The same model refit without them."},
-        {"k": "Gain", "v": sgn(a["without_qb"] - a["with_qb"]), "h": "How much worse the forecast gets without quarterbacks."}],
-        "text": (f"Tested by what it adds to game forecasts (95% CI {sgn(a['lo'])} to {sgn(a['hi'])}). "
-                 "Quarterback values themselves have no direct test.")}
+        return {"kind": "none"}
+    return {"kind": "partial", "groups": [G(
+        "Probability", T("Log loss", f4(a["with_qb"]), "The linear game model with the quarterback inputs. " + H_LL))],
+        "text": "Tested by what it adds to game forecasts; the quarterback values themselves have no direct test.",
+        "bench": bench("Log loss", [B("Same model without quarterback inputs", f4(a["without_qb"]),
+                                      x=ci(a["with_qb"] - a["without_qb"], -a["hi"], -a["lo"]))])}
 
 
 def eval_qb(c: Ctx):
     a = c.A("ablation.json")
-    seasons = (c.A("backtest.json") or {}).get("seasons")
+    s = (c.A("backtest.json") or {}).get("seasons")
     if not a:
         return None
-    return {"method": "Season-ahead backtest of the linear model with and without quarterback inputs",
-            "period": f"seasons {span(*seasons)}" if seasons else None, "n": f"{num(a['n'])} games",
-            "run": c.run("game_backtest")}
+    return {"method": "Season-ahead backtest, linear model with and without it", "period": seasons(*s) if s else None,
+            "n": f"{num(a['n'])} games", "run": c.run("game_backtest")}
 
 
-def perf_cfp_sel(c: Ctx):
+def cfp_sel_method(c: Ctx):
     p = c.D("playoffs.json") or {}
-    out = {"kind": "none", "text": "Not backtested against past committee rankings."}
-    if p.get("loss_pts") is not None:
-        out["tiles"] = [{"k": "Points per loss", "v": f"{p['loss_pts']:g}", "h": "Today's penalty in the resume score."}]
-        out["text"] += (" Fit today to the committee's latest top 25." if p.get("ranking")
-                        else " No committee ranking to fit yet, so the default penalty is in use.")
-    return out
+    if p.get("loss_pts") is None:
+        return ("Resume score = Power minus a fixed penalty per loss, fit each day to the committee's latest top 25 "
+                "by rank correlation.")
+    fit = ("the penalty that best matches the committee's latest top 25 by rank correlation, refit each day"
+           if p.get("ranking") else "the default until the committee's first top 25 comes out")
+    return f"Resume score = Power minus {p['loss_pts']:g} points per loss: {fit}."
 
 
 def _pb(c: Ctx):
@@ -384,19 +425,22 @@ def _pb(c: Ctx):
 def perf_draft(c: Ctx):
     d = _pb(c).get("draft")
     if not d:
-        return {"kind": "none", "text": "Not backtested yet."}
+        return {"kind": "none"}
     m, b = d["model"], d["baseline"]
-    notes = [f"Baseline logistic model on position, weight, class, and team strength: AUC {b['auc_drafted']:.3f}, "
-             f"pick order {b['spearman_pick']:.2f}."]
+    rows = [B("Baseline on position, weight, class, and team strength",
+              f"AUC {b['auc_drafted']:.3f}, ρ {b['spearman_pick']:.2f}")]
     ve = d.get("vs_espn") or {}
     if ve.get("espn") is not None:
-        notes.append(f"An expert final big board, after the combine, orders its {num(ve['n'])} listed players at "
-                     f"{ve['espn']:.2f} (this model {ve['model']:.2f}).")
-    return {"kind": "oos", "tiles": [
-        {"k": "AUC, drafted", "v": f"{m['auc_drafted']:.3f}", "h": "Ranks drafted above undrafted players. 1 is perfect, 0.5 is chance."},
-        {"k": "AUC, 1st round", "v": f"{m['auc_first']:.3f}", "h": "Ranks first-round picks above everyone else."},
-        {"k": "Pick order (ρ)", "v": f"{m['spearman_pick']:.2f}", "h": "Spearman correlation of board rank with actual pick, among drafted players."}],
-        "notes": notes}
+        rows.append(B("Expert final big board, after the combine", f"ρ {ve['espn']:.2f}", f"ρ {ve['model']:.2f}",
+                      f"{num(ve['n'])} listed players"))
+    bl = ve.get("blend") or {}
+    if bl.get("drafts"):
+        rows.append(B("This model blended into that board", f"helped in {bl['wins']} of {bl['drafts']} drafts"))
+    return {"kind": "oos", "groups": [G(
+        "Ranking", T("AUC, drafted", f"{m['auc_drafted']:.3f}", "Ranks drafted above undrafted players. " + H_AUC),
+        T("AUC, 1st round", f"{m['auc_first']:.3f}", "Ranks first-round picks above everyone else. " + H_AUC),
+        T("Pick order (ρ)", f"{m['spearman_pick']:.2f}", "Rank correlation of board order with actual picks, among drafted players."))],
+        "bench": bench(None, rows)}
 
 
 def eval_draft(c: Ctx):
@@ -407,27 +451,18 @@ def eval_draft(c: Ctx):
             "n": f"{num(d['n_rows'])} player-seasons, {num(d['n_drafted'])} drafted", "run": c.run("prospects_backtest")}
 
 
-def limits_draft(c: Ctx):
-    bl = ((_pb(c).get("draft") or {}).get("vs_espn") or {}).get("blend") or {}
-    base = "No offensive linemen (no individual stats), and no combine or interviews."
-    if bl.get("drafts"):
-        return (f"{base} Blending it into an expert final board helped in {bl['wins']} of {bl['drafts']} drafts: "
-                "its job is the early-season board.")
-    return base
-
-
 def perf_regular(c: Ctx):
     s = _pb(c).get("success")
     if not s:
-        return {"kind": "none", "text": "Not backtested yet."}
+        return {"kind": "none"}
     m, b, ds = s["model"], s["baseline"], s.get("draft_slot") or {}
-    notes = [f"Baseline logistic model: AUC {b['auc_all']:.3f} overall, {b['auc_drafted']:.3f} among drafted players."]
+    rows = [B("Baseline logistic model", f"AUC {b['auc_all']:.3f} all, {b['auc_drafted']:.3f} drafted")]
     if ds.get("auc_drafted"):
-        notes.append(f"Actual draft slot alone, among drafted players: AUC {ds['auc_drafted']:.3f}.")
-    return {"kind": "oos", "tiles": [
-        {"k": "AUC, all players", "v": f"{m['auc_all']:.3f}", "h": "Ranks future regulars above everyone else. 1 is perfect."},
-        {"k": "AUC, drafted", "v": f"{m['auc_drafted']:.3f}", "h": "The same, among drafted players only: the hard part."},
-        {"k": "Regulars", "v": num(s["n_success"]), "h": "Players in the test classes who became NFL regulars."}], "notes": notes}
+        rows.append(B("Actual draft slot", f"AUC {ds['auc_drafted']:.3f} drafted"))
+    return {"kind": "oos", "groups": [G(
+        "Ranking", T("AUC, all players", f"{m['auc_all']:.3f}", "Ranks future regulars above everyone else. " + H_AUC),
+        T("AUC, drafted", f"{m['auc_drafted']:.3f}", "The same, among drafted players only."))],
+        "bench": bench(None, rows)}
 
 
 def eval_regular(c: Ctx):
@@ -442,8 +477,7 @@ def limits_regular(c: Ctx):
     s = _pb(c).get("success") or {}
     m, ds = s.get("model", {}), s.get("draft_slot", {})
     if ds.get("auc_drafted") and m.get("auc_drafted") and ds["auc_drafted"] > m["auc_drafted"]:
-        return (f"Among drafted players, the real draft slot ranks them better (AUC {ds['auc_drafted']:.3f} vs "
-                f"{m['auc_drafted']:.3f}).")
+        return "The actual draft slot ranks drafted players better than it does."
     return "Box-score stats only: no measurements beyond height and weight."
 
 
@@ -454,42 +488,41 @@ def _wp(c: Ctx):
 def perf_wp(c: Ctx):
     b = _wp(c)
     if not b.get("full"):
-        return {"kind": "none", "text": "Not backtested yet."}
+        return {"kind": "none"}
     m, q = b["full"], b.get("by_quarter") or {}
-    worst = max(b.get("calibration") or [], key=lambda x: abs(x["pred"] - x["obs"]), default=None)
-    notes = [f"The pregame forecast alone, held all game: {f4(b['pre']['log_loss'])}. The same model without the "
-             f"pregame forecast: {f4(b['bare']['log_loss'])}."]
+    also = []
     if q.get("Q1") and q.get("Q4"):
-        notes.append(f"By quarter: {f4(q['Q1']['full'])} in the first (pregame forecast alone "
-                     f"{f4(q['Q1']['pre'])}), {f4(q['Q4']['full'])} in the fourth.")
-    if worst:
-        notes.append(f"Its widest miss: plays given {round(100 * worst['pred'])} percent were won "
-                     f"{round(100 * worst['obs'])} percent of the time.")
-    return {"kind": "oos", "tiles": [
-        {"k": "Log loss", "v": f4(m["log_loss"]), "h": "Per play. Lower is better. A coin flip scores 0.6931."},
-        {"k": "Brier", "v": f4(m["brier"]), "h": "Mean squared error of the win probability, per play. Lower is better."},
-        {"k": "Calibration gap", "v": f"{100 * b['ece']:.1f}%", "h": (
-            "Plays grouped by their win probability in tenths: the average gap between the predicted and actual win "
-            "rate, in percentage points.")}], "notes": notes}
+        pre = f" (pregame forecast alone {f4(q['Q1']['pre'])})" if q["Q1"].get("pre") is not None else ""
+        also.append(f"Log loss in the first quarter {f4(q['Q1']['full'])}{pre}, fourth {f4(q['Q4']['full'])}.")
+    return {"kind": "oos", "groups": [G(
+        "Probability", T("Log loss", f4(m["log_loss"]), "Per play. " + H_LL),
+        T("Brier score", f4(m["brier"]), "Per play. " + H_BRIER),
+        T("Calibration gap", f"{100 * b['ece']:.1f}%", H_ECE))],
+        "also": also,
+        "bench": bench("Log loss", [B("Pregame forecast alone, held all game", f4(b["pre"]["log_loss"])),
+                                    B("This model without the pregame forecast", f4(b["bare"]["log_loss"]))])}
 
 
 def eval_wp(c: Ctx):
     b = _wp(c)
     if not b.get("full"):
         return None
-    return {"method": "Season-ahead backtest, play by play", "period": f"seasons {span(*b['seasons'])}",
+    return {"method": "Season-ahead backtest", "period": seasons(*b["seasons"]),
             "n": f"{num(b['plays'])} plays in {num(b['games'])} games", "run": c.run("wp_backtest")}
 
 
 # ------------------------------------------------------------------------ dynamic text
-def w_net(c: Ctx):
+def blend_method(c: Ctx):
     b = c.A("blend.json") or {}
-    return f"{round(100 * b['w_net'])}%" if "w_net" in b else "a backtest-chosen share"
-
-
-def sigma(c: Ctx):
-    b = c.A("blend.json") or {}
-    return f"{b['sigma']:.1f} points" if "sigma" in b else "a σ"
+    sigma = f"σ = {b['sigma']:.1f} points from out-of-sample errors" if "sigma" in b else "σ from out-of-sample errors"
+    if "w_net" not in b:
+        mix = "A weighted average of the network's and linear model's margins."
+    elif b["w_net"] == 0:
+        mix = "The linear model's margin: the network's weight, picked on earlier seasons, is 0 for now."
+    else:
+        w = round(100 * b["w_net"])
+        mix = f"A weighted average of the two game models' margins, {w} percent network and {100 - w} percent linear."
+    return f"{mix} Win probability = Φ(margin ÷ σ), {sigma}."
 
 
 def plays(c: Ctx):
@@ -501,14 +534,17 @@ def style_feats(c: Ctx):
     m = c.A("style/style_model.json") or {}
     no = len((m.get("offense") or {}).get("features", []))
     nd = len((m.get("defense") or {}).get("features", []))
-    base = {"nfl": ("Pass rate over expected, deep shots, shotgun and no-huddle rates, pace, edge runs, scrambles, sacks, "
-                    "fourth-down calls, explosive plays, success rates"),
-            "cfb": "Pass rate over expected, pace, sacks, fourth-down calls, explosive plays, success rates, third downs"}[c.lg]
-    return f"{base} ({no} offensive and {nd} defensive)." if no else base + "."
+    base = {"nfl": ("pass rate over expected, deep shots, shotgun and no-huddle rates, pace, edge runs, scrambles, sacks, "
+                    "fourth-down calls, explosive plays, and success rates"),
+            "cfb": ("pass rate over expected, pace, sacks, fourth-down calls, explosive plays, success rates, and third "
+                    "downs")}[c.lg]
+    return (f"Play-by-play, team-seasons since 2009: {no} offensive and {nd} defensive tendencies ({base})." if no
+            else f"Play-by-play, team-seasons since 2009: {base}.")
 
 
 GAMES = {"nfl": "Every NFL game since 2009", "cfb": "Every Division I game (FBS and FCS) since 2009"}
 RATINGS = {"nfl": "Every NFL game since 2008", "cfb": "Every Division I game since 2008"}
+REF = {"nfl": "NFL", "cfb": "FBS"}
 NEW_NFL, NEW_CFB = ("new", "2026-11-26", NFL, "First release."), ("new", "2026-11-27", CFB, "First release.")
 RECENT = ("minor", "2026-11-27", NFL, "Recent seasons count more in training (0.8 per season back).")
 WX_FORECAST_CFB = ("minor", "2026-12-08", CFB, "Past games use the day-before weather forecast instead of the weather "
@@ -519,16 +555,14 @@ LEVEL_FIX = ("patch", "2026-12-08", CFB, "A team that moved up from FCS starts e
 CARDS = [
     # ------------------------------------------------------------- game forecasts
     {"id": "blend", "group": "game", "leagues": ALL, "name": "Game forecast",
-     "purpose": "The live forecast: every game's predicted margin and win probability, and the Power ratings.",
-     "approach": lambda c: (f"Weighted average of the network and linear margins ({w_net(c)} network, chosen by "
-                            f"backtest). Win probability = Φ(margin ÷ σ), σ = {sigma(c)} from out-of-sample errors."),
-     "data": "Both models' season-ahead forecasts, to pick the weight and σ.",
-     "features": "The network's and the linear model's margins.",
+     "purpose": "Each game's predicted margin and win probability.",
+     "method": blend_method,
+     "inputs": "The network's and linear model's margins. The weight and σ are picked on earlier seasons' forecasts.",
      "perf": perf_blend,
-     "eval": lambda c: game_eval(c, "blend", SEASON_AHEAD + "; each season's weight and σ picked on earlier seasons"),
+     "eval": lambda c: game_eval(c, "blend"),
      "limits": limits_blend,
-     "inputs": ["network", "linear"],
-     "trained": ("run", "game_models", "weight and σ re-picked at the monthly retrain"),
+     "deps": ["network", "linear"],
+     "trained": ("run", "game_models", "weight and σ re-picked monthly"),
      "changes": [NEW_NFL, NEW_CFB,
                  ("patch", "2026-12-08", ALL, "A game's stored forecast is the last one made before kickoff. Runs "
                   "during a game used to replace it, so a finished game often showed the season-ahead forecast."),
@@ -536,43 +570,38 @@ CARDS = [
                   "the last injury news.")]},
 
     {"id": "network", "group": "game", "leagues": ALL, "name": "Matchup network",
-     "purpose": "Predicts the margin from both teams' full feature vectors, so it can find interactions.",
-     "approach": ("Small neural network (scikit-learn, two hidden layers of 24 and 12), trained on both orientations "
-                  "of every game and averaged so it's antisymmetric. 5-seed ensemble."),
-     "data": lambda c: f"{GAMES[c.lg]}. The live model sees completed seasons only.",
-     "features": ("15 per team: adjusted points and EPA (this season and last), games played, Elo, Kalman, quarterback "
-                  "value and gap to recent starters, rest, travel. Plus home, playoff, and week."),
+     "purpose": "A game's predicted margin from both teams' full profiles.",
+     "method": ("L2-regularized neural network with two hidden layers (24 and 12), trained on both orientations of "
+                "every game. Antisymmetric (swapping the teams flips the margin), 5-seed ensemble."),
+     "inputs": lambda c: (f"{GAMES[c.lg]}: 15 inputs per team (adjusted points and EPA this season and last, games "
+                          "played, Elo, Kalman, quarterback value and gap to recent starters, rest, travel), plus home, "
+                          "playoff, and week. The live model sees completed seasons only."),
      "perf": perf_backtest("net"),
-     "eval": lambda c: game_eval(c, "net", SEASON_AHEAD),
+     "eval": lambda c: game_eval(c, "net"),
      "limits": limits_net,
-     "inputs": ["adjusted", "elo", "kalman", "qb", "ep"],
+     "deps": ["adjusted", "elo", "kalman", "qb", "ep"],
      "trained": ("run", "game_models", "retrained monthly"),
      "changes": [NEW_NFL, NEW_CFB, RECENT]},
 
     {"id": "linear", "group": "game", "leagues": ALL, "name": "Linear game model",
-     "purpose": "Predicts the home margin from the gaps between the two teams.",
-     "approach": "Ridge regression with no intercept, so swapping the teams flips the forecast. Penalty chosen by cross-validation.",
-     "data": lambda c: f"{GAMES[c.lg]}. The live model sees completed seasons only.",
-     "features": lambda c: ("Net points and EPA, this season and last (also scaled by games played), Elo, Kalman, "
-                            "quarterback value and gap, rest, travel, home field."
-                            + (" Two weather inputs: how much colder or warmer the game is than each team's home "
-                               "normal, and the wind times each side's passing and running edges. Recruiting talent: "
-                               "the grades of each team's best signees over its last four classes, which counts most "
-                               "early in the season." if c.lg == "cfb" else
-                               " Healthy roster value: the share of the salary cap a team pays the non-quarterbacks "
-                               "on its roster that week, minus players listed out. In the last week of the regular "
-                               "season, whether a team's playoff seed is already settled.")),
+     "purpose": "A game's predicted margin from the gaps between the two teams.",
+     "method": ("Ridge regression with no intercept, so swapping the teams flips the forecast. The penalty is chosen "
+                "by cross-validation."),
+     "inputs": lambda c: (f"{GAMES[c.lg]}: net points and EPA (this season and last, also scaled by games played), Elo, "
+                          "Kalman, quarterback value and gap, rest, travel, and home field"
+                          + ("; two weather terms (how far the game's temperature is from each team's home normal, and "
+                             "wind times each side's passing and running edges); and recruiting talent over the last "
+                             "four classes. The live model sees completed seasons only." if c.lg == "cfb" else
+                             "; healthy roster value (the cap share of non-quarterbacks not listed out); and, in the "
+                             "last regular-season week, whether a team's seed is settled. The live model sees completed "
+                             "seasons only.")),
      "perf": perf_backtest("linear"),
-     "eval": lambda c: game_eval(c, "linear", SEASON_AHEAD),
-     "limits": lambda c: ("Effects add in straight lines, so style matchups are limited to the wind terms. Past games "
-                          "use the weather forecast from the day before; games more than a week out use the venue's "
-                          "normal weather."
-                          if c.lg == "cfb" else
-                          "Effects add in straight lines, so no style matchups. Weather, roofs, altitude, and how far a "
-                          "team is from its home climate were tested as inputs and didn't make forecasts better. "
-                          "Neither did coach, team, or quarterback records against the spread, or a home-built DVOA. "
-                          "Roster value starts in 2016; earlier seasons get the league average."),
-     "inputs": ["adjusted", "elo", "kalman", "qb", "ep"],
+     "eval": lambda c: game_eval(c, "linear"),
+     "limits": {"cfb": ("Effects add in straight lines, so the wind terms are its only style matchups. Games more than a "
+                        "week out use the venue's normal weather."),
+                "nfl": ("Effects add in straight lines, so no style matchups. Roster value starts in 2016; earlier "
+                        "seasons get the league average.")},
+     "deps": ["adjusted", "elo", "kalman", "qb", "ep"],
      "trained": ("run", "game_models", "retrained monthly"),
      "changes": [NEW_NFL, NEW_CFB, RECENT,
                  ("minor", "2026-12-05", CFB, "A team playing far colder than its home normal loses about a point per 10 "
@@ -584,157 +613,160 @@ CARDS = [
                   "to drop it, so about 15 well-paid players a season counted at a minimum salary."),
                  WX_FORECAST_CFB]},
 
-    {"id": "total", "group": "game", "leagues": ALL, "name": "Total points model",
-     "purpose": "Predicts the combined score, which turns the margin into predicted final scores.",
-     "approach": "Ridge regression, penalty chosen by cross-validation.",
-     "data": lambda c: f"{GAMES[c.lg]}.",
-     "features": ("Both teams' adjusted points scored and allowed (this season and last, scaled by games played), "
-                  "their EPA, last season's league scoring, and the conditions: roof, temperature, wind, rain, snow, "
-                  "and elevation."),
+    {"id": "total", "group": "game", "leagues": ALL, "name": "Projected score",
+     "purpose": "Each game's predicted score and total.",
+     "method": "Ridge regression on the combined score, penalty chosen by cross-validation. The forecast margin splits the total.",
+     "inputs": lambda c: (f"{GAMES[c.lg]}: both teams' adjusted points scored and allowed and EPA (this season and last, "
+                          "scaled by games played), last season's league scoring, "
+                          + ("both starting quarterbacks' values, " if c.lg == "nfl" else "")
+                          + "and the conditions (roof, temperature, "
+                          "wind, rain, snow, and elevation; past games use the day-before weather forecast)."),
      "perf": perf_total,
-     "eval": lambda c: game_eval(c, "linear", SEASON_AHEAD),
-     "limits": ("No pace or betting total as inputs. Past games use what the weather service forecast the day before "
-                "for the nearest airport, so the backtest knows no more than a forecast could. Games in the coming week "
-                "use the current forecast, and later games the venue's normal weather for that date."),
-     "inputs": ["adjusted", "ep"],
+     "eval": lambda c: game_eval(c, "linear"),
+     "limits": "No pace or betting total as an input. Games more than a week out use the venue's normal weather.",
+     "deps": ["adjusted", "ep"],
      "trained": ("run", "game_models", "retrained monthly"),
      "changes": [NEW_NFL, NEW_CFB, RECENT,
                  ("minor", "2026-12-05", ALL, "Roof, temperature, wind, rain, snow, and elevation are inputs."),
                  ("minor", "2026-12-08", ALL, "Past games use the day-before weather forecast instead of the weather "
-                  "that happened, which no forecast made before kickoff could know.")]},
+                  "that happened, which no forecast made before kickoff could know."),
+                 ("minor", "2026-12-15", NFL, "Both starting quarterbacks' values are an input. The typical miss on "
+                  "the total fell from 13.59 to 13.49 points.")]},
 
     {"id": "rest", "group": "game", "leagues": NFL, "name": "Locked-seed rest flag",
-     "purpose": "Marks teams with nothing left to play for in the last regular-season week, since they often rest starters.",
-     "approach": ("Once only the last week is left, the playoff odds' seeding rules run on every win/loss "
-                  "combination of the remaining games. A team that gets the same seed in all of them is locked. The "
-                  "flag is an input to the linear game model, which prices it at about 8 points, and the playoff odds "
-                  "use the same margins."),
-     "data": "Standings and the last week's schedule. The size of the shift comes from every last week since 2012.",
-     "features": "Records, head-to-head, division and conference records, and the remaining games.",
+     "purpose": "Flags teams whose playoff seed is settled before the last regular-season week, since they often rest starters.",
+     "method": ("Runs the playoff seeding rules on every win-loss outcome of the last week's games; a team with the same "
+                "seed in all of them is locked. The linear game model prices the flag at about 8 points, and the "
+                "playoff odds use the same margins."),
+     "inputs": ("Standings, head-to-head, division and conference records, and the last week's schedule. The shift's "
+                "size comes from every last week since 2012."),
      "perf": perf_rest,
      "eval": eval_rest,
-     "limits": ("Only 27 teams to learn from, so the size of the shift is rough. Coaches decide how much to rest, and "
-                "the flag can't see that. Only the last week is flagged, though a team locked earlier sometimes rests "
-                "a week sooner."),
+     "limits": "Only 27 teams to learn from, and it can't see how much a coach plans to rest.",
      "trained": ("run", "rest", "checked against past seasons once"),
      "changes": [("new", "2026-12-07", NFL, "First release.")]},
 
     {"id": "wp", "group": "game", "leagues": ALL, "name": "In-game win probability",
-     "purpose": {"cfb": ("The live game pages for games with a ranked team, conference title games, bowls, and the "
-                         "playoffs: before every play, the chance that the team with the ball wins."),
-                 "*": "The live game page: before every play, the chance that the team with the ball wins."},
-     "approach": {"cfb": ("Gradient-boosted classifier (scikit-learn HistGradientBoosting, 200 trees), fit on college "
-                          "plays only. More points, better field position, a better pregame forecast, and more timeouts "
-                          "can only raise a team's chance. Overtime gets a small logistic regression of its own, since "
-                          "each team gets the ball at the 25 in turn and a lead there is far from safe. Both run in the "
-                          "reader's browser, on the same plays the page shows."),
-                  "*": ("Gradient-boosted classifier (scikit-learn HistGradientBoosting, 200 trees). More points, better field "
-                        "position, a better pregame forecast, and more timeouts can only raise a team's chance. It runs in "
-                        "the reader's browser, on the same plays the page shows.")},
-     "data": {"cfb": ("Every play with a down in a Division I game since 2012, each with that game's pregame forecast "
-                      "from the season-ahead backtest."),
-              "*": "Every NFL play with a down since 2012, each with that game's pregame forecast from the season-ahead backtest."},
-     "features": ("Score difference (also scaled up as the clock runs down), the pregame predicted margin, expected "
-                  "points, seconds left in the game and the half, down, distance, yard line, both teams' timeouts, "
-                  "home field, who gets the second-half kickoff, and overtime."),
+     "purpose": {"cfb": ("Each team's win probability before every play, in games with a ranked team, conference title "
+                         "games, bowls, and the playoffs."),
+                 "*": "Each team's win probability before every play."},
+     "method": {"cfb": ("200 gradient-boosted trees with monotonic constraints: more points, better field position, a "
+                        "better pregame forecast, or more timeouts can only raise a team's chance. Overtime has its own "
+                        "small logistic regression, since each team starts at the 25."),
+                "*": ("200 gradient-boosted trees with monotonic constraints: more points, better field position, a "
+                      "better pregame forecast, or more timeouts can only raise a team's chance.")},
+     "inputs": {"cfb": ("Every Division I play with a down since 2012, with each game's season-ahead pregame forecast: "
+                        "score (also scaled by time left), pregame margin, expected points, time left in the game and "
+                        "half, down, distance, yard line, timeouts, home field, second-half kickoff, and overtime."),
+                "*": ("Every NFL play with a down since 2012, with each game's season-ahead pregame forecast: score "
+                      "(also scaled by time left), pregame margin, expected points, time left in the game and half, "
+                      "down, distance, yard line, timeouts, home field, second-half kickoff, and overtime.")},
      "perf": perf_wp,
      "eval": eval_wp,
-     "limits": {"cfb": ("Doesn't see injuries during the game, weather, or who's kicking. The overtime model learns "
-                        "from about 700 games and sees only the score, expected points, and the pregame forecast, so "
-                        "its numbers are rough. The clock rule on first downs changed in 2023, and the model learns "
-                        "from seasons on both sides of it."),
-                "*": ("Doesn't see injuries during the game, weather, or who's kicking. Overtime has only a few dozen games "
-                      "to learn from, and its rules changed in 2022 and 2024.")},
-     "inputs": ["blend", "ep"],
+     "limits": {"cfb": ("Doesn't see in-game injuries, weather, or who's kicking. Overtime learns from about 700 games, "
+                        "and the first-down clock rule changed in 2023."),
+                "*": ("Doesn't see in-game injuries, weather, or who's kicking. Overtime has only a few dozen games to "
+                      "learn from, and its rules changed in 2022 and 2024.")},
+     "deps": ["blend", "ep"],
      "trained": ("run", "wp", "retrained monthly"),
      "changes": [("new", "2026-12-04", NFL, "First release."), ("new", "2026-12-08", CFB, "First release.")]},
 
     # ------------------------------------------------------------- team ratings
-    {"id": "ep", "group": "ratings", "leagues": ALL, "name": "Expected points (EPA)",
-     "purpose": "Values every play: the average next score in the half, given down, distance, field position, and time.",
-     "approach": {"cfb": ("Gradient-boosted regression (scikit-learn HistGradientBoosting) on the next score in the half "
-                          "(+7 to −7). College gets its own model; overtime is left out."),
-                  "*": "Gradient-boosted regression (scikit-learn HistGradientBoosting) on the next score in the half (+7 to −7)."},
-     "data": lambda c: f"Play-by-play, every play since 2008{plays(c)}.",
-     "features": "Down, distance, yard line, seconds left in the half, goal-to-go, two-minute warning.",
-     "perf": perf_none("No out-of-sample test stored. Its value shows up through the ratings and forecasts built on it."),
+    {"id": "power", "group": "ratings", "leagues": ALL, "name": "Power",
+     "purpose": lambda c: f"Points better than an average {REF[c.lg]} team on a neutral field.",
+     "method": lambda c: ("A neutral-field round robin through the game forecast: each team's average predicted margin "
+                          f"against every {REF[c.lg]} team."),
+     "inputs": "Today's game forecast for every matchup.",
+     "perf": perf_none(),
      "eval": None,
-     "limits": "Ignores the score, timeouts, and team strength, like most public EP models.",
-     "trained": ("run", "ep", "refit at the monthly retrain"),
+     "limits": "A gap in Power isn't a head-to-head forecast: it averages out site and matchup effects.",
+     "deps": ["blend"],
+     "trained": ("data", "recomputed with every update"),
+     "changes": [NEW_NFL, NEW_CFB]},
+
+    {"id": "ep", "group": "ratings", "leagues": ALL, "name": "Expected points (EPA)",
+     "purpose": "The value of every play: the average next score in the half, given down, distance, field position, and time.",
+     "method": {"cfb": "Gradient-boosted regression on the next score in the half (+7 to −7), fit on college plays, with "
+                       "overtime left out.",
+                "*": "Gradient-boosted regression on the next score in the half (+7 to −7)."},
+     "inputs": lambda c: (f"Every play since 2008{plays(c)}: down, distance, yard line, time left in the half, "
+                          "goal-to-go, and the two-minute warning."),
+     "perf": perf_none(),
+     "eval": None,
+     "limits": "Ignores the score, timeouts, and team strength, like most public expected points models.",
+     "trained": ("run", "ep", "retrained monthly"),
      "changes": [NEW_NFL, NEW_CFB,
                  ("patch", "2026-12-08", ALL, "Touchdowns count on the play that scored them. A 0-0 score shown on a "
                   "timeout late in a game no longer wipes out the points before it (10 NFL games in 2026). Points the "
                   "running score shows a play early or late move to the scoring play.")]},
 
     {"id": "adjusted", "group": "ratings", "leagues": ALL, "name": "Adjusted ratings",
-     "purpose": "Opponent-adjusted offense and defense: points, EPA per play, pass and run EPA, success rate.",
-     "approach": {"nfl": ("Weighted ridge regressions solved before every week from the season so far; a game's weight "
-                          "halves every 4 weeks. The end-of-season fit is next season's prior."),
-                  "cfb": ("Weighted ridge regressions solved before every week from the season so far. FCS teams share "
-                          "an offense and a defense level term, so each one is pulled toward the FCS average. The "
-                          "end-of-season fit is next season's prior.")},
-     "data": lambda c: f"{RATINGS[c.lg]}, with play-by-play.",
-     "features": "Points, EPA per play, pass and run EPA, success rate, opponent, home field.",
+     "purpose": "Each team's opponent-adjusted offense and defense: points, EPA per play, pass and run EPA, and success rate.",
+     "method": {"nfl": ("Weighted ridge regressions solved before every week on the season so far; a game's weight "
+                        "halves every 4 weeks. The end-of-season fit is next season's prior."),
+                "cfb": ("Weighted ridge regressions solved before every week on the season so far, with a shared FCS "
+                        "level term that pulls FCS teams toward the FCS average. The end-of-season fit is next season's "
+                        "prior.")},
+     "inputs": lambda c: (f"{RATINGS[c.lg]}, with play-by-play: points, EPA per play, pass and run EPA, success rate, "
+                          "opponent, and home field."),
      "perf": perf_backtest("points"),
-     "eval": lambda c: game_eval(c, "points", SEASON_AHEAD + " of adjusted points alone"),
-     "limits": "In the first weeks of a season it leans on last season's prior.",
-     "inputs": ["ep"],
+     "eval": lambda c: game_eval(c, "points", "Season-ahead backtest, adjusted points alone"),
+     "limits": "Early in a season it leans on last season's prior.",
+     "deps": ["ep"],
      "trained": ("data", "refit with every update"),
      "changes": [NEW_NFL, NEW_CFB, ("minor", "2026-11-27", NFL, "A game's weight halves every 4 weeks, so ratings follow form."),
                  ("minor", "2026-12-08", CFB, "FCS teams are pulled toward the FCS average instead of the FBS one.")]},
 
     {"id": "kalman", "group": "ratings", "leagues": ALL, "name": "Dynamic rating (Kalman)",
-     "purpose": "One strength number per team that drifts a little each week and a lot between seasons.",
-     "approach": {"nfl": "Kalman filter on game margins: weekly drift 0.9 points, 65% carried between seasons, home edge 2.0.",
-                  "cfb": ("Kalman filter on game margins: weekly drift 1.2 points, 70% carried between seasons, home edge "
-                          "2.5. FCS teams start 25 points below an average FBS team.")},
-     "data": lambda c: f"{RATINGS[c.lg]}: scores and sites.",
-     "features": "Margin, home or neutral site, last season's rating.",
+     "purpose": "Each team's strength after every game, with its uncertainty.",
+     "method": {"nfl": ("Kalman filter on game margins: weekly drift 0.9 points, 65 percent carried over between "
+                        "seasons, home edge 2.0 points."),
+                "cfb": ("Kalman filter on game margins: weekly drift 1.2 points, 70 percent carried over between "
+                        "seasons, home edge 2.5 points. FCS teams start 25 points below an average FBS team.")},
+     "inputs": lambda c: f"{RATINGS[c.lg]}: margins and sites, plus last season's rating.",
      "perf": perf_backtest("kalman"),
-     "eval": lambda c: game_eval(c, "kalman", SEASON_AHEAD + " of the rating alone"),
-     "limits": "Sees only margins: not who played or how.",
+     "eval": lambda c: game_eval(c, "kalman", "Season-ahead backtest, rating alone"),
+     "limits": "Sees only margins, not who played or how.",
      "trained": ("data", "refit with every update"),
      "changes": [NEW_NFL, NEW_CFB, LEVEL_FIX]},
 
     {"id": "elo", "group": "ratings", "leagues": ALL, "name": "Elo",
-     "purpose": "The classic football rating: a simple baseline and one input to the game models.",
-     "approach": {"nfl": "Elo with a margin-of-victory multiplier: K 20, home edge 48, a third of the way back to average between seasons.",
-                  "cfb": ("Elo with a margin-of-victory multiplier: K 25, home edge 62, 30% of the way back to the level's "
-                          "average between seasons.")},
-     "data": lambda c: f"{RATINGS[c.lg]}: winners, margins, and sites.",
-     "features": "Winner, margin, site.",
+     "purpose": "A simple baseline rating, and an input to both game models.",
+     "method": {"nfl": "Margin-of-victory Elo: K 20, home edge 48 Elo points, 67 percent carried over between seasons.",
+                "cfb": ("Margin-of-victory Elo: K 25, home edge 62 Elo points, 70 percent carried over between seasons (toward "
+                        "the level's average).")},
+     "inputs": lambda c: f"{RATINGS[c.lg]}: winner, margin, and site.",
      "perf": perf_backtest("elo"),
-     "eval": lambda c: game_eval(c, "elo", SEASON_AHEAD + " of the rating alone"),
+     "eval": lambda c: game_eval(c, "elo", "Season-ahead backtest, rating alone"),
      "limits": "Knows nothing about quarterbacks, injuries, or how a team won.",
      "trained": ("data", "refit with every update"),
      "changes": [NEW_NFL, NEW_CFB, LEVEL_FIX]},
 
     # ------------------------------------------------------------- players
     {"id": "qb", "group": "players", "leagues": ALL, "name": "Quarterback value",
-     "purpose": ("Each passer's value per play above league average before every game, the projected starter's gap to "
-                 "the usual one, and, when the call hangs on a Questionable listing, each quarterback's chance to start."),
-     "approach": {"nfl": ("Half EPA per play (dropbacks and designed runs), half Total QBR on the same scale, each "
-                          "shrunk toward a prior worth 250 plays, set by draft slot: −0.10 first round, −0.20 rounds 2–3, "
-                          "−0.30 otherwise. Last season counts 60%, the one before 36%. A starter listed Questionable "
-                          "starts 61% of the time, a regular coming back with that listing 41%."),
-                  "cfb": ("Half EPA per play (dropbacks and quarterback runs), half Total QBR on the same scale "
-                          "where it exists, each shrunk toward a flat −0.08 prior worth 250 plays. Last season counts "
-                          "60%, the one before 36%.")},
-     "data": {"nfl": ("Play-by-play and box scores (Total QBR) since 2008, NFL draft records, the injury report, "
-                      "depth charts. The Questionable odds come from archived injury reports, 2016–2025."),
-              "cfb": ("Play-by-play and box scores since 2008 (Total QBR for FBS games); depth charts where "
-                      "available.")},
-     "features": {"nfl": ("Dropbacks (passes, sacks, scrambles), designed runs, EPA, Total QBR, draft slot, who started, "
-                          "injury-report status."),
-                  "cfb": "Dropbacks (passes and sacks), quarterback runs, EPA, Total QBR, who started."},
+     "purpose": {"nfl": ("Each quarterback's value per play above average before every game, the projected starter's gap "
+                         "to the usual one, and, when a Questionable listing decides it, each one's chance to start."),
+                 "cfb": ("Each quarterback's value per play above average before every game, and the projected "
+                         "starter's gap to the usual one.")},
+     "method": {"nfl": ("Half EPA per play (dropbacks and designed runs), half Total QBR on the same scale, each shrunk "
+                        "toward a prior worth 250 plays set by draft slot: −0.10 first round, −0.20 rounds 2–3, −0.30 "
+                        "later. Last season counts 60 percent, the one before 36 percent. A starter listed Questionable "
+                        "starts 61 percent of the time; a regular returning with that listing, 41 percent."),
+                "cfb": ("Half EPA per play (dropbacks and quarterback runs), half Total QBR on the same scale where it "
+                        "exists, each shrunk toward a flat −0.08 prior worth 250 plays. Last season counts 60 percent, "
+                        "the one before 36 percent.")},
+     "inputs": {"nfl": ("Play-by-play and box scores since 2008, draft records, injury reports (the Questionable odds "
+                        "come from 2016–2025), and depth charts: dropbacks, designed runs, EPA, Total QBR, draft slot, "
+                        "who started, and injury status."),
+                "cfb": ("Play-by-play and box scores since 2008 (Total QBR for FBS games) and depth charts where "
+                        "available: dropbacks, quarterback runs, EPA, Total QBR, and who started.")},
      "perf": perf_qb,
      "eval": eval_qb,
-     "limits": {"nfl": ("QBR is an outside model, and its opponent adjustment may use opponents' full seasons, so older "
-                        "box scores can carry a little hindsight. The Questionable odds are fixed, not read from "
-                        "practice reports."),
-                "cfb": ("College text doesn't flag scrambles, so they count as runs, not dropbacks. There's no QBR "
-                        "for FCS games, so those quarterbacks are valued on EPA alone.")},
-     "inputs": ["ep"],
+     "limits": {"nfl": ("QBR's opponent adjustment may use opponents' full seasons, so older games can carry a little "
+                        "hindsight. The Questionable odds are fixed, not read from practice reports."),
+                "cfb": ("Scrambles count as runs, since the play text doesn't flag them. FCS quarterbacks have no QBR, "
+                        "so they're valued on EPA alone.")},
+     "deps": ["ep"],
      "trained": ("data", "refit with every update"),
      "changes": [NEW_NFL, NEW_CFB,
                  ("minor", "2026-11-27", NFL, "Prior by draft slot (was a flat −0.08)."),
@@ -748,46 +780,42 @@ CARDS = [
                                               "after the game.")]},
 
     {"id": "qb_return", "group": "players", "leagues": NFL, "name": "Quarterback return odds",
-     "purpose": "The chance an injured regular starter is back by a given week, for playoff odds.",
-     "approach": ("Kaplan-Meier curve on every absence of an above-average regular since 2008, conditioned on weeks "
-                  "already missed. Injured reserve means at least four weeks."),
-     "data": "Game starters since 2008 and the current injury report.",
-     "features": "Weeks missed so far, injured-reserve status, season-ending reports.",
-     "perf": perf_none("Not backtested."),
+     "purpose": "The chance an injured regular starter is back by a given week, for the playoff odds.",
+     "method": ("Kaplan-Meier survival curve over every absence of an above-average regular since 2008, conditioned on "
+                "weeks already missed. Injured reserve means at least four weeks."),
+     "inputs": "Game starters since 2008 and the current injury report: weeks missed, injured-reserve status, and season-ending reports.",
+     "perf": perf_none(),
      "eval": None,
      "limits": "One curve for every injury: a sprain and a fracture look the same.",
      "trained": ("data", "refit with every update"),
      "changes": [("new", "2026-11-30", NFL, "First release.")]},
 
     {"id": "player_epa", "group": "players", "leagues": ALL, "name": "Player EPA",
-     "purpose": "Production in context for passers, runners, and receivers, in EPA per play and points per game.",
-     "approach": ("EPA per play by role, shrunk toward a typical backup (250 dropbacks, 120 rushes, 80 targets of prior "
-                  "weight). Impact is points per game above that backup."),
-     "data": "Play-by-play and box scores since 2008.",
-     "features": "Dropbacks, designed runs, targets, and the EPA of each.",
-     "perf": perf_none("Not evaluated: a measure of production, not a forecast."),
+     "purpose": "Each passer's, runner's, and receiver's production in context, in EPA per play and points per game.",
+     "method": ("EPA per play by role, shrunk toward a typical backup (prior weight of 250 dropbacks, 120 rushes, 80 "
+                "targets). Impact is points per game above that backup."),
+     "inputs": "Play-by-play and box scores since 2008: dropbacks, designed runs, targets, and the EPA of each.",
+     "perf": perf_none("A measure of production, not a forecast."),
      "eval": None,
-     "limits": "Offensive linemen get box-score lines only (defenders have their own card), and passers and receivers share credit.",
-     "inputs": ["ep"],
+     "limits": "Passers and receivers share credit, and offensive linemen get box-score lines only.",
+     "deps": ["ep"],
      "trained": ("data", "refit with every update"),
      "changes": [NEW_NFL, NEW_CFB]},
 
     {"id": "defender_epa", "group": "players", "leagues": ALL, "name": "Defender EPA",
      "purpose": "Which defenders make the most valuable plays, in EPA per game and points per game above replacement.",
-     "approach": ("The play text names who made each play: sackers, interceptors, forced fumbles, QB hits, and tacklers. "
-                  "Each play is worth what this offense usually gets on that kind of play (league average plus its "
-                  "adjusted EPA per play) minus what it got, split among the defenders named. Tackles count only on "
-                  "failed plays, at a quarter of their share. Pass breakups come from the box score at the average value "
-                  "of an incompletion. Value is EPA per game, shrunk toward a below-average regular (6 games of prior "
-                  "weight); Impact is points per game above a replacement-level player in the same position group."),
-     "data": "Play-by-play and box scores. NFL since 2009; college since 2025, the first season its play text names tacklers again.",
-     "features": "Sacks, interceptions, forced fumbles, QB hits, stops, and pass breakups, each with the EPA of its play.",
-     "perf": perf_none("Not a forecast. Summed over a team's defenders, last season's values predict this season's team "
-                       "defense better than box-score counts do (research/defense.md)."),
+     "method": ("Each play's value against what this offense usually gets on that kind of play, split among the "
+                "defenders the play text names (sacks, interceptions, forced fumbles, QB hits, tackles on failed plays "
+                "at a quarter share), plus box-score pass breakups. Shrunk toward a below-average regular (6 games of "
+                "prior weight); Impact is points per game above replacement in the position group."),
+     "inputs": ("Play-by-play and box scores: NFL since 2009, college since 2025 (the first season its play text names "
+                "tacklers again)."),
+     "perf": perf_none("Not a forecast. A research check, not a stored test, found that team sums of last season's "
+                       "values tracked this season's NFL team defense better than box-score counts; the tackle weight "
+                       "was picked on those same seasons."),
      "eval": None,
-     "limits": ("Play-by-play doesn't show coverage or blocking, so cornerbacks who are rarely targeted and "
-                "linemen who draw double teams are undersold, and the tackle weight was chosen on the same NFL seasons."),
-     "inputs": ["ep", "adjusted"],
+     "limits": "Play-by-play doesn't show coverage or blocking, so rarely targeted corners and double-teamed linemen are undersold.",
+     "deps": ["ep", "adjusted"],
      "trained": ("data", "refit with every update"),
      "changes": [("new", "2026-12-01", ALL, "First release."),
                  ("patch", "2026-12-04", ALL, "Teammates who share an initial and last name, like Quinnen and Quincy "
@@ -795,62 +823,60 @@ CARDS = [
 
     # ------------------------------------------------------------- playoffs
     {"id": "playoffs", "group": "post", "leagues": NFL, "name": "Playoff odds",
-     "purpose": "Division, seed, and round-by-round odds from 10,000 simulated seasons.",
-     "approach": ("Plays out the season with the game forecast, shifting each team's strength by its Kalman uncertainty "
-                  "each run. NFL seeding and tiebreakers; injured starters come back on drawn dates."),
-     "data": "The game forecast, standings, schedule, injury report.",
-     "features": "Every remaining game's win probability at its site, records, quarterback return odds.",
-     "perf": perf_none("Not backtested."),
+     "purpose": "Each team's division, seed, and round-by-round odds.",
+     "method": ("10,000 simulated seasons with the game forecast, each shifting team strength by its Kalman "
+                "uncertainty, with NFL seeding and tiebreakers. Injured starters come back on drawn dates."),
+     "inputs": ("The game forecast, standings, schedule, and injury report: every remaining game's win probability at "
+                "its site, records, and quarterback return odds."),
+     "perf": perf_none(),
      "eval": None,
      "limits": "Simplified tiebreakers: no common games or strength of victory.",
-     "inputs": ["blend", "qb_return", "rest"],
+     "deps": ["blend", "qb_return", "rest"],
      "trained": ("data", "recomputed with every update"),
      "changes": [NEW_NFL, ("minor", "2026-11-30", NFL, "Injured regular quarterbacks come back on dates drawn from the return curve."),
                  ("minor", "2026-12-07", NFL, "Teams with a locked seed are priced for resting starters in the last week.")]},
 
     {"id": "cfp", "group": "post", "leagues": CFB, "name": "CFP odds",
-     "purpose": "Conference title, playoff, and round-by-round odds for FBS teams from 10,000 simulated seasons.",
-     "approach": ("Plays out the season with the game forecast and Kalman-sized strength shifts, then title games, "
-                  "the committee stand-in, and the 12-team bracket."),
-     "data": "The game forecast, standings, schedule, and the bracket once it's announced.",
-     "features": "Every remaining game's win probability, records, conference title game slots.",
-     "perf": perf_none("Not backtested."),
+     "purpose": "Each FBS team's conference title, playoff, and round-by-round odds.",
+     "method": ("10,000 simulated seasons with the game forecast and Kalman-sized strength shifts, then the title "
+                "games, the committee stand-in, and the 12-team bracket."),
+     "inputs": ("The game forecast, standings, and schedule, and the bracket once it's announced: every remaining "
+                "game's win probability, records, and conference title game slots."),
+     "perf": perf_none(),
      "eval": None,
      "limits": "Only as good as the committee stand-in on the bubble. FCS playoffs aren't simulated.",
-     "inputs": ["blend", "cfp_selection"],
+     "deps": ["blend", "cfp_selection"],
      "trained": ("data", "recomputed with every update"),
      "changes": [NEW_CFB, ("patch", "2026-12-08", CFB, "Conference title games are priced as regular-season games, "
                                                      "not bowls.")]},
 
     {"id": "cfp_selection", "group": "post", "leagues": CFB, "name": "Committee stand-in",
-     "purpose": "Approximates how the selection committee ranks teams.",
-     "approach": "Resume score = Power minus a fixed penalty per loss. The penalty is fit each day to the committee's latest top 25 (Spearman).",
-     "data": "Power ratings, records, and the committee's latest ranking.",
-     "features": "Power, losses.",
-     "perf": perf_cfp_sel,
+     "purpose": "An estimate of how the selection committee ranks teams.",
+     "method": cfp_sel_method,
+     "inputs": "Power ratings, records, and the committee's latest ranking.",
+     "perf": perf_none("Never checked against past committee rankings."),
      "eval": None,
-     "limits": "Can't see head-to-head, quality wins, or the eye test.",
+     "limits": "Can't see head-to-head results, quality wins, or the eye test.",
+     "deps": ["power"],
      "trained": ("data", "refit with every update"),
      "changes": [NEW_CFB]},
 
     # ------------------------------------------------------------- prospects
     {"id": "draft", "group": "prospects", "leagues": CFB, "name": "Draft model",
-     "purpose": "Each player's chance of being drafted next spring, and where: top 10, first round, top 100.",
-     "approach": "Two stages of gradient boosting: the chance of being drafted, then the pick for drafted players.",
-     "data": "College stats, play-by-play, and player bios since 2008; NFL drafts 2009–2026.",
-     "features": ("Age, size, class, team and conference strength, per-game stats and shares of the team's production, "
-                  "EPA by role, last season."),
+     "purpose": "Each player's chance of being drafted next spring, and of going top 10, in the first round, or top 100.",
+     "method": "Two stages of gradient boosting: the chance of being drafted, then the pick for drafted players.",
+     "inputs": ("College stats, play-by-play, and bios since 2008, with NFL drafts 2009–2026: age, size, class, team and "
+                "conference strength, per-game stats and shares of team production, EPA by role, and last season."),
      "perf": perf_draft,
      "eval": eval_draft,
-     "limits": limits_draft,
+     "limits": "No offensive linemen (they have no individual stats), and no combine or interviews.",
      "trained": ("run", "prospects", "retrained monthly"),
      "changes": [("new", "2026-11-27", CFB, "First release.")]},
 
     {"id": "nfl_regular", "group": "prospects", "leagues": CFB, "name": "NFL regular model",
-     "purpose": "Chance a player becomes an NFL regular: a box-score line in 34+ games of the first four seasons.",
-     "approach": "Ridge logistic regression for the chance, Poisson regression for expected NFL games.",
-     "data": "College seasons since 2008 linked to NFL box scores by athlete id.",
-     "features": "The draft model's college features, at a player's final college season.",
+     "purpose": "Each player's chance of becoming an NFL regular: a box-score line in 34+ games of his first four seasons.",
+     "method": "Ridge logistic regression for the chance, and Poisson regression for expected NFL games.",
+     "inputs": "College seasons since 2008 linked to NFL box scores, with the draft model's features at a player's final college season.",
      "perf": perf_regular,
      "eval": eval_regular,
      "limits": limits_regular,
@@ -859,10 +885,10 @@ CARDS = [
 
     {"id": "comps", "group": "prospects", "leagues": CFB, "name": "Drafted comps",
      "purpose": "The three past drafted players at the same position most like each prospect.",
-     "approach": "Nearest neighbors on standardized final-season features, within the position group.",
-     "data": "Every drafted player's final college season since 2008.",
-     "features": "Height, weight, age, class, team strength, conference, shares of team production, best EPA impact.",
-     "perf": perf_none("Not evaluated."),
+     "method": "Nearest neighbors on standardized final-season features, within the position group.",
+     "inputs": ("Every drafted player's final college season since 2008: height, weight, age, class, team strength, "
+                "conference, shares of team production, and best EPA impact."),
+     "perf": perf_none(),
      "eval": None,
      "limits": "Raw similarity: every feature counts the same.",
      "trained": ("run", "prospects", "retrained monthly"),
@@ -870,44 +896,43 @@ CARDS = [
 
     # ------------------------------------------------------------- style
     {"id": "proe", "group": "style", "leagues": ALL, "name": "Expected pass rate",
-     "purpose": "The chance of a pass on each neutral-situation play, so pass rate over expected can be measured.",
-     "approach": "Logistic regression, fit separately for each season.",
-     "data": "Play-by-play since 2008: downs 1 to 3, score within 10, first three quarters.",
-     "features": "Down, distance, field position, time left in the half, score margin, two-minute warning.",
-     "perf": perf_none("Not evaluated: fit and used within the same season, to describe tendencies."),
+     "purpose": "The chance of a pass on each neutral-situation play, to measure pass rate over expected.",
+     "method": "Logistic regression, fit separately for each season.",
+     "inputs": ("Play-by-play since 2008, downs 1 to 3 with the score within 10 in the first three quarters: down, "
+                "distance, field position, time left in the half, score margin, and the two-minute warning."),
+     "perf": perf_none("Descriptive: fit and used within the same season."),
      "eval": None,
      "limits": "No personnel, formation, or weather.",
      "trained": ("data", "refit with every update"),
      "changes": [NEW_NFL, NEW_CFB]},
 
     {"id": "style", "group": "style", "leagues": ALL, "name": "Team style",
-     "purpose": "Describes how a team plays, separate from how good it is.",
-     "approach": ("Tendencies shrunk by play count and compared within each season, varimax factor analysis into three "
-                  "dimensions per side, k-means into five archetypes. Names written by hand."),
-     "data": "Play-by-play, team-seasons since 2009.",
-     "features": style_feats,
-     "perf": perf_none("Descriptive, not predictive: no out-of-sample test, and not an input to the game models."),
+     "purpose": "How a team plays, apart from how good it is.",
+     "method": ("Tendencies shrunk by play count and compared within each season, then varimax factor analysis (three "
+                "dimensions per side) and k-means (five archetypes), named by hand."),
+     "inputs": style_feats,
+     "perf": perf_none("Descriptive, and not an input to the game models."),
      "eval": None,
-     "limits": "Dimension and archetype names are readings of statistical factors, not facts.",
-     "inputs": ["proe"],
-     "trained": ("run", "style", "refit at the monthly retrain"),
+     "limits": "Dimension and archetype names are readings, not facts.",
+     "deps": ["proe"],
+     "trained": ("run", "style", "retrained monthly"),
      "changes": [NEW_NFL, NEW_CFB]},
 
     # ------------------------------------------------------------- betting lines
     {"id": "edge", "group": "market", "leagues": ALL, "name": "Edge model",
-     "purpose": ("How much of the gap between our forecast and the betting line shows up in results. The simulated "
-                 "bets use it to decide which picks count as bets."),
-     "approach": edge_approach,
-     "data": edge_data,
-     "features": "Our predicted margin minus the closing spread, and our predicted total minus the betting total.",
+     "purpose": "How much of our gap from the betting line shows up in results; it picks which forecasts become simulated bets.",
+     "method": edge_method,
+     "inputs": edge_inputs,
      "perf": perf_edge,
      "eval": eval_edge,
      "limits": limits_edge,
-     "inputs": ["blend", "total"],
+     "deps": ["blend", "total"],
      "trained": ("run", "edge", "refit by hand after a backtest"),
      "changes": [("new", "2026-12-07", ALL, "First release."),
                  ("patch", "2026-12-08", ALL, "The season-by-season replay takes its cap from earlier seasons too, "
-                  "like b and sd.")]},
+                  "like b and sd."),
+                 ("minor", "2026-12-15", NFL, "A market-aware total: the current total line, moved b of the way "
+                  "toward ours. It's graded on games with an opening and a closing total.")]},
 ]
 
 
@@ -939,13 +964,13 @@ def cards_for(lg: str) -> list[dict]:
 
 
 def upstream(card_id: str) -> list[str]:
-    """The card and every model it's built on, through its inputs' inputs."""
+    """The card and every model it's built on, through its dependencies' dependencies."""
     seen, todo = [], [card_id]
     while todo:
         i = todo.pop()
         if i not in seen:
             seen.append(i)
-            todo += next((x.get("inputs", []) for x in CARDS if x["id"] == i), [])
+            todo += next((x.get("deps", []) for x in CARDS if x["id"] == i), [])
     return seen
 
 
@@ -966,23 +991,24 @@ def build(lg: str, root: Path = ROOT) -> dict:
     for k in cards_for(lg):
         h = hist[k["id"]]
         ev = _val(k.get("eval"), c)
+        perf = dict(_val(k["perf"], c) or {"kind": "none"})
+        perf["eval"] = ev
         trained = k["trained"]
         if trained[0] == "run":
             tr = {"label": "Last trained", "date": c.run(trained[1]), "cadence": trained[2]}
         else:
             tr = {"label": "Last refit" if "refit" in trained[1] else "Last run", "date": c.updated(), "cadence": trained[1]}
-        card = {"id": k["id"], "group": by(lg, GROUPS[k["group"]]), "name": _val(k["name"], c),
-                "version": h[-1]["v"], "released": h[-1]["date"],
-                "purpose": _val(k["purpose"], c), "approach": _val(k["approach"], c), "data": _val(k["data"], c),
-                "features": _val(k["features"], c), "perf": _val(k["perf"], c), "eval": ev,
-                "limits": _val(k["limits"], c), "trained": tr, "changelog": list(reversed(h))}
         if ev and ev.get("run"):  # results older than the model, or than anything it's built on
             newer = [(hist[i][-1]["date"], i == k["id"], i) for i in upstream(k["id"])
                      if i in hist and hist[i][-1]["date"] > ev["run"]]
             if newer:
                 d, _, i = max(newer)  # the newest change; on a tie, the model's own
-                card["stale"] = {"name": None if i == k["id"] else name_of(i, lg, c), "v": hist[i][-1]["v"], "date": d}
-        out.append(card)
+                perf["stale"] = {"name": None if i == k["id"] else name_of(i, lg, c), "v": hist[i][-1]["v"], "date": d}
+        out.append({"id": k["id"], "group": by(lg, GROUPS[k["group"]]), "name": _val(k["name"], c),
+                    "version": h[-1]["v"], "released": h[-1]["date"],
+                    "purpose": _val(k["purpose"], c), "perf": perf, "method": _val(k["method"], c),
+                    "inputs": _val(k["inputs"], c), "limits": _val(k["limits"], c),
+                    "trained": tr, "changelog": list(reversed(h))})
     return {"league": lg, "built": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
             "versioning": VERSIONING, "testing": TESTING, "groups": list(dict.fromkeys(x["group"] for x in out)),
             "models": out}
