@@ -514,6 +514,9 @@ h2.day { margin: 22px 0 10px; font-size: 16px; }
 .plink:hover { color: var(--accent-ink); }
 /* prospect rows: the name opens the player page; the rest of the row, or the arrow button, opens the details */
 tr.xrow { cursor: pointer; }
+/* the lead cell: logo and name (one link to the player), then the arrow at the cell's right edge, so the arrows line up */
+.pcell { display: flex; align-items: center; gap: 6px; }
+.pcell .xtog { margin-left: auto; }
 .xtog { font: inherit; font-size: 11px; line-height: 1; color: var(--text-3); background: none; border: 0; border-radius: 5px;
   padding: 5px 6px; margin: -5px 0 -5px 2px; cursor: pointer; vertical-align: 1px; }
 .xtog:hover, tr.xrow:hover .xtog { color: var(--text); background: var(--surface-3); }

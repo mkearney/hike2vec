@@ -3,13 +3,17 @@
 import { $, $$, esc, isNum, fmt, sgn, pct, art, pctRank, heat } from "./util.js";
 import { app, CFB } from "./league.js";
 import { seg, onSeg } from "./controls.js";
-import { get, TEAMS, teamLink } from "./data.js";
-import { playerHref, playerLink } from "./players.js";
+import { get } from "./data.js";
+import { playerHref, playerCell } from "./players.js";
 
 // ================================================================ PROSPECTS (college: the NFL draft)
 const XF = { q: "", pos: "", cls: "", view: "draft", sort: "board", dir: 1, limit: 60 };
 const XOPEN = new Set();
 const XPOS = { QB: "Quarterbacks", RB: "Running backs", WR: "Receivers", TE: "Tight ends", DL: "Defensive line", LB: "Linebackers", DB: "Defensive backs", ST: "Specialists" };
+// heights ("6'4\"") sort by inches, and classes in order, not as text
+const inches = (h) => { const m = /^(\d+)'\s*(\d+)/.exec(h || ""); return m ? 12 * +m[1] + +m[2] : null; };
+const CLS_N = { Fr: 1, So: 2, Jr: 3, Sr: 4, Gr: 5 };
+const posOf = (p) => p.bio_pos || p.pos || "";
 const statLine = (p) => {
   const s = p.stats || {}, n = (k, l, d = 0) => (isNum(s[k]) ? `${fmt(s[k], d)} ${l}` : null);
   const parts = { QB: [n("pass_yds", "pass yds"), n("pass_td", "TD"), n("pass_int", "INT"), n("rush_yds", "rush yds")],
@@ -22,10 +26,10 @@ const statLine = (p) => {
 const XV = {
   draft: [["p10", "Top 10", "pct", "Chance of going in the top 10"], ["p32", "1st round", "pct", "Chance of going in the first round"],
     ["p100", "Top 100", "pct", "Chance of going in the top 100 (about three rounds)"], ["p300", "Drafted", "pct", "Chance of being drafted at all this spring"],
-    ["espn", "Expert", "rank", "An expert big board's overall rank, where it has one (a benchmark, not a model input)"], ["comps", "Drafted comps", "comps", "Past drafted players at the same position with the closest college profile"]],
+    ["espn", "Expert", "rank", "An expert big board's overall rank, where it has one (a benchmark, not a model input)"]],
   nfl: [["p_success", "NFL regular", "pct", "Chance of a box-score line in half the team's games over the first four NFL seasons"], ["exp_g", "Exp. games", 1, "Expected NFL games with a box-score line in the first four seasons"],
-    ["p300", "Drafted", "pct"], ["comps", "Drafted comps", "comps"]],
-  stats: [["g", "G", 0], ["line", "Season", "line"], ["sh_main", "Main share", "share", "The player's share of the team's main job at that position: passing yards, carries, targets, sacks, tackles, or passes defensed"],
+    ["p300", "Drafted", "pct"]],
+  stats: [["cls", "Yr", "text"], ["ht", "Ht", "text"], ["wt", "Wt", "text"], ["g", "G", 0], ["line", "Season", "line"], ["sh_main", "Main share", "share", "The player's share of the team's main job at that position: passing yards, carries, targets, sacks, tackles, or passes defensed"],
     ["best_imp", "EPA impact", 2, "Points per game above a typical backup in the player's main role (offense)"], ["team_net", "Team", 1, "Team strength: adjusted points per game, offense minus defense"]],
 };
 async function viewProspects() {
@@ -37,11 +41,11 @@ async function viewProspects() {
       <div class="page-head"><div><h1>${d.draft_year} NFL Draft Prospects</h1></div>${art("neural")}</div>
       <div class="controls">
         <input type="search" id="xq" placeholder="Search prospects or schools…" value="${esc(XF.q)}" aria-label="Search prospects">
-        <select id="xpos" aria-label="Position"><option value="">All positions</option>${Object.entries(XPOS).map(([k, v]) => `<option value="${k}" ${k === XF.pos ? "selected" : ""}>${v}</option>`).join("")}</select>
+        <select id="xpos" aria-label="Position"><option value="">All positions</option>${Object.keys(XPOS).map((k) => `<option value="${k}" ${k === XF.pos ? "selected" : ""}>${k === "ST" ? "K" : k}</option>`).join("")}</select>
         <select id="xcls" aria-label="Class"><option value="">All classes</option>${["Fr", "So", "Jr", "Sr", "Gr"].map((c) => `<option ${c === XF.cls ? "selected" : ""}>${c}</option>`).join("")}</select>
         ${seg("xview", [["draft", "Draft"], ["nfl", "NFL"], ["stats", "Stats"]], XF.view)}
       </div>
-      <div class="card flush tbl-wrap"><table id="xtbl" class="ratings-table stick2"></table></div>
+      <div class="card flush tbl-wrap"><table id="xtbl" class="players-table stick2"></table></div>
       <div id="xmore" style="margin-top:10px"></div>
       ${prospectMethod(d)}`;
   const redraw = () => { XF.limit = 60; drawProspects(P); };
@@ -55,18 +59,19 @@ function drawProspects(P) {
   const cols = XV[XF.view], q = XF.q.toLowerCase();
   let rows = P.filter((p) => (!XF.pos || p.pos === XF.pos) && (!XF.cls || p.cls === XF.cls) && (!q || p.name.toLowerCase().includes(q) || String(p.team || "").toLowerCase().includes(q)));
   const k = XF.sort, dr = XF.dir;
-  const v = (p) => (k === "espn" ? p.espn ?? 9999 : p[k]);
-  rows.sort((a, b) => { const x = v(a), y = v(b); return typeof x === "string" || typeof y === "string" ? dr * String(x ?? "~").localeCompare(String(y ?? "~")) : dr * ((x ?? -1e9) - (y ?? -1e9)); });
+  const v = (p) => (k === "espn" ? p.espn ?? 9999 : k === "ht" ? inches(p.ht) : k === "cls" ? CLS_N[p.cls] : k === "pos" ? posOf(p) : p[k]);
+  // missing values sort last either way
+  rows.sort((a, b) => { const x = v(a), y = v(b); if (x == null || y == null) return (x == null) - (y == null); return typeof x === "string" || typeof y === "string" ? dr * String(x ?? "~").localeCompare(String(y ?? "~")) : dr * ((x ?? -1e9) - (y ?? -1e9)); });
   const n = rows.length, shown = rows.slice(0, XF.limit);
   const dist = {};
   cols.forEach(([c]) => (dist[c] = rows.map((p) => p[c]).filter(isNum)));
   const th = (key, label, title = "", cls = "") => `<th data-k="${key}" class="${cls} ${k === key ? "sorted" : ""}" title="${esc(title)}" scope="col">${label}${k === key ? (dr > 0 ? " ↑" : " ↓") : ""}</th>`;
-  const head = `<thead><tr>${th("board", "Board", "Projected draft order from stats alone. Offensive linemen have no individual stats, so they aren't on the board.", "rankcol")}${th("name", "Player", "", "l")}${th("team", "School", "", "l")}${cols.map(([c, l, f, t]) => ["comps", "line"].includes(f) ? `<th class="l nosort" title="${esc(t || "")}">${l}</th>` : th(c, l, t || "")).join("")}</tr></thead>`;
+  const head = `<thead><tr>${th("board", "#", "Projected draft order from stats alone. Offensive linemen have no individual stats, so they aren't on the board.", "rankcol")}${th("name", "Player", "", "l")}${th("pos", "Pos", "", "l")}${cols.map(([c, l, f, t]) => f === "line" ? `<th class="l nosort" title="${esc(t || "")}">${l}</th>` : th(c, l, t || "")).join("")}</tr></thead>`;
   const ncol = cols.length + 3;
   const body = shown.map((p) => {
     const cells = cols.map(([c, , f]) => {
       const x = p[c];
-      if (f === "comps") return `<td class="l small wrap" style="min-width:200px">${(x || []).map((y) => `${esc(y.name)} <span class="faint">#${y.pick}</span>`).join(", ")}</td>`;
+      if (f === "text") return `<td class="faint">${esc(x ?? "")}</td>`;
       if (f === "line") return `<td class="l small">${esc(statLine(p))}</td>`;
       if (f === "rank") return `<td class="num ${isNum(x) ? "" : "faint"}">${isNum(x) ? x : "–"}</td>`;
       if (f === "pct") return `<td><span class="heat num" style="background:color-mix(in srgb, var(--accent) ${Math.round(Math.min(1, x || 0) * 40)}%, transparent)">${x < 0.005 ? "<1%" : pct(x)}</span></td>`;
@@ -75,9 +80,11 @@ function drawProspects(P) {
     }).join("");
     // the name opens the player page; the rest of the row, or the arrow, opens the details below it
     const open = XOPEN.has(p.id);
-    return `<tr class="xrow" data-id="${esc(p.id)}" title="Click for details. The name opens the player's stats page."><td class="rankcol">${p.board}</td>
-        <td class="l">${playerLink(p)}<button type="button" class="xtog" aria-expanded="${open}" aria-label="${open ? "Hide" : "Show"} details for ${esc(p.name)}">${open ? "▾" : "▸"}</button>${p.eligible === false ? ` <span class="pill" title="Players can't be drafted until three years after high school">eligible ${p.elig_draft || "later"}</span>` : ""}<div class="small faint">${esc([p.bio_pos || p.pos, p.cls, p.ht, p.wt ? p.wt + " lbs" : null].filter(Boolean).join(" · "))}</div></td>
-        <td class="l">${TEAMS[p.team] ? teamLink(p.team) : esc(p.team || "")}</td>${cells}</tr>`
+    // a player who can't be drafted yet (three years out of high school) has no board spot: the rank shows the year instead
+    const rk = p.eligible === false ? `<td class="rankcol faint" title="Draft-eligible in ${p.elig_draft || "a later year"}">'${String(p.elig_draft || "").slice(2) || "–"}</td>` : `<td class="rankcol">${p.board}</td>`;
+    return `<tr class="xrow" data-id="${esc(p.id)}" title="Click for details. The name opens the player's stats page.">${rk}
+        <td class="l"><span class="pcell">${playerCell(p)}<button type="button" class="xtog" aria-expanded="${open}" aria-label="${open ? "Hide" : "Show"} details for ${esc(p.name)}">${open ? "▾" : "▸"}</button></span></td>
+        <td class="l faint">${esc(posOf(p))}</td>${cells}</tr>`
       + (XOPEN.has(p.id) ? `<tr class="xdetail"><td colspan="${ncol}"><div class="xd">${prospectDetail(p)}</div></td></tr>` : "");
   }).join("");
   const tbl = $("#xtbl");
@@ -93,10 +100,10 @@ function drawProspects(P) {
   }));
   $$("th[data-k]", tbl).forEach((h) => h.addEventListener("click", () => {
     const key = h.dataset.k;
-    if (XF.sort === key) XF.dir *= -1; else { XF.sort = key; XF.dir = ["board", "name", "team", "espn"].includes(key) ? 1 : -1; }
+    if (XF.sort === key) XF.dir *= -1; else { XF.sort = key; XF.dir = ["board", "name", "pos", "cls", "ht", "espn"].includes(key) ? 1 : -1; }
     drawProspects(P);
   }));
-  $("#xmore").innerHTML = n > shown.length ? `<span class="small muted">Showing ${shown.length} of ${n} prospects.</span> <button class="chip" id="xm1">Show 100 more</button> <button class="chip" id="xm2">Show all</button>` : `<span class="small muted">${n} prospects.</span>`;
+  $("#xmore").innerHTML = n > shown.length ? `<button class="chip" id="xm1">Show 100 more</button> <button class="chip" id="xm2">Show all ${n}</button>` : "";
   if (n > shown.length) {
     $("#xm1").addEventListener("click", () => { XF.limit += 100; drawProspects(P); });
     $("#xm2").addEventListener("click", () => { XF.limit = n; drawProspects(P); });

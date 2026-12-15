@@ -199,4 +199,4 @@ async function viewPlayer(teamSlug, _, pid) {
       ${block("Kicking", [["fgm", "FGM", 0], ["fga", "FGA", 0]])}`;
 }
 
-export { playerHref, playerLink, viewPlayers, viewPlayer };
+export { playerHref, playerLink, playerCell, viewPlayers, viewPlayer };
