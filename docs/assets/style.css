@@ -883,10 +883,32 @@ h3.def { width: fit-content; text-underline-offset: 4px; }
   .page-head { margin-bottom: 12px; }
 }
 
-/* Matchups: edges. Each row is a strip of field between two goalposts; the football sits nearer the team it favors */
-.fd-card { --turf: color-mix(in srgb, #4f9a4c 20%, var(--surface)); --turf-2: color-mix(in srgb, #4f9a4c 25%, var(--surface)); --chalk: color-mix(in srgb, #fff 70%, var(--turf)); --fifty: #fff; }
-:root[data-theme="dark"] .fd-card { --chalk: color-mix(in srgb, #fff 28%, var(--turf)); --fifty: color-mix(in srgb, #fff 60%, var(--turf)); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .fd-card { --chalk: color-mix(in srgb, #fff 28%, var(--turf)); --fifty: color-mix(in srgb, #fff 60%, var(--turf)); } }
+/* Football fields (field.js). Matchups: each row is a whole field seen at a low angle, and the football sits nearer
+   the team the row favors. Team pages: one rank per field, the ball driving toward the right end zone. */
+.fd-card { --turf: color-mix(in srgb, #4f9a4c 22%, var(--surface)); --turf-2: color-mix(in srgb, #4f9a4c 30%, var(--surface));
+  --turf-edge: color-mix(in srgb, #3d7f3a 48%, var(--surface)); --chalk: color-mix(in srgb, #fff 75%, var(--turf)); --fifty: #fff; --num: rgba(255, 255, 255, .85); }
+:root[data-theme="dark"] .fd-card { --turf-edge: color-mix(in srgb, #3d7f3a 14%, var(--surface)); --chalk: color-mix(in srgb, #fff 30%, var(--turf)); --fifty: color-mix(in srgb, #fff 62%, var(--turf)); --num: rgba(255, 255, 255, .28); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .fd-card { --turf-edge: color-mix(in srgb, #3d7f3a 14%, var(--surface)); --chalk: color-mix(in srgb, #fff 30%, var(--turf));
+  --fifty: color-mix(in srgb, #fff 62%, var(--turf)); --num: rgba(255, 255, 255, .28); } }
+.fx { position: relative; aspect-ratio: 1000 / 116; min-width: 0; container-type: inline-size; }
+.fx-field { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .12)); }
+.fx-front { fill: var(--turf-edge); }
+.fx-top { fill: var(--turf); }
+.fx-stripe { fill: var(--turf-2); }
+.fx-ez.a { fill: color-mix(in srgb, var(--ta, var(--accent)) 50%, var(--turf)); }
+.fx-ez.b { fill: color-mix(in srgb, var(--tb, var(--hot)) 50%, var(--turf)); }
+.fx-line, .fx-hash, .fx-fifty { fill: none; stroke: var(--chalk); vector-effect: non-scaling-stroke; }
+.fx-line { stroke-width: 1; } .fx-line.goal { stroke-width: 1.5; } .fx-hash { stroke-width: .8; opacity: .8; }
+.fx-fifty { stroke: var(--fifty); stroke-width: 2.2; }
+.fx-num text { fill: var(--num); font: 700 13px Inter, system-ui, sans-serif; text-anchor: middle; dominant-baseline: middle; letter-spacing: .5px; }
+.fx-post { fill: none; stroke: #e9bd18; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.fx-post-shadow { fill: none; stroke: rgba(0, 0, 0, .18); stroke-width: 2; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.fx-field .t0 { stop-opacity: .1; } .fx-field .t1 { stop-opacity: .95; }
+.fx-field .t0.a, .fx-field .t1.a { stop-color: var(--ta, var(--accent)); } .fx-field .t0.b, .fx-field .t1.b { stop-color: var(--tb, var(--hot)); }
+.fx-field .t0.one, .fx-field .t1.one { stop-color: var(--tc, var(--accent)); }
+.fx-ball { position: absolute; width: clamp(18px, 4.6cqw, 32px); aspect-ratio: 112 / 96; transform: translate(-50%, -62%); z-index: 1; }
+.fx-ball .fb { display: block; width: 100%; height: 100%; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .25)); }
+.fx-shadow { position: absolute; width: clamp(15px, 3.8cqw, 26px); height: clamp(4px, 1cqw, 7px); transform: translate(-48%, 40%); border-radius: 50%; background: rgba(0, 20, 0, .28); filter: blur(1.5px); }
 .fd { max-width: 880px; margin: 0 auto; }
 .fd-head, .fd-row { display: grid; grid-template-columns: 180px minmax(0, 1fr); align-items: center; }
 .fd-names { display: flex; justify-content: space-between; align-items: center; padding: 0 4px 2px; font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
@@ -896,40 +918,19 @@ h3.def { width: fit-content; text-underline-offset: 4px; }
 .fd-names .b { color: var(--tb-ink, var(--hot)); }
 .fd-grp { margin: 14px 0 2px; }
 .fd-row { padding: 0; }
-.fd-lab { font-size: 14px; font-weight: 550; padding: 0 12px 7px 0; align-self: end; }
-.fd-play { position: relative; padding-top: 14px; }
-.fd-post { position: absolute; bottom: 12px; z-index: 2; width: 18px; height: 34px; margin-left: -9px; pointer-events: none; }
-.fd-post.a { left: 4.5%; }
-.fd-post.b { left: 95.5%; }
-.post { display: block; width: 100%; height: 100%; overflow: visible; }
-.post .up { fill: none; stroke: #e9bd18; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, .35)); }
-.fd-field { position: relative; height: 32px; margin-bottom: 2px; overflow: hidden; border-radius: 3px; background: var(--turf); }
-.fd-field .yards { left: 9%; right: 9%; top: 0; bottom: 0;
-  background: repeating-linear-gradient(90deg, var(--chalk) 0 1.5px, transparent 1.5px 10%), repeating-linear-gradient(90deg, var(--turf) 0 10%, var(--turf-2) 10% 20%); }
-.fd-field::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 3.5px; margin-left: -1.75px; background: var(--fifty); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 20%, transparent); }
-.fd-field > i { position: absolute; pointer-events: none; }
-.fd-field .ez { top: 0; bottom: 0; width: 9%; }
-.fd-field .ez.a { left: 0; background: color-mix(in srgb, var(--ta, var(--accent)) 45%, var(--turf)); border-right: 2px solid var(--chalk); }
-.fd-field .ez.b { right: 0; background: color-mix(in srgb, var(--tb, var(--hot)) 45%, var(--turf)); border-left: 2px solid var(--chalk); }
-.fd-trail { top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; }
-.fd-trail.a { background: linear-gradient(90deg, var(--ta, var(--accent)), transparent); }
-.fd-trail.b { background: linear-gradient(270deg, var(--tb, var(--hot)), transparent); }
-.fd-ball { position: absolute; top: 50%; width: 30px; height: 26px; margin: -14px 0 0 -15px; z-index: 1; }
-.fb { display: block; width: 30px; height: 26px; }
-.fd-shadow { position: absolute; top: 50%; width: 24px; height: 5px; margin: 7px 0 0 -12px; border-radius: 50%; background: rgba(0, 0, 0, .2); filter: blur(1.5px); }
-/* Team pages: one team, one rank per strip. The ball drives from the left goal line toward the right end zone, in
-   the team's color (data-tc on a parent sets --tc). */
-.fd-one { --ta: var(--tc, var(--accent)); --tb: var(--tc, var(--accent)); }
-.fd-one .ez.a { background: var(--turf-2); }
-.fd-trail.one { background: linear-gradient(270deg, var(--tc, var(--accent)), transparent); }
-.fdr { display: grid; grid-template-columns: 110px minmax(0, 1fr) 44px; align-items: center; }
-.fdr-lab { font-size: 13px; color: var(--text-2); padding: 12px 10px 0 0; }
-.fdr-r { font-size: 13px; font-weight: 600; text-align: right; padding-top: 12px; }
+.fd-lab { font-size: 14px; font-weight: 550; padding: 0 12px 4px 0; align-self: end; }
+/* team pages: the far end zone in the team color, the near one plain (data-tc on a parent sets --tc) */
+.fd-one { --tb: var(--tc, var(--accent)); }
+.fd-one .fx-ez.a { fill: var(--turf-2); }
+.fdr { display: grid; grid-template-columns: 110px minmax(0, 1fr) 44px; align-items: end; }
+.fdr-lab { font-size: 13px; color: var(--text-2); padding: 0 10px 6px 0; }
+.fdr-r { font-size: 13px; font-weight: 600; text-align: right; padding-bottom: 6px; }
 @media (max-width: 640px) {
   .fd-head, .fd-row { grid-template-columns: minmax(0, 1fr); }
   .fdr { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "lab r" "field field"; }
-  .fdr .fdr-lab { grid-area: lab; font-size: 12.5px; padding: 6px 0 0; } .fdr .fdr-r { grid-area: r; font-size: 12.5px; padding: 6px 0 0; }
-  .fdr .fd-play { grid-area: field; }
+  .fdr .fdr-lab { grid-area: lab; font-size: 12.5px; padding: 4px 0 0; } .fdr .fdr-r { grid-area: r; font-size: 12.5px; padding: 4px 0 0; }
+  .fdr .fx { grid-area: field; margin-top: -8px; }
+  .fd-row .fx { margin-top: -8px; }
   .fd-head .fd-lab { display: none; }
   .fd-row .fd-lab { font-size: 12.5px; font-weight: 500; color: var(--text-2); padding: 4px 0 0; text-align: center; }
   .fd-names { font-size: 13.5px; }

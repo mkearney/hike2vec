@@ -43,10 +43,8 @@ function renderMatchup(st) {
 // Each row is a strip of field with a goalpost at each end. The football sits nearer the team the row favors.
 // Numbers stay in the hover text.
 function strip(lab, f, tip) {
-  const pos = 50 - f * 38, side = f > 0.04 ? "a" : f < -0.04 ? "b" : "";
-  const trail = side ? `<i class="fd-trail ${side}" style="${f > 0 ? `left:${pos.toFixed(1)}%;right:50%` : `left:50%;right:${(100 - pos).toFixed(1)}%`}"></i>` : "";
-  return `<div class="fd-row" title="${esc(tip)}"><span class="fd-lab">${esc(lab)}</span>
-    ${field(pos, trail)}</div>`;
+  const side = f > 0.04 ? "a" : f < -0.04 ? "b" : "";
+  return `<div class="fd-row" title="${esc(tip)}"><span class="fd-lab">${esc(lab)}</span>${field(60, 60 - f * 46, side)}</div>`;
 }
 // offense against defense on one stat; both ends of the field count. hi: higher is better for the offense
 const FIELD = [["Scoring", "off", "def"], ["Passing", "pass_o", "pass_d"], ["Running", "rush_o", "rush_d"], ["Play success", "sr_o", "sr_d"]];
