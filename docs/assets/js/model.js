@@ -47,6 +47,7 @@ function predict(a, b, site, playoff) {
   const g = Math.min(Math.max((A.gp + B.gp) / 2 / MODEL.g_div, 0), 1);
   const cur = A.pts_o + B.pts_d + B.pts_o + A.pts_d, pri = A.p_pts_o + B.p_pts_d + B.p_pts_o + A.p_pts_d, ep = A.epa_o + B.epa_d + B.epa_o + A.epa_d;
   const tx = [cur, pri, g * cur, g * pri, ep, MODEL.lg_total];
+  if (MODEL.total.coef.length > tx.length) tx.push(A.qb_val + B.qb_val);   // the two starting quarterbacks
   const total = tx.reduce((s, v, i) => s + v * MODEL.total.coef[i], MODEL.total.b);
   const contrib = lx.map((v, i) => v * MODEL.lin.coef[i]);
   const at = (n) => MODEL.lin.names.indexOf(n);

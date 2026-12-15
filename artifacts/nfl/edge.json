@@ -1,6 +1,6 @@
 {
  "league": "nfl",
- "fit": "2026-12-09",
+ "fit": "2026-12-15",
  "price": -110.0,
  "what": "residual = b * (our forecast - the line), fit on the season-ahead backtest against sportsbook lines",
  "spread": {
@@ -35,10 +35,10 @@
   }
  },
  "total": {
-  "b": 0.0226,
-  "b_se": 0.0961,
+  "b": 0.072,
+  "b_se": 0.1116,
   "sd": 13.46,
-  "cap": 10.0,
+  "cap": 8.0,
   "n": 1738,
   "seasons": [
    2017,
@@ -58,11 +58,34 @@
    },
    "picks": {
     "n": 946,
-    "w": 463,
-    "l": 483,
-    "win": 0.4894,
-    "roi": -0.0656
+    "w": 478,
+    "l": 468,
+    "win": 0.5053,
+    "roi": -0.0354
    }
+  }
+ },
+ "total_market": {
+  "what": "the current total line + b * (our total - the line), b from the total market",
+  "b": 0.072,
+  "n": 1562,
+  "seasons": [
+   2014,
+   2025
+  ],
+  "b_close": 0.1197,
+  "b_close_se": 0.1154,
+  "b_open": 0.3133,
+  "b_open_se": 0.1076,
+  "move_from_open": 0.902,
+  "move_from_open_se": 0.197,
+  "move_after_close": -0.098,
+  "move_after_close_se": 0.197,
+  "rmse": {
+   "ours": 13.13,
+   "open": 13.0,
+   "close": 12.9,
+   "market_aware": 12.898
   }
  }
 }

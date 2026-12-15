@@ -47,3 +47,25 @@ def test_table_uses_sportsbook_lines_only():
     assert t.loc["1", "gap_spread"] == 2.0 and t.loc["1", "resid_spread"] == 5.0     # the books' close, not the stored line
     assert np.isnan(t.loc["2", "gap_spread"]) and np.isnan(t.loc["4", "gap_spread"])  # a rating site's line doesn't count
     assert t.loc["3", "gap_spread"] == 1.5 and t.loc["3", "gap_total"] == -2.5 and t.loc["3", "resid_total"] == 1.5
+
+
+def test_market_total_moves_the_line_toward_ours_by_b():
+    assert np.allclose(E.market_total([51.5, 44.0], [44.9, 50.0], 0.1), [50.84, 44.6])
+    assert np.allclose(E.market_total([51.5], [44.9], -0.2), [51.5])          # b never goes below zero
+    assert np.isnan(E.market_total([np.nan], [44.9], 0.1)).all()              # no line, no market-aware total
+
+
+def test_fit_market_total_grades_on_games_with_open_and_close():
+    rng = np.random.default_rng(0)
+    n = 3000
+    truth = rng.normal(45, 4, n)
+    open_ = truth + rng.normal(0, 2, n)
+    close = truth + rng.normal(0, 1, n)                     # the close knows more than the open
+    bt = pd.DataFrame({"season": np.repeat(np.arange(2014, 2026), n // 12), "event_id": np.arange(n).astype(str),
+                       "total_pred": truth + rng.normal(0, 3, n), "total": truth + rng.normal(0, 13, n)})
+    totals = pd.DataFrame({"event_id": np.arange(n).astype(str), "total_open": open_, "total_close": close})
+    r = E.fit_market_total(bt, totals)
+    assert r["n"] == n and r["seasons"] == [2014, 2025]
+    assert r["rmse"]["close"] < r["rmse"]["open"] and r["rmse"]["market_aware"] < r["rmse"]["ours"]
+    assert r["move_from_open"] > 0.5                       # a move toward the truth shows up in the final
+    assert E.fit_market_total(bt, None) is None and E.fit_market_total(bt.head(50), totals) is None

@@ -617,7 +617,9 @@ CARDS = [
      "purpose": "Each game's predicted score and total.",
      "method": "Ridge regression on the combined score, penalty chosen by cross-validation. The forecast margin splits the total.",
      "inputs": lambda c: (f"{GAMES[c.lg]}: both teams' adjusted points scored and allowed and EPA (this season and last, "
-                          "scaled by games played), last season's league scoring, and the conditions (roof, temperature, "
+                          "scaled by games played), last season's league scoring, "
+                          + ("both starting quarterbacks' values, " if c.lg == "nfl" else "")
+                          + "and the conditions (roof, temperature, "
                           "wind, rain, snow, and elevation; past games use the day-before weather forecast)."),
      "perf": perf_total,
      "eval": lambda c: game_eval(c, "linear"),
@@ -627,7 +629,9 @@ CARDS = [
      "changes": [NEW_NFL, NEW_CFB, RECENT,
                  ("minor", "2026-12-05", ALL, "Roof, temperature, wind, rain, snow, and elevation are inputs."),
                  ("minor", "2026-12-08", ALL, "Past games use the day-before weather forecast instead of the weather "
-                  "that happened, which no forecast made before kickoff could know.")]},
+                  "that happened, which no forecast made before kickoff could know."),
+                 ("minor", "2026-12-15", NFL, "Both starting quarterbacks' values are an input. The typical miss on "
+                  "the total fell from 13.59 to 13.49 points.")]},
 
     {"id": "rest", "group": "game", "leagues": NFL, "name": "Locked-seed rest flag",
      "purpose": "Flags teams whose playoff seed is settled before the last regular-season week, since they often rest starters.",
@@ -926,7 +930,9 @@ CARDS = [
      "trained": ("run", "edge", "refit by hand after a backtest"),
      "changes": [("new", "2026-12-07", ALL, "First release."),
                  ("patch", "2026-12-08", ALL, "The season-by-season replay takes its cap from earlier seasons too, "
-                  "like b and sd.")]},
+                  "like b and sd."),
+                 ("minor", "2026-12-15", NFL, "A market-aware total: the current total line, moved b of the way "
+                  "toward ours. It's graded on games with an opening and a closing total.")]},
 ]
 
 

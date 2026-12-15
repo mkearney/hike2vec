@@ -22,7 +22,7 @@ import pandas as pd
 from . import epa, espn, features, model, model_cards, parse, players, playoffs, qb, ratings, roster, style, talent, weather, winprob
 from .config import (ARTIFACTS, COLLEGE, FIRST_SEASON, FIRST_TRAIN_SEASON, HIST, PROC, current_season, regular_weeks,
                      today)
-from .lines import apply_close
+from .lines import apply_close, update_totals
 
 STATE = PROC / "state.pkl"
 FORECASTS = HIST / "forecasts.parquet"
@@ -383,6 +383,14 @@ def run(mode: str = "daily"):
     G, up = load_games(events, seasons)
     lines = store_lines(G, up)
     G = G.drop(columns=["home_line", "total_line", "line_provider"]).merge(lines, on="event_id", how="left")
+    if not COLLEGE and mode in ("daily", "train", "backtest", "all"):
+        # opening and closing totals for this season's finished games (lines.update_totals), for the edge layer
+        try:
+            n = update_totals(G, S_now)
+            if n:
+                log(f"  fetched {n} odds lists")
+        except Exception as e:
+            log(f"  odds lists: {e!r}")
     log(f"  {len(G)} finished games, {len(up)} upcoming")
     teams_now = league_teams(S_now)
     prior = level_prior(MEMBERS) if COLLEGE else None

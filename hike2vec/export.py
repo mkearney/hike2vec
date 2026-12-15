@@ -7,7 +7,7 @@ import json
 import numpy as np
 import pandas as pd
 
-from . import cfp, contracts, defenders, espn, model, players, playoffs, qb, style
+from . import cfp, contracts, defenders, edge, espn, model, players, playoffs, qb, style
 from .config import ARTIFACTS, COLLEGE, ESPN_SLUG, HIST, SITE_DATA, regular_weeks
 from .features import CUR
 from .pipeline import (FORECASTS, blend_predict, log, margin_matrices, pair_table, slug, team_meta,
@@ -85,6 +85,15 @@ def pregame_rows(t: pd.DataFrame, now) -> np.ndarray:
     forecasts in 2026). The finished game would then fall back to the season-ahead forecast."""
     kick = pd.to_datetime(t["date"], utc=True, errors="coerce")
     return (kick > pd.Timestamp(now)).to_numpy()
+
+
+def _edge_total_b() -> float | None:
+    """The totals b from artifacts/<league>/edge.json, or None before the edge layer has been fit."""
+    p = ARTIFACTS / "edge.json"
+    try:
+        return float(json.loads(p.read_text())["total"]["b"])
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
 
 
 def store_forecasts(rows: pd.DataFrame):
@@ -183,12 +192,18 @@ def publish(st: dict):
     lock_pts = (1 - meta["w_net"]) * float(lin.coef[-1]) if getattr(lin, "lock", False) else 0.0
     upT = _mix_questionable(M, meta, fc(M, upT), st["starters"])
     doneT = fc(st["M_ahead"], doneT)
+    # the market-aware total (edge.market_total): the total line moved b of the way toward ours
+    b_tot = _edge_total_b()
+    for x in (upT, doneT):
+        if len(x):
+            x["total_mkt"] = edge.market_total(x["total_line"].astype(float), x["total_pred"], b_tot) if b_tot is not None else np.nan
     pre = upT[pregame_rows(upT, now)] if len(upT) else upT
     if len(pre):
         # the projected starters go with each stored forecast, so "who starts" can be graded once games are played
         # so do the weather inputs it was priced with (the forecast, or the venue's normals)
         wx = [c for c in ("wx_source", "wx_temp", "wx_wind", "wx_rain", "wx_snow") if c in pre]
-        rows = pre[["event_id", "pred", "total_pred", "a_qb_id", "b_qb_id", "p_qb_a", "p_qb_b"] + wx].rename(
+        mk = [c for c in ("total_line", "total_mkt") if c in pre]    # the line and the market-aware total at lock
+        rows = pre[["event_id", "pred", "total_pred", "a_qb_id", "b_qb_id", "p_qb_a", "p_qb_b"] + wx + mk].rename(
             columns={"a_qb_id": "qb_home", "b_qb_id": "qb_away", "p_qb_a": "p_qb_home", "p_qb_b": "p_qb_away"}
         ).assign(made=now.isoformat(), src="live")
         stored = store_forecasts(rows)
@@ -202,6 +217,9 @@ def publish(st: dict):
         use = doneT["event_id"].isin(sm.index) & (made < kick)
         doneT.loc[use, "pred"] = doneT.loc[use, "event_id"].map(sm["pred"])
         doneT.loc[use, "total_pred"] = doneT.loc[use, "event_id"].map(sm["total_pred"])
+        if "total_mkt" in sm:       # forecasts stored before the market-aware total have none
+            has = use & doneT["event_id"].map(sm["total_mkt"]).notna()
+            doneT.loc[has, "total_mkt"] = doneT.loc[has, "event_id"].map(sm["total_mkt"])
         doneT["src"] = np.where(use, "stored", "season-ahead")
     else:
         doneT["src"] = "season-ahead"
@@ -217,6 +235,7 @@ def publish(st: dict):
              "home": key.get(r.home_id), "away": key.get(r.away_id), "neutral": bool(r.neutral), "venue": r.venue,
              "city": r.city, "p_home": _r(p, 4), "margin": _r(r.pred, 2), "total": _r(tp, 1), "pts_home": _r(ph, 1),
              "pts_away": _r(pa, 1), "line": _r(r.home_line, 1), "total_line": _r(r.total_line, 1),
+             "total_mkt": _r(getattr(r, "total_mkt", np.nan), 1),
              "qb_home": full.get(r.a_qb_id) or names.get(r.a_qb_id), "qb_away": full.get(r.b_qb_id) or names.get(r.b_qb_id),
              "qb_home_delta": _r(r.a_qb_delta, 3), "qb_away_delta": _r(r.b_qb_delta, 3)}
         if not done and r.stype == 2:
