@@ -71,6 +71,12 @@ const leave = () => { if (teardown) { teardown(); teardown = null; } };
 let scrollTarget = null;
 const scrollAfterDraw = (id) => { scrollTarget = id; };
 const takeScrollTarget = () => { const id = scrollTarget; scrollTarget = null; return id; };
+// opens another view without reloading the page. The entry it leaves keeps the scroll position for the back button.
+const go = (url) => {
+  try { history.replaceState({ ...(history.state || {}), y: window.scrollY }, ""); } catch (e) { /* ignore */ }
+  history.pushState(null, "", url);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+};
 
 export { $, $$, esc, isNum, fmt, etTime, ago, stamp, sgn, pct, ord, slugify, art, Phi, inTZ, dateFmt, timeFmt, dayKey, boardDay,
-  pctRank, heat, clamp, onLeave, leave, scrollAfterDraw, takeScrollTarget };
+  pctRank, heat, clamp, onLeave, leave, scrollAfterDraw, takeScrollTarget, go };

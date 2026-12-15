@@ -7,8 +7,8 @@
 // swap with the theme like every other logo (colors.js relogo). The pointer finds the nearest logo, not only the one
 // under it, which matters when 138 FBS logos overlap.
 
-import { $, $$, esc, isNum, sgn, ord, slugify, stamp, pctRank, heat, clamp, onLeave } from "./util.js";
-import { app, CFB } from "./league.js";
+import { $, $$, esc, isNum, sgn, ord, slugify, stamp, pctRank, heat, clamp, onLeave, go } from "./util.js";
+import { app, CFB, href } from "./league.js";
 import { logo } from "./colors.js";
 import { showTip, hideTip } from "./tooltip.js";
 import { seg, onSeg } from "./controls.js";
@@ -49,7 +49,7 @@ async function viewEpa() {
     const a = nearest(e);
     if (!a) { point(null); return; }
     if (a !== active) { e.preventDefault(); point(a, e); }
-    else location.hash = a.getAttribute("href");
+    else go(a.getAttribute("href"));
   });
   // the keyboard: a logo in focus shows its numbers (a tap focuses the link too, but that one waits for the click)
   box.addEventListener("focusin", (e) => {
@@ -140,7 +140,7 @@ function drawChart() {
   // logos, the best net last so they sit on top
   const net = (t) => t[ko] - t[kd];
   const pts = rows.slice().sort((a, b) => net(a) - net(b)).map((t) =>
-    `<a class="qd-pt" href="#/team/${slugify(t.team)}" data-team="${esc(t.team)}" style="left:${f(X(t[ko]))}px;top:${f(Y(-t[kd]))}px;width:${S}px;height:${S}px"
+    `<a class="qd-pt" href="${href("team", slugify(t.team))}" data-team="${esc(t.team)}" style="left:${f(X(t[ko]))}px;top:${f(Y(-t[kd]))}px;width:${S}px;height:${S}px"
       aria-label="${esc(`${t.name}: offense ${sgn(t[ko], 3)}, defense ${sgn(t[kd], 3)} allowed`)}">${logo(t, S > 30 ? "lg" : "")}</a>`).join("");
   box.style.setProperty("--qs", `${S}px`);
   box.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(`Offense against defense, EPA ${unit}, ${n} teams`)}">${svg}</svg>${pts}`;

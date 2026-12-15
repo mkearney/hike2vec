@@ -1,7 +1,7 @@
 // The Matchups page: any two teams, anywhere.
 
 import { $, esc, fmt, pct, ord, art } from "./util.js";
-import { app, CFB } from "./league.js";
+import { app, CFB, href } from "./league.js";
 import { logo, tcPair } from "./colors.js";
 import { seg, onSeg, combo } from "./controls.js";
 import { rec, TEAMS, RATINGS } from "./data.js";
@@ -19,7 +19,7 @@ async function viewMatchup(_, params) {
       <div class="card"><div class="lab-pick"><div><label>Team A</label><div class="combo" id="ca"></div></div><div class="vs-mid">vs</div><div><label>Team B</label><div class="combo" id="cb"></div></div></div>
         <div class="controls" style="margin:14px 0 0">${seg("site", [["a", "A at home"], ["n", "Neutral"], ["b", "B at home"]], st.site)}${seg("po", [["0", "Regular season"], ["1", CFB ? "Postseason" : "Playoffs"]], String(st.po))}</div></div>
       <div id="mres"></div>`;
-  const go = () => { history.replaceState(null, "", `#/matchup?a=${encodeURIComponent(st.a)}&b=${encodeURIComponent(st.b)}&site=${st.site}&po=${st.po}`); renderMatchup(st); };
+  const go = () => { history.replaceState(null, "", `${href("matchup")}?a=${encodeURIComponent(st.a)}&b=${encodeURIComponent(st.b)}&site=${st.site}&po=${st.po}`); renderMatchup(st); };
   combo($("#ca"), names, st.a, (v) => { st.a = v; go(); });
   combo($("#cb"), names, st.b, (v) => { st.b = v; go(); });
   onSeg("site", (v) => { st.site = v; go(); });

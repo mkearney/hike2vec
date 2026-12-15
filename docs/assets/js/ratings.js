@@ -1,7 +1,7 @@
 // Ratings: the main table of every team.
 
 import { $, esc, isNum, fmt, stamp, sgn, pct, art, pctRank, heat } from "./util.js";
-import { app, CFB, AVG } from "./league.js";
+import { app, CFB, AVG, href } from "./league.js";
 import { sortTable } from "./tables.js";
 import { seg, onSeg } from "./controls.js";
 import { rec, RATINGS, STYLE, style, arch, teamLink, qbChip, confSelect, inConf } from "./data.js";
@@ -10,7 +10,7 @@ import { rec, RATINGS, STYLE, style, arch, teamLink, qbChip, confSelect, inConf 
 // the college top 25 page, made for a phone screenshot (site.py top25_page); on a phone just its share icon
 const T25_LINK = `<a class="pill head-link t25-link" href="top25/" title="The top 25 on one screen, for a screenshot"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 10V1.9M5.3 4.5 8 1.8l2.7 2.7M5.6 6.6H4.3a1 1 0 0 0-1 1v5.7a1 1 0 0 0 1 1h7.4a1 1 0 0 0 1-1V7.6a1 1 0 0 0-1-1h-1.3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Top 25</span></a>`;
 // every team's offense against its defense on one chart (epa.js)
-const EPA_LINK = `<a class="pill head-link" href="#/epa" title="Every team's offense against its defense, in EPA per play"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 1.6v12.8M1.6 8h12.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity=".5"/><circle cx="11.7" cy="4.3" r="1.8" fill="currentColor"/><circle cx="4.5" cy="5.4" r="1.4" fill="currentColor"/><circle cx="10.6" cy="11.3" r="1.4" fill="currentColor"/><circle cx="4.3" cy="11.7" r="1.1" fill="currentColor"/></svg><span>EPA<span class="hide-sm"> chart</span></span></a>`;
+const EPA_LINK = `<a class="pill head-link" href="${href("epa")}" title="Every team's offense against its defense, in EPA per play"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 1.6v12.8M1.6 8h12.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity=".5"/><circle cx="11.7" cy="4.3" r="1.8" fill="currentColor"/><circle cx="4.5" cy="5.4" r="1.4" fill="currentColor"/><circle cx="10.6" cy="11.3" r="1.4" fill="currentColor"/><circle cx="4.3" cy="11.7" r="1.1" fill="currentColor"/></svg><span>EPA<span class="hide-sm"> chart</span></span></a>`;
 const R = { sort: "rank", dir: 1, view: "core", conf: CFB ? "FBS" : "", q: "" };
 const SR = "Success rate compared with the league average. A play is a success when it adds expected points, and +0.020 means 2 percentage points above average.";
 const RVIEWS = {

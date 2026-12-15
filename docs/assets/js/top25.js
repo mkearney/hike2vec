@@ -25,7 +25,7 @@ const mv = (t, was) => {
   const ch = was - t.rank;
   return `<span class="mv ${ch > 0 ? "up" : "dn"}">${ch > 0 ? "▲" : "▼"}${Math.abs(ch)}</span>`;
 };
-const row = (t, was) => `<a class="t25-row" href="../#/team/${esc(t.slug || slugify(t.team))}"><span class="rk">${t.rank}</span>${logo(t)}`
+const row = (t, was) => `<a class="t25-row" href="../team/${esc(t.slug || slugify(t.team))}/"><span class="rk">${t.rank}</span>${logo(t)}`
   + `<span class="nm"><span>${esc(t.team)}</span>${mv(t, was)}</span><span class="rec">${rec(t)}</span><b class="pw">${sgn(t.power)}</b></a>`;
 
 try {

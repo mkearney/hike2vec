@@ -5,7 +5,7 @@ import { CFB } from "./league.js";
 import { get, TEAMS } from "./data.js";
 
 // ================================================================ LIVE
-// A game's own page (#/game/<id>): score, situation, win probability before every play, EPA on every play, the
+// A game's own page (/nfl/game/<id>/): score, situation, win probability before every play, EPA on every play, the
 // biggest swings, team and player numbers, and every drive. Win probability and EPA come from the site's own
 // models, run here in the browser from data/live_model.json (hike2vec/winprob.py writes it, as plain trees). While
 // a game is on, the page re-reads the play-by-play feed every 20 seconds, only while the tab is visible. The Games

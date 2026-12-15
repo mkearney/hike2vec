@@ -1,4 +1,8 @@
-"""Static page shells: docs/index.html (choose a league) and docs/<league>/index.html (the app).
+"""Static page shells: docs/index.html (choose a league) and the app at docs/<league>/index.html.
+
+Each view of the app has its own address (/nfl/epa/, /nfl/team/chiefs/), and each fixed one gets a real page here: the
+same app shell, with that view's title and link preview. Player and game pages are too many to write out, so
+docs/404.html is the app shell too, and GitHub Pages serves it for them (assets/app.js reads the path).
 
 Every league shares docs/assets/app.js (and the ES modules it imports from docs/assets/js/) + style.css; each league's data lives in docs/<league>/data/.
 Each publish rewrites these pages so link previews stay current: the day's summary goes into the description and
@@ -57,13 +61,16 @@ EARLY_FILES = {"ratings": ["style.json"], "team": ["style.json"], "styles": ["st
 EARLY_DATA = ('''
   <script>
     (() => {
-      const [view, arg] = location.hash.replace(/^#\\/?/, "").split("?")[0].split("/"), F = %s;
+      const [lg, ...rest] = location.pathname.split("/").filter(Boolean), F = %s;
+      if (!%s.includes(lg)) return;
+      const h = location.hash.startsWith("#/") ? location.hash.slice(2).split("?")[0] : rest.join("/");
+      const [view, arg] = h.split("/").filter(Boolean);
       const want = ["ratings.json", ...(F[view || "ratings"] || [])];
       if (view === "team" && arg) want.push(`teams/${arg}.json`);
       window.EARLY = {};
-      for (const n of want) EARLY[n] = fetch("data/" + n, { cache: "no-cache" }).catch(() => null);
+      for (const n of want) EARLY[n] = fetch(`/${lg}/data/${n}`, { cache: "no-cache" }).catch(() => null);
     })();
-  </script>''' % json.dumps(EARLY_FILES, separators=(",", ":")))
+  </script>''' % (json.dumps(EARLY_FILES, separators=(",", ":")), json.dumps(["nfl", "cfb"])))
 
 
 ABOUT = {"nfl": "National Football League", "cfb": "NCAA Division I college football"}
@@ -110,11 +117,12 @@ THEME_COLOR_LIGHT = '\n  <meta name="theme-color" content="#f6f6f4">'
 
 def head(*, title: str, desc: str, path: str, root: str, img: str | None, stamp: str | None, img_alt: str,
          modified: str | None = None, home: bool = False, S: dict | None = None, league: str | None = None,
-         app: bool = False, light: bool = False) -> str:
+         app: bool = False, light: bool = False, index: bool = True) -> str:
     """<head> with everything link previews and browsers read: description, canonical URL, Open Graph and Twitter
     card tags, icons, theme color and a small schema.org record. ``stamp`` versions the share image's URL: it's a
     hash of the image itself, so the URL changes whenever the picture does and apps that cache previews by image URL
-    fetch the new one. ``light`` keeps the page in the light theme whatever the reader's setting (the top 25)."""
+    fetch the new one. ``light`` keeps the page in the light theme whatever the reader's setting (the top 25).
+    ``index=False`` (the 404 shell) has no canonical URL and asks search engines to skip it."""
     from .share import SITE_URL
     def e(x: str) -> str:  # attributes are double-quoted: escape &, <, > and " (apostrophes stay readable)
         return html.escape(x, quote=False).replace('"', "&quot;")
@@ -136,8 +144,8 @@ def head(*, title: str, desc: str, path: str, root: str, img: str | None, stamp:
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{e(title)}</title>
   <meta name="description" content="{e(desc)}">
-  <link rel="canonical" href="{e(url)}">
-  <meta name="robots" content="index, follow, max-image-preview:large">
+  {f'<link rel="canonical" href="{e(url)}">' if index else ""}
+  <meta name="robots" content="{"index, follow, max-image-preview:large" if index else "noindex"}">
   <script>document.documentElement.classList.add("js")</script>{EARLY_DATA if app else ""}{THEME_COLOR_LIGHT if light else THEME_COLOR}
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="hike2vec">
@@ -191,14 +199,15 @@ AVG_TEAM = {"nfl": "an average NFL team", "cfb": "an average FBS team"}
 def nav(league: str) -> str:
     rename = {"playoffs": "CFP"} if league in COLLEGE_LEAGUES else {}
     skip = set() if league in COLLEGE_LEAGUES else {"prospects"}       # NFL draft prospects live on the college side
-    return "\n".join(f'        <a href="#/{k}" data-route="{k}">{rename.get(k, v)}</a>' for k, v in NAV if k not in skip)
+    return "\n".join(f'        <a href="/{league}/{"" if k == "ratings" else k + "/"}" data-route="{k}">{rename.get(k, v)}</a>'
+                     for k, v in NAV if k not in skip)
 
 
 def switcher(league: str) -> str:
     if len(LEAGUES) < 2:
         return ""
     return ('<nav class="leagues" aria-label="League">' + "".join(
-        f'<a href="../{lg}/"{" class=\"on\" aria-current=\"page\"" if lg == league else ""}>{L["name"]}</a>'
+        f'<a href="/{lg}/"{" class=\"on\" aria-current=\"page\"" if lg == league else ""}>{L["name"]}</a>'
         for lg, L in LEAGUES.items()) + "</nav>")
 
 
@@ -206,22 +215,12 @@ def _modified(S: dict) -> str | None:
     return f"{S['stamp'][:4]}-{S['stamp'][4:6]}-{S['stamp'][6:]}" if S.get("stamp") else None
 
 
-def league_page(league: str, S: dict | None = None) -> str:
-    from .share import summary
-    L = LEAGUES[league]
-    S = S or summary(league)
-    title = (f"{L['name']} power ratings, forecasts, and playoff odds · hike2vec" if league in PRO_LEAGUES else
-             "College football power ratings, forecasts, and CFP odds · hike2vec")
-    from .share import version
-    v = S.get("v") or version(SITE_ROOT / league / "share.png")
-    alt = (f"hike2vec {L['name'] if league in PRO_LEAGUES else 'college football'} power ratings" + (f", updated {S['updated']}" if S.get("updated") else "")
-           + (f". {S['headline']}." if S.get("headline") else "")
-           + (" Top 5: " + ", ".join(t["team"] for t in S["top"]) + "." if S.get("top") else ""))
-    return head(title=title, desc=S["desc"], path=f"{league}/", root="../", img=f"{league}/share.png" if v else None,
-                stamp=v, img_alt=alt, modified=_modified(S), S=S, league=league, app=True) + f"""<body data-league="{league}">
+def app_body(league: str, crawl: str = "", updated: str | None = None) -> str:
+    """The app: header, the view (crawl holds plain HTML for readers without JavaScript until the app draws), footer."""
+    return f"""<body data-league="{league}">
   <header class="topbar">
     <div class="wrap topbar-inner">
-      <a class="brand" href="../" aria-label="hike2vec home">{LOGO}</a>
+      <a class="brand" href="/" aria-label="hike2vec home">{LOGO}</a>
       <nav class="nav" id="nav" aria-label="Sections">
 {nav(league)}
       </nav>
@@ -231,15 +230,93 @@ def league_page(league: str, S: dict | None = None) -> str:
       </div>
     </div>
   </header>
-  <main class="wrap" id="app">{crawl_summary(league, S)}<div class="loading">Loading…</div></main>
+  <main class="wrap" id="app">{crawl}<div class="loading">Loading…</div></main>
   <footer class="wrap footer">
-    <span class="updated" id="updated">{("Updated " + html.escape(str(S["updated"]))) if S.get("updated") else ""}</span>
+    <span class="updated" id="updated">{("Updated " + html.escape(str(updated))) if updated else ""}</span>
     <a href="https://hoop2vec.net/bets/">Simulated bets</a>
     {GITHUB}
   </footer>
   <div id="tooltip" class="tooltip" role="tooltip"></div>
   {brand.templates()}
-  <script type="module" src="../assets/app.js?v={asset_v("app.js")}"></script>
+  <script type="module" src="/assets/app.js?v={asset_v("app.js")}"></script>
+</body>
+</html>
+"""
+
+
+def _league_alt(league: str, S: dict) -> str:
+    L = LEAGUES[league]
+    return (f"hike2vec {L['name'] if league in PRO_LEAGUES else 'college football'} power ratings" + (f", updated {S['updated']}" if S.get("updated") else "")
+            + (f". {S['headline']}." if S.get("headline") else "")
+            + (" Top 5: " + ", ".join(t["team"] for t in S["top"]) + "." if S.get("top") else ""))
+
+
+def league_page(league: str, S: dict | None = None, view: str = "ratings") -> str:
+    """The app at one of its fixed views: docs/<league>/index.html (ratings) or docs/<league>/<view>/index.html."""
+    from .share import summary, version
+    L = LEAGUES[league]
+    S = S or summary(league)
+    if view == "ratings":
+        title = (f"{L['name']} power ratings, forecasts, and playoff odds · hike2vec" if league in PRO_LEAGUES else
+                 "College football power ratings, forecasts, and CFP odds · hike2vec")
+    else:
+        title = f"{L['name'] if league in PRO_LEAGUES else 'College football'} {VIEW_TITLES[league].get(view) or VIEW_TITLES['nfl'][view]} · hike2vec"
+    v = S.get("v") or version(SITE_ROOT / league / "share.png")
+    path = f"{league}/" if view == "ratings" else f"{league}/{view}/"
+    return head(title=title, desc=S["desc"], path=path, root="/", img=f"{league}/share.png" if v else None,
+                stamp=v, img_alt=_league_alt(league, S), modified=_modified(S), S=S, league=league,
+                app=True) + app_body(league, crawl_summary(league, S) if view == "ratings" else "", S.get("updated"))
+
+
+# the fixed views that get their own page (docs/<league>/<view>/), and the words after the league in their titles
+VIEW_TITLES = {"nfl": {"epa": "EPA per play", "players": "players", "playoffs": "playoff odds", "matchup": "matchups",
+                       "games": "games and forecasts", "record": "forecast track record", "styles": "team styles",
+                       "method": "method"},
+               "cfb": {"prospects": "NFL draft prospects", "playoffs": "College Football Playoff odds"}}
+
+
+def views(league: str) -> list[str]:
+    return [k for k in VIEW_TITLES["nfl"]] + (["prospects"] if league in COLLEGE_LEAGUES else [])
+
+
+def fallback_page() -> str:
+    """docs/404.html. GitHub Pages serves it for any path with no file, which is how player and game pages open (there
+    are too many to write out). Under a league's folder it becomes that league's app, and the app reads the view from
+    the path. Anywhere else it says the page doesn't exist."""
+    shells = {lg: {"nav": nav(lg), "sw": switcher(lg)} for lg in LEAGUES}
+    return head(title="hike2vec", desc="Football ratings and forecasts.", path="", root="/", img=None, stamp=None,
+                img_alt="", app=True, index=False) + f"""<body data-league="">
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="/" aria-label="hike2vec home">{LOGO}</a>
+      <nav class="nav" id="nav" aria-label="Sections"></nav>
+      <div class="top-right"><span id="sw"></span>{THEME_BTN}</div>
+    </div>
+  </header>
+  <main class="wrap" id="app"><div class="loading">Loading…</div></main>
+  <footer class="wrap footer">
+    <span class="updated" id="updated"></span>
+    <a href="https://hoop2vec.net/bets/">Simulated bets</a>
+    {GITHUB}
+  </footer>
+  <div id="tooltip" class="tooltip" role="tooltip"></div>
+  {brand.templates()}
+  <script>
+    (() => {{
+      const S = {json.dumps(shells).replace("</", "<\\/")}, lg = location.pathname.split("/")[1];
+      if (!S[lg]) {{
+        document.getElementById("app").innerHTML = '<div class="card">No page here. <a href="/">hike2vec home</a></div>';
+        return;
+      }}
+      document.body.dataset.league = lg;
+      document.getElementById("nav").innerHTML = S[lg].nav;
+      document.getElementById("sw").outerHTML = S[lg].sw;
+      const s = document.createElement("script");
+      s.type = "module";
+      s.src = "/assets/app.js?v={asset_v("app.js")}";
+      document.body.append(s);
+    }})();
+  </script>
 </body>
 </html>
 """
@@ -299,7 +376,7 @@ def crawl_summary(league: str, S: dict) -> str:
     <p>Updated {e(et_time(r.get("updated", "")))}. Power is how many points a team would beat {AVG_TEAM[league]} by on a neutral field (0 = average). Offense and defense are opponent-adjusted points scored and allowed per game. QB is the expected starter for the next game. SOS is the average Power of the opponents faced.</p>
     <table><thead><tr><th>Rank</th><th>Team</th><th>{"Division" if league in PRO_LEAGUES else "Conference"}</th><th>W-L</th><th>Power</th><th>Offense</th><th>Defense</th><th>QB</th><th>SOS</th></tr></thead>
     <tbody>{rows}</tbody></table>
-    <p>Data: <a href="data/ratings.json">ratings.json</a>. Method: <a href="#/method">how it works</a>.</p>
+    <p>Data: <a href="/{league}/data/ratings.json">ratings.json</a>. Method: <a href="/{league}/method/">how it works</a>.</p>
   </section>"""
 
 
@@ -378,10 +455,10 @@ def chooser_page(summaries: dict | None = None) -> str:
 
 
 def team_page(league: str, t: dict, updated: str | None = None, img_v: str | None = None) -> str:
-    """One static page per team (docs/<league>/team/<slug>/): the team's line from today's ratings in plain HTML, so
-    search engines can index every team (the app's own team views are #/team/... routes, which they can't) and a shared
-    link shows the team's numbers. It links straight into the app's full team page."""
-    L, e = LEAGUES[league], html.escape
+    """The app's team page (docs/<league>/team/<slug>/), with the team's own title, description and share image, so a
+    shared link shows the team's numbers. The team's line from today's ratings sits in plain HTML for search engines
+    and readers without JavaScript; the app draws the full page over it."""
+    e = html.escape
     pro = league in PRO_LEAGUES
     f = lambda v, d=1: "" if v is None else f"{v:.{d}f}"  # noqa: E731
     sg = lambda v, d=1: "" if v is None else (lambda x: f"{'+' if x > 0 else '−' if x < 0 else ''}{abs(x):.{d}f}")(round(v, d))  # noqa: E731
@@ -408,20 +485,14 @@ def team_page(league: str, t: dict, updated: str | None = None, img_v: str | Non
     from .share import _iso
     alt = (f"{t.get('name') or name}: #{t['rank']} in {where}, {sg(t.get('power'))} Power, {record}"
            + (f", updated {et_time(updated)}" if updated else "") + ".")
-    return head(title=title, desc=desc, path=f"{league}/team/{slug}/", root="../../../",
-                img=f"{league}/team/{slug}/share.png" if img_v else None, stamp=img_v, img_alt=alt,
-                S={"iso": _iso(updated)} if updated else {}, league=league) + f'''<body data-league="{league}">
-  <header class="topbar"><div class="wrap topbar-inner"><a class="brand" href="../../../" aria-label="hike2vec home">{LOGO}</a>
-    <nav class="nav" aria-label="Sections"><a href="../../#/ratings">{L['name']} ratings</a></nav></div></header>
-  <main class="wrap team-static">
+    crawl = f'''<section class="crawl">
     <h1>{e(t.get('name') or name)}</h1>
     <table><tbody>{table}</tbody></table>
-    <a class="open" href="../../#/team/{slug}">Full team page →</a>
-  </main>
-  <footer class="wrap footer"><span>{"Updated " + e(et_time(updated)) if updated else ""}</span>{GITHUB}</footer>
-</body>
-</html>
-'''
+  </section>'''
+    return head(title=title, desc=desc, path=f"{league}/team/{slug}/", root="/",
+                img=f"{league}/team/{slug}/share.png" if img_v else None, stamp=img_v, img_alt=alt,
+                S={"iso": _iso(updated)} if updated else {}, league=league, app=True) + app_body(
+                    league, crawl, et_time(updated) if updated else None)
 
 
 def write_team_pages() -> dict[str, list[str]]:
@@ -460,9 +531,13 @@ def write():
         d = SITE_ROOT / lg
         d.mkdir(parents=True, exist_ok=True)
         (d / "index.html").write_text(league_page(lg, summaries.get(lg)))
+        for v in views(lg):
+            (d / v).mkdir(exist_ok=True)
+            (d / v / "index.html").write_text(league_page(lg, summaries.get(lg), v))
         if lg in T25_NAME:
             (d / "top25").mkdir(exist_ok=True)
             (d / "top25" / "index.html").write_text(top25_page(lg, summaries.get(lg)))
+    (SITE_ROOT / "404.html").write_text(fallback_page())
     (SITE_ROOT / ".nojekyll").touch()
     a = SITE_ROOT / "assets"
     if not (a / "icon-512.png").exists():
@@ -485,10 +560,11 @@ def copy_live_models():
 
 
 def write_crawl_files(summaries: dict, teams: dict[str, list[str]] | None = None):
-    """robots.txt, sitemap.xml (with every team page) and llms.txt (a plain-text guide for AI tools)."""
+    """robots.txt, sitemap.xml (every league's views and team pages) and llms.txt (a plain-text guide for AI tools)."""
     from .share import SITE_URL
     (SITE_ROOT / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {SITE_URL}/sitemap.xml\n")
     pages = [("", summaries.get("home", {}))] + [(f"{lg}/", summaries.get(lg, {})) for lg in LEAGUES]
+    pages += [(f"{lg}/{v}/", summaries.get(lg, {})) for lg in LEAGUES for v in views(lg)]
     pages += [(f"{lg}/top25/", summaries.get(lg, {})) for lg in T25_NAME]
     pages += [(f"{lg}/team/{slug}/", summaries.get(lg, {})) for lg, slugs in (teams or {}).items() for slug in slugs]
     urls = "".join(f"  <url><loc>{SITE_URL}/{p}</loc>" + (f"<lastmod>{S['iso']}</lastmod>" if S.get("iso") else "")

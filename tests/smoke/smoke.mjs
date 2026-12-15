@@ -1,4 +1,5 @@
-// Browser smoke test: serves docs/ locally, opens every league in Chromium, and walks the main views.
+// Browser smoke test: serves docs/ locally the way GitHub Pages does (docs/404.html for any missing path), opens every
+// league in Chromium, and walks the main views at their own addresses.
 //
 //   node tests/smoke/smoke.mjs [docs-dir]
 //
@@ -24,7 +25,9 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, { "content-type": TYPES[extname(f)] || "application/octet-stream" });
     res.end(await readFile(f));
   } catch {
-    res.writeHead(404); res.end("not found");
+    let page = "not found";
+    try { page = await readFile(join(ROOT, "404.html")); } catch { /* no fallback page */ }
+    res.writeHead(404, { "content-type": "text/html" }); res.end(page);
   }
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -77,7 +80,8 @@ for (const lg of leagues) {
   const ratings = JSON.parse(await readFile(join(ROOT, lg, "data", "ratings.json"), "utf8"));
   const team = ratings.teams?.[0]?.slug;
   for (const v of VIEWS) {
-    await visit(`${lg} #/${v}`, `${base}/${lg}/#/${v}`, async (page) => {
+    const path = v === "ratings" ? `/${lg}/` : `/${lg}/${v}/`;
+    await visit(`${lg} ${path}`, `${base}${path}`, async (page) => {
       await appRendered(page);
       if (v === "ratings") {
         const rows = await page.locator("#app table tbody tr").count();
@@ -94,22 +98,46 @@ for (const lg of leagues) {
     });
   }
   if (team) {
-    await visit(`${lg} #/team/${team}`, `${base}/${lg}/#/team/${team}`, appRendered);
-    try {
-      await stat(join(ROOT, lg, "team", team, "index.html"));
-      await visit(`${lg} team page ${team}`, `${base}/${lg}/team/${team}/`, async (page) => {
-        const h1 = await page.locator("h1").innerText();
-        if (!h1.trim()) throw new Error("team page has no heading");
-      });
-    } catch { /* team pages not built */ }
+    await visit(`${lg} /${lg}/team/${team}/`, `${base}/${lg}/team/${team}/`, async (page) => {
+      await appRendered(page);
+      if (!(await page.locator("#app h1").innerText()).trim()) throw new Error("team page has no heading");
+    });
+    // a link from before views had their own addresses opens the same view at its new one
+    await visit(`${lg} old link #/team/${team}`, `${base}/${lg}/#/team/${team}`, async (page) => {
+      await appRendered(page);
+      const u = new URL(page.url());
+      if (u.pathname !== `/${lg}/team/${team}/` || u.hash) throw new Error(`landed on ${u.pathname}${u.hash}`);
+    });
   }
+  // a player page has no file of its own: the 404 page opens the app there
+  let roster = null;
+  try { roster = JSON.parse(await readFile(join(ROOT, lg, "data", "players", `${team}.json`), "utf8")); } catch { /* none */ }
+  const pid = roster && Object.keys(roster.players || {})[0];
+  if (pid) {
+    await visit(`${lg} /${lg}/player/${team}/${pid}/`, `${base}/${lg}/player/${team}/${pid}/`, async (page) => {
+      await appRendered(page);
+      if (/not found/i.test(await page.locator("#app").innerText())) throw new Error("player not found");
+    });
+  }
+  // a click on a team opens its page without reloading, and the back button returns to the list
+  await visit(`${lg} click through`, `${base}/${lg}/`, async (page) => {
+    await appRendered(page);
+    await page.evaluate(() => { window.sameDoc = true; });
+    await page.locator("#app table tbody a.teamcell").first().click();
+    await page.waitForURL((u) => u.pathname.startsWith(`/${lg}/team/`), { timeout: 10000 });
+    await appRendered(page);
+    await page.goBack();
+    await page.waitForURL((u) => u.pathname === `/${lg}/`, { timeout: 10000 });
+    await page.waitForSelector("#app table tbody tr", { timeout: 10000 });
+    if (!(await page.evaluate(() => window.sameDoc))) throw new Error("the page reloaded");
+  });
 }
 
 // a live NFL game page, with the game feed answered from a recorded third-quarter snapshot
 const GAME = JSON.parse(await readFile(new URL("fixtures/nfl_game.json", import.meta.url), "utf8"));
 if (leagues.includes("nfl")) {
   const id = GAME.header.id;
-  await visit(`nfl #/game/${id}`, `${base}/nfl/#/game/${id}`, async (page) => {
+  await visit(`nfl /nfl/game/${id}/`, `${base}/nfl/game/${id}/`, async (page) => {
     await page.waitForSelector("#lg-hero .lg-score", { timeout: 30000 });
     const score = (await page.locator("#lg-hero .lg-score").allInnerTexts()).join(" ");
     if (!/9/.test(score) || !/10/.test(score)) throw new Error(`hero score reads "${score}"`);
@@ -126,7 +154,7 @@ if (leagues.includes("nfl")) {
 const CGAME = JSON.parse(await readFile(new URL("fixtures/cfb_game.json", import.meta.url), "utf8"));
 if (leagues.includes("cfb")) {
   const id = CGAME.header.id;
-  await visit(`cfb #/game/${id}`, `${base}/cfb/#/game/${id}`, async (page) => {
+  await visit(`cfb /cfb/game/${id}/`, `${base}/cfb/game/${id}/`, async (page) => {
     await page.waitForSelector("#lg-hero .lg-score", { timeout: 30000 });
     const score = (await page.locator("#lg-hero .lg-score").allInnerTexts()).join(" ");
     if (!/24/.test(score) || !/10/.test(score)) throw new Error(`hero score reads "${score}"`);

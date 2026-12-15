@@ -5,8 +5,8 @@
    This file is the entry point: the theme switch and the router. Each page's code is a native ES module in js/, which
    the browser loads through import (no build step). */
 
-import { $, $$, esc, art, leave, takeScrollTarget } from "./js/util.js";
-import { app, cache, CFB, LG } from "./js/league.js";
+import { $, $$, esc, art, leave, takeScrollTarget, go } from "./js/util.js";
+import { app, cache, CFB, LG, BASE, href } from "./js/league.js";
 import { relogo } from "./js/colors.js";
 import { hideTip } from "./js/tooltip.js";
 import { teams, resetData } from "./js/data.js";
@@ -51,7 +51,7 @@ let VERSION = null;
 async function freshData() {
   let v = null;
   try {
-    const r = await fetch(`data/version.json?t=${Date.now()}`, { cache: "no-store" });
+    const r = await fetch(`${BASE}data/version.json?t=${Date.now()}`, { cache: "no-store" });
     if (r.ok) v = (await r.json()).updated;
   } catch (e) { return; }
   if (!v || v === VERSION) return;
@@ -67,25 +67,36 @@ document.addEventListener("visibilitychange", async () => {
   await freshData();
   if (before !== null && VERSION !== before) { keepY(); route(); }
 });
-// Back from a player or team page lands where you left the list. A click on an in-app link notes the scroll position
-// in the history entry it leaves, and route() returns to it when the back button brings that entry back. A new
-// page opens at the top.
+// Back from a player or team page lands where you left the list. A click on a link to another view opens it here
+// without reloading the page (go() in util.js): it notes the scroll position in the history entry it leaves, and
+// route() returns to it when the back button brings that entry back. A new page opens at the top.
 if ("scrollRestoration" in history) history.scrollRestoration = "manual";
 const keepY = () => { try { history.replaceState({ ...(history.state || {}), y: window.scrollY }, ""); } catch (e) { /* ignore */ } };
+// a path in this league's app ("" is ratings), not a data file or the top 25 page
+const inApp = (path) => path.startsWith(BASE) && (path.slice(BASE.length).split("/")[0] in routes || path === BASE);
 document.addEventListener("click", (e) => {
-  const a = e.target.closest && e.target.closest('a[href^="#/"]');
-  if (a && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) keepY();
-}, true);
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const a = e.target.closest && e.target.closest("a[href]");
+  if (!a || (a.target && a.target !== "_self") || a.hasAttribute("download")) return;
+  const u = new URL(a.href, location.href);
+  if (u.origin !== location.origin || !inApp(u.pathname)) return;
+  e.preventDefault();
+  if (u.pathname + u.search !== location.pathname + location.search) go(u.pathname + u.search);
+});
+// Links from before the sites had a page per view put it after a # (/nfl/#/team/chiefs). They open the same view
+// at its own address.
+if (location.hash.startsWith("#/")) {
+  const [p, q] = location.hash.slice(2).split("?");
+  history.replaceState(null, "", href(...p.split("/").filter(Boolean)) + (q ? `?${q}` : ""));
+}
 
 async function route() {
   hideTip();
   leave();   // a live view stops its updates
   const fresh = freshData();
   if (VERSION !== null) await fresh;   // the first view has nothing older to replace, so it doesn't wait for the check
-  const h = location.hash.replace(/^#\/?/, "") || "ratings";
-  const [path, query] = h.split("?");
-  const [name, arg, arg2] = path.split("/");
-  const params = new URLSearchParams(query || "");
+  const [name = "ratings", arg, arg2] = location.pathname.slice(BASE.length).split("/").filter(Boolean);
+  const params = new URLSearchParams(location.search);
   $$("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === (NAV[name] || name)));
   // on a phone the sections scroll sideways (style.css): center the active one
   const nav = $("#nav"), on = $("#nav a.active");
@@ -107,6 +118,6 @@ async function route() {
   const target = takeScrollTarget();
   if (target) { const el = document.getElementById(target); if (el) { const bar = document.querySelector(".topbar"); window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - (bar && getComputedStyle(bar).position === "sticky" ? bar.offsetHeight : 0) - 12); } }   // clear of a sticky header
 }
-window.addEventListener("hashchange", route);
+window.addEventListener("popstate", route);
 route();
 setTimeout(sbTick, 1500);   // live scores: the nav's dot, while games are on
