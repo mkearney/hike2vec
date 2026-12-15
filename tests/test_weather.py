@@ -94,6 +94,26 @@ def test_total_learns_wind_and_old_models_still_predict():
     assert np.isclose(e["b"], m.m.intercept_ + m.m.coef_[6:] @ t[weather.WX].mean().to_numpy())
 
 
+def test_total_uses_both_quarterbacks_and_exports_them_last():
+    t = _table()
+    rng = np.random.default_rng(1)
+    t["a_qb_val"], t["b_qb_val"] = rng.normal(0, 0.1, len(t)), rng.normal(0, 0.1, len(t))
+    t["total"] += 20 * (t["a_qb_val"] + t["b_qb_val"])
+    m = model.Total().fit(t)
+    assert m.qb and m.m.coef_[-1] > 10
+    # the Matchups page: six team-strength coefficients, then the quarterbacks; average conditions in the intercept
+    e = m.export()
+    assert len(e["coef"]) == 7 and np.isclose(e["coef"][-1], m.m.coef_[-1], atol=1e-5)
+    avg = t.assign(**{c: t[c].mean() for c in weather.WX})
+    X = model.Total._X(m, avg)
+    browser = np.column_stack([X[:, :6], X[:, -1]]) @ np.array(e["coef"]) + e["b"]
+    assert np.allclose(browser, m.predict(avg), atol=1e-3)
+    # a model saved before the quarterbacks were added has no qb attribute and still predicts
+    old = model.Total().fit(t.drop(columns=["a_qb_val", "b_qb_val"]))
+    del old.qb
+    assert len(pickle.loads(pickle.dumps(old)).predict(t)) == len(t) and len(old.export()["coef"]) == 6
+
+
 def test_attach_adds_inputs_and_raw_conditions():
     t = pd.DataFrame({"event_id": ["1", "2", "3"]})
     gw = pd.DataFrame({"event_id": ["1", "2"], "indoor": [True, False], "elev": [600.0, 5000.0], "temp": [70.0, 20.0],

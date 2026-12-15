@@ -177,12 +177,15 @@ class Rating:
 
 class Total:
     """Expected combined score, for predicted final scores. With weather in the table (weather.attach), the roof,
-    temperature, wind, rain, snow, and elevation are inputs too."""
+    temperature, wind, rain, snow, and elevation are inputs too. In the NFL the two starting quarterbacks' values
+    (summed) are the last input: in the season-ahead backtest they cut the typical miss from 13.59 to 13.49 points
+    (research/totals.md)."""
 
     def fit(self, t):
         from sklearn.linear_model import RidgeCV
         from .weather import WX
         self.wx = all(c in t for c in WX)
+        self.qb = not COLLEGE and "a_qb_val" in t and "b_qb_val" in t    # tested in the NFL only so far
         X = self._X(t)
         self.m = RidgeCV(alphas=np.logspace(-1, 3, 9)).fit(X, t["total"].to_numpy(float), sample_weight=recency(t))
         if self.wx:
@@ -198,18 +201,24 @@ class Total:
         if getattr(self, "wx", False):    # models saved before weather was added have no wx
             from .weather import WX
             X = np.column_stack([X, t[WX].to_numpy(float)])
+        if getattr(self, "qb", False):    # models saved before the quarterbacks were added have none
+            X = np.column_stack([X, (t["a_qb_val"] + t["b_qb_val"]).to_numpy(float)])
         return X
 
     def predict(self, t):
         return self.m.predict(self._X(t))
 
     def export(self) -> dict:
-        """The team-strength coefficients for the Matchups page, with average conditions folded into the intercept."""
+        """The coefficients for the Matchups page (docs/assets/js/model.js), with average conditions folded into the
+        intercept: the six team-strength inputs, then the quarterbacks' summed value when the model has it."""
+        from .weather import WX
         k = 6
+        nwx = len(WX) if getattr(self, "wx", False) else 0
         b = float(self.m.intercept_)
-        if getattr(self, "wx", False):
-            b += float(self.m.coef_[k:] @ self.wx_mean)
-        return {"coef": self.m.coef_[:k].round(6).tolist(), "b": round(b, 6)}
+        if nwx:
+            b += float(self.m.coef_[k:k + nwx] @ self.wx_mean)
+        coef = list(self.m.coef_[:k]) + ([float(self.m.coef_[-1])] if getattr(self, "qb", False) else [])
+        return {"coef": np.round(coef, 6).tolist(), "b": round(b, 6)}
 
 
 # ------------------------------------------------------------------ scoring

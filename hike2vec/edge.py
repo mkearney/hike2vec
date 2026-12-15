@@ -20,6 +20,12 @@ The backtest has to be free of hindsight for b to mean anything. research/edge.m
 a game's quarterback was the passer with the most dropbacks, which is only known afterward, the NFL's b was 0.28.
 With the quarterback who took the first dropback, it's 0.12.
 
+The market-aware total (total_market) puts the two together for totals: the current line plus b times our gap to
+it, with b from the total market above. It's fit and graded on the games whose opening and closing totals are in
+history/<league>/totals.parquet (lines.build_totals). The same fit reports how much of a line move shows up in the
+final (from the open, and after the close), which is why the forecast follows the current line and nothing else
+from the market. export.py puts it on every game with a total line, and stores it with each pre-kickoff forecast.
+
     python -m hike2vec.edge [--nfl|--cfb]      refit from the stored backtest and print the replay
 """
 from __future__ import annotations
@@ -112,7 +118,47 @@ def table(bt: pd.DataFrame, lines: pd.DataFrame, close: pd.DataFrame | None) -> 
     return t
 
 
-def fit(bt: pd.DataFrame, lines: pd.DataFrame, close: pd.DataFrame | None, league: str, when: str) -> dict:
+def market_total(line, ours, b: float):
+    """The market-aware total: the current line, moved b of the way toward our total. NaN where there's no line."""
+    line, ours = np.asarray(line, float), np.asarray(ours, float)
+    return line + max(float(b), 0.0) * (ours - line)
+
+
+def fit_market_total(bt: pd.DataFrame, totals: pd.DataFrame | None) -> dict | None:
+    """Grade the market-aware total on the backtest games with an opening and closing total. b for each season comes
+    from earlier seasons only (the first season with a line just uses the close). Also reports the slope of the final
+    minus the open on the line move, and of the final minus the close on the same move: about 1 and about 0 mean the
+    close has already priced the move."""
+    if totals is None or not len(totals):
+        return None
+    d = bt[["season", "event_id", "total_pred", "total"]].assign(event_id=bt["event_id"].astype(str)).merge(
+        totals.assign(event_id=totals["event_id"].astype(str))[["event_id", "total_open", "total_close"]], on="event_id")
+    d = d.dropna(subset=["total_pred", "total", "total_open", "total_close"])
+    if len(d) < 200:
+        return None
+    gap, res = (d["total_pred"] - d["total_close"]).to_numpy(), (d["total"] - d["total_close"]).to_numpy()
+    move = (d["total_close"] - d["total_open"]).to_numpy()
+    seasons = sorted(d["season"].unique())
+    mkt = np.full(len(d), np.nan)
+    for S in seasons:
+        tr, te = (d["season"] < S).to_numpy(), (d["season"] == S).to_numpy()
+        b_s = max(slope(gap[tr], res[tr])[0], 0.0) if tr.sum() >= 200 else 0.0
+        mkt[te] = market_total(d.loc[te, "total_close"], d.loc[te, "total_pred"], b_s)
+    rmse = lambda p: round(float(np.sqrt(((p - d["total"].to_numpy()) ** 2).mean())), 3)  # noqa: E731
+    b_c, se_c = slope(gap, res)
+    b_o, se_o = slope((d["total_pred"] - d["total_open"]).to_numpy(), (d["total"] - d["total_open"]).to_numpy())
+    m_o, m_o_se = slope(move, (d["total"] - d["total_open"]).to_numpy())
+    m_c, m_c_se = slope(move, res)
+    return {"n": int(len(d)), "seasons": [int(seasons[0]), int(seasons[-1])],
+            "b_close": round(b_c, 4), "b_close_se": round(se_c, 4), "b_open": round(b_o, 4), "b_open_se": round(se_o, 4),
+            "move_from_open": round(m_o, 3), "move_from_open_se": round(m_o_se, 3),
+            "move_after_close": round(m_c, 3), "move_after_close_se": round(m_c_se, 3),
+            "rmse": {"ours": rmse(d["total_pred"]), "open": rmse(d["total_open"]), "close": rmse(d["total_close"]),
+                     "market_aware": rmse(mkt)}}
+
+
+def fit(bt: pd.DataFrame, lines: pd.DataFrame, close: pd.DataFrame | None, league: str, when: str,
+        totals: pd.DataFrame | None = None) -> dict:
     t = table(bt, lines, close)
     out = {"league": league, "fit": when, "price": PRICE,
            "what": "residual = b * (our forecast - the line), fit on the season-ahead backtest against sportsbook lines"}
@@ -120,17 +166,22 @@ def fit(bt: pd.DataFrame, lines: pd.DataFrame, close: pd.DataFrame | None, leagu
         r = fit_market(t[f"gap_{m}"], t[f"resid_{m}"], t["season"])
         if r:
             out[m] = r
+    tm = fit_market_total(bt, totals)
+    if tm and "total" in out:
+        out["total_market"] = {"what": "the current total line + b * (our total - the line), b from the total market",
+                               "b": out["total"]["b"], **tm}
     return out
 
 
 def run() -> dict:
     """Refit from the stored backtest and write artifacts/<league>/edge.json."""
     from .config import ARTIFACTS, HIST, LEAGUE, today
-    from .lines import CLOSE
+    from .lines import CLOSE, TOTALS
     bt = pd.read_pickle(ARTIFACTS / "backtest.pkl")
     lines = pd.read_parquet(HIST / "lines.parquet")
     close = pd.read_parquet(CLOSE) if CLOSE.exists() else None
-    out = fit(bt, lines, close, LEAGUE, str(today()))
+    totals = pd.read_parquet(TOTALS) if TOTALS.exists() else None
+    out = fit(bt, lines, close, LEAGUE, str(today()), totals)
     (ARTIFACTS / "edge.json").write_text(json.dumps(out, indent=1) + "\n")
     from .model_cards import stamp
     stamp("edge")  # the Edge model card's "Last trained" date

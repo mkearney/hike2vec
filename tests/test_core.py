@@ -553,3 +553,19 @@ def test_forecast_parts_file():
     assert out["games"] == {"401": {"elo": 3.01, "linear": 2.5}, "402": {"elo": -1.0, "linear": None}}
     assert forecast_parts(M, t.iloc[:0], 0.0, dt.datetime(2026, 12, 11, tzinfo=dt.timezone.utc))["games"] == {}
     json.dumps(out, allow_nan=False)
+
+
+def test_book_totals_takes_the_opener_and_the_books_close():
+    from hike2vec import lines as LN
+    new = {"items": [{"provider": {"name": "DraftKings"}, "overUnder": 51.5,
+                      "open": {"total": {"american": "49.5"}},
+                      "close": {"total": {"american": "51.5"}, "over": {"american": "-114"}, "under": {"american": "-105"}}},
+                     {"provider": {"name": "DraftKings - Live Odds"}, "overUnder": 77.5,
+                      "open": {"total": {"american": "52.5"}}, "close": {"total": {"american": "77.5"}}}]}
+    t = LN.book_totals(new)
+    assert (t["total_open"], t["total_close"], t["over_price"], t["under_price"]) == (49.5, 51.5, -114.0, -105.0)
+    old = {"items": [{"provider": {"name": "Opening"}, "overUnder": 44.0}, {"provider": {"name": "consensus"}, "overUnder": 40.0},
+                     {"provider": {"name": "Bovada"}, "overUnder": 45.5}, {"provider": {"name": "5Dimes"}, "overUnder": 46.5}]}
+    t = LN.book_totals(old)                                  # 2014-2016: a separate "Opening" entry
+    assert t["total_open"] == 44.0 and t["total_close"] == 46.0 and t["over_price"] != t["over_price"]
+    assert LN.book_totals({})["total_close"] != LN.book_totals({})["total_close"]   # nothing listed: NaN
