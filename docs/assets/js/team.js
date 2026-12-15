@@ -63,6 +63,7 @@ function idCards(ident, season) {
   };
   return `<div class="section grid g2">${card("offense", "Offense", "off", ident.oa, "var(--hot)")}${card("defense", "Defense", "def", ident.da, "var(--accent)")}</div>`;
 }
+// a game to come shows the forecast as a spread, the betting way: −7 means this team by 7
 const gameLine = (g, me) => {
   const home = g.home === me, opp = home ? g.away : g.home;
   const where = g.neutral ? "N" : home ? "vs" : "@";
@@ -76,7 +77,7 @@ const gameLine = (g, me) => {
     if (g.id && liveOK(g)) res = `<a class="game-a" href="#/game/${esc(g.id)}" title="Open the game: win probability and every play">${res}</a>`;
   }
   return `<tr><td class="l faint">${esc(g.label.replace("Week ", "Wk "))}</td><td class="l faint">${where}</td><td class="l">${TEAMS[opp] ? teamLink(opp) : esc(opp)}</td>
-      <td>${res}</td><td class="hide-sm faint small">${isNum(g.home_pts) ? `pre-game ${pct(p)}` : sgn(m)}</td></tr>`;
+      <td>${res}</td><td class="hide-sm faint small">${isNum(g.home_pts) ? `pre-game ${pct(p)}` : sgn(-m)}</td></tr>`;
 };
 async function viewTeam(slug) {
   await style();

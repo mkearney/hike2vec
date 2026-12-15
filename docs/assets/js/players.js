@@ -12,36 +12,38 @@ import { money, deal, ranks, dealCell } from "./contracts.js";
 const playerHref = (p, teamSlug) => `#/player/${teamSlug || slugify(p.team)}/${p.id}`;
 // cls "stretch": the link covers its whole .linkrow, so a tap anywhere on a leaderboard row opens the player
 const playerLink = (p, teamSlug, cls = "") => `<a class="plink ${cls}" href="${playerHref(p, teamSlug)}"><b>${esc(p.name)}</b></a>`;
+// the table's lead cell: the team's logo, then the name, one link to the player
+const playerCell = (p) => `<a class="teamcell" href="${playerHref(p)}">${logo(TEAMS[p.team]).replace("<img ", `<img title="${esc((TEAMS[p.team] || {}).name || p.team)}" `)}<span class="nm">${esc(p.name)}</span></a>`;
 // Column definitions (header popovers), in plain language. Value and Impact are worked through in the page intro.
 const VAL = (per, n) => `Expected points added (EPA) per ${per}, compared with the league average, so 0 is average. Until the player has enough ${n}, it's pulled toward what a typical backup does.`;
 const RAW = (per) => `Expected points added per ${per}, as is: the league average isn't subtracted, and small samples aren't pulled toward a backup.`;
 const IMP = (n) => `Points per game the player adds over a typical backup: how far the player's Value is above a backup's, times ${n} per game.`;
 const PV = {
-  qb: { label: "Quarterbacks", min: (p) => (p.db_n || 0) >= 40, vol: ["40+ dropbacks", "Any dropbacks"], sort: "db_imp", cols: [
+  qb: { label: "QB", min: (p) => (p.db_n || 0) >= 40, vol: ["40+ dropbacks", "Any dropbacks"], sort: "db_imp", cols: [
     ["db_n", "Dropbacks", 0, false, "Pass plays: throws, sacks, and scrambles."], ["db_val", "Value", 3, true, VAL("dropback", "dropbacks")], ["db_pp", "EPA/db", 2, true, RAW("dropback")],
     ["db_imp", "Impact", 2, true, IMP("dropbacks")], ["db_epa", "EPA", 1, true, "Total expected points added on the player's dropbacks."],
     ["pass_cmp", "Cmp", 0, false, "Completions."], ["pass_att", "Att", 0, false, "Pass attempts."], ["pass_yds", "Yds", 0, false, "Passing yards."],
     ["pass_td", "TD", 0, false, "Touchdown passes."], ["pass_int", "Int", 0, false, "Interceptions thrown."], ["sacked", "Sk", 0, false, "Times sacked."],
     ["rush_yds", "Rush yds", 0, false, "Rushing yards."]] },
-  rb: { label: "Running backs", min: (p) => (p.rush_n || 0) >= 25, vol: ["25+ runs", "Any runs"], sort: "rush_imp", pos: ["RB", "FB"],
-    grp: [["RB", "Running backs", ["RB"]], ["FB", "Fullbacks", ["FB"]]], cols: [
+  rb: { label: "RB", min: (p) => (p.rush_n || 0) >= 25, vol: ["25+ runs", "Any runs"], sort: "rush_imp", pos: ["RB", "FB"],
+    grp: [["RB", "RB", ["RB"]], ["FB", "FB", ["FB"]]], cols: [
     ["rush_n", "Runs", 0, false, "Designed runs the player carried. Quarterback scrambles count as dropbacks instead."], ["rush_val", "Value", 3, true, VAL("run", "runs")], ["rush_pp", "EPA/run", 2, true, RAW("run")],
     ["rush_imp", "Impact", 2, true, IMP("runs")], ["rush_yds", "Yds", 0, false, "Rushing yards."], ["rush_td", "TD", 0, false, "Rushing touchdowns."],
     ["tgt_n", "Targets", 0, false, "Passes thrown to the player."], ["tgt_val", "Rec value", 3, true, "Expected points added per target, compared with the league average."],
     ["rec_yds", "Rec yds", 0, false, "Receiving yards."], ["fum_lost", "Fum", 0, false, "Fumbles lost."]] },
-  rec: { label: "Receivers", min: (p) => (p.tgt_n || 0) >= 15, vol: ["15+ targets", "Any targets"], sort: "tgt_imp", pos: ["WR", "TE"],
-    grp: [["WR", "Wide receivers", ["WR"]], ["TE", "Tight ends", ["TE"]]], cols: [
+  rec: { label: "WR/TE", min: (p) => (p.tgt_n || 0) >= 15, vol: ["15+ targets", "Any targets"], sort: "tgt_imp", pos: ["WR", "TE"],
+    grp: [["WR", "WR", ["WR"]], ["TE", "TE", ["TE"]]], cols: [
     ["tgt_n", "Targets", 0, false, "Passes thrown to the player."], ["tgt_val", "Value", 3, true, VAL("target", "targets")], ["tgt_pp", "EPA/tgt", 2, true, RAW("target")], ["tgt_imp", "Impact", 2, true, IMP("targets")],
     ["rec", "Rec", 0, false, "Catches."], ["rec_yds", "Yds", 0, false, "Receiving yards."], ["rec_td", "TD", 0, false, "Receiving touchdowns."],
     ["tgt_epa", "EPA", 1, true, "Total expected points added on passes thrown to the player."]] },
-  def: { label: "Defense", min: (p) => (p.def_g || 0) >= 3, vol: ["3+ games on D", "Any games on D"], sort: "def_imp", def: true,
-    grp: [["DL", "Defensive line", ["DE", "DT", "NT", "DL", "EDGE"]], ["LB", "Linebackers", ["LB", "OLB", "ILB", "MLB"]], ["DB", "Defensive backs", ["CB", "S", "SS", "FS", "DB", "SAF", "NB"]]], cols: [
+  def: { label: "DEF", min: (p) => (p.def_g || 0) >= 3, vol: ["3+ games on D", "Any games on D"], sort: "def_imp", def: true,
+    grp: [["DL", "DL", ["DE", "DT", "NT", "DL", "EDGE"]], ["LB", "LB", ["LB", "OLB", "ILB", "MLB"]], ["DB", "DB", ["CB", "S", "SS", "FS", "DB", "SAF", "NB"]]], cols: [
     ["def_val", "Value", 2, true, "Points per game from the plays the player is credited with: sacks, interceptions, forced fumbles, pass breakups, QB hits, and a quarter credit for tackles that stop a play. Until the player has enough games, it's pulled toward a below-average regular."],
     ["def_imp", "Impact", 2, true, "The player's Value minus what a below-average regular at the same position makes (defensive line, linebacker, or defensive back), in points per game."],
     ["def_epa", "EPA", 1, true, "Total points credited for the plays the player made."], ["tackles", "Tkl", 0, false, "Tackles."], ["sacks", "Sacks", 1, false, "Sacks."],
     ["tfl", "TFL", 0, false, "Tackles for loss: stops behind the line of scrimmage."], ["qb_hits", "QB hits", 0, false, "Hits on the quarterback while throwing."],
     ["ints", "Int", 0, false, "Interceptions."], ["pd", "PD", 0, false, "Passes defended: breakups and interceptions."], ["def_td", "TD", 0, false, "Defensive touchdowns."]] },
-  k: { label: "Kickers", min: (p) => (p.fga || 0) + (p.xpa || 0) > 0, sort: "fgm", cols: [["fgm", "FGM", 0, false, "Field goals made."], ["fga", "FGA", 0, false, "Field goals attempted."],
+  k: { label: "K", min: (p) => (p.fga || 0) + (p.xpa || 0) > 0, sort: "fgm", cols: [["fgm", "FGM", 0, false, "Field goals made."], ["fga", "FGA", 0, false, "Field goals attempted."],
     ["xpm", "XPM", 0, false, "Extra points made."], ["xpa", "XPA", 0, false, "Extra points attempted."]] },
 };
 // Contracts (NFL): the tab's Impact, then pay, years left, and the deal rating
@@ -135,24 +137,28 @@ function drawPlayers(d) {
   const off = Object.keys(PF_DEF).filter((k) => PF[k] !== PF_DEF[k]);
   [["#pconf", "conf"], ["#pteam", "team"], ["#pgrp", "grp"], ["#pvol", "everyone"], ["#pgmin", "gmin"]].forEach(([id, k]) => $(id).classList.toggle("set", off.includes(k)));
   $("#preset").hidden = !off.length;
-  const cols = [{ k: "_n", label: "#", cls: "rownum", nosort: true, title: "Row number in the current sort.", fmt: (p, i) => i + 1 },
-    { k: "name", label: "Player", cls: "l", asc: true, fmt: (p) => playerLink(p) },
-    { k: "team", label: "Team", cls: K ? "l k-hide" : "l", asc: true, fmt: (p) => teamLink(p.team) }, { k: "pos", label: "Pos", cls: K ? "faint k-hide" : "faint", asc: true, title: "Position." },
-    { k: "g", label: "G", cls: K ? "k-hide" : "", title: "Games played." }];
-  const stat = K ? V.cols.filter(([k]) => k === V.sort && k.endsWith("_imp")) : V.cols;
+  // rank, then the player with the team's logo, like a team in Ratings; then position (on a tab with more than one)
+  // and Impact first, so a phone shows all four without scrolling
+  const cols = [{ k: "_n", label: "#", cls: "rownum", nosort: true, fmt: (p, i) => i + 1 },
+    { k: "name", label: "Player", cls: "l", asc: true, fmt: playerCell }];
+  if (V.grp) cols.push({ k: "pos", label: "Pos", cls: K ? "l faint k-hide" : "l faint", asc: true });
+  // Impact, Value, EPA per play, and plays lead; the counting stats follow in their own order
+  const lead = ["_imp", "_val", "_pp", "_n"], rank = ([k]) => { const i = lead.findIndex((x) => k.endsWith(x)); return i < 0 ? 9 : i; };
+  const stat = K ? V.cols.filter(([k]) => k === V.sort && k.endsWith("_imp")) : V.cols.slice().sort((x, y) => rank(x) - rank(y));
   stat.forEach(([k, label, dg, signed, title]) => {
     const dist = rows.map((r) => r[k]).filter(isNum);
     cols.push({ k, label, title, fmt: (p) => !isNum(p[k]) ? `<span class="faint">–</span>` : signed ? `<span class="heat" style="${heat(pctRank(dist, p[k]))}">${sgn(p[k], dg)}</span>` : fmt(p[k], dg) });
   });
   if (K) KCOLS.filter(([k]) => PF.view !== "k" || k !== "k_score").forEach(([k, label, title]) => cols.push({ k, label, title,
     fmt: (p) => k === "k_score" ? dealCell(p) : k === "yrs" ? fmt(p.yrs, 0) : `<span class="num">${money(p[k])}</span>` }));
+  if (!K) cols.push({ k: "g", label: "G", title: "Games played." });
   const n = rows.length;
   $("#ptbl").classList.toggle("kmode", K);
   sortTable($("#ptbl"), rows, cols, { ...PF, set sort(v) { PF.sort = v; }, get sort() { return PF.sort; }, set dir(v) { PF.dir = v; }, get dir() { return PF.dir; } }, () => drawPlayers(d));
   if (!n) $("#ptbl tbody").innerHTML = `<tr><td colspan="${cols.length}" class="l faint">No players match.</td></tr>`;
   $("#pcount").textContent = `${n.toLocaleString()} ${n === 1 ? "player" : "players"}`;
   const shown = Math.min(n, PF.limit);
-  $("#pmore").innerHTML = n > shown ? `<span class="small muted">Showing ${shown} of ${n.toLocaleString()} players.</span> <button class="chip" id="pm1">Show 200 more</button> <button class="chip" id="pm2">Show all</button>` : "";
+  $("#pmore").innerHTML = n > shown ? `<button class="chip" id="pm1">Show 200 more</button> <button class="chip" id="pm2">Show all ${n.toLocaleString()}</button>` : "";
   if (n > shown) {
     $("#pm1").addEventListener("click", () => { PF.limit += 200; drawPlayers(d); });
     $("#pm2").addEventListener("click", () => { PF.limit = n; drawPlayers(d); });
