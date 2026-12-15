@@ -6,6 +6,7 @@ import { logo, tcPair } from "./colors.js";
 import { seg, onSeg, combo } from "./controls.js";
 import { rec, TEAMS, RATINGS } from "./data.js";
 import { loadModel, predict } from "./model.js";
+import { field } from "./field.js";
 
 async function viewMatchup(_, params) {
   await loadModel();
@@ -41,18 +42,11 @@ function renderMatchup(st) {
 // ---------------------------------------------------------------- edges, goal line to goal line
 // Each row is a strip of field with a goalpost at each end. The football sits nearer the team the row favors.
 // Numbers stay in the hover text.
-const POST = `<svg class="post" viewBox="0 0 24 44" aria-hidden="true"><path class="up" d="M12 42V22M3 22H21M3 22.8V2M21 22.8V2"/></svg>`;
-// the logo's football (hike2vec/brand.py), without the brackets, with its stripes and laces in white. The fill is
-// the logo's gradient (#h2v-ball).
-const BALL = `<svg class="fb" viewBox="-56 -48 112 96" aria-hidden="true"><path d="M-54.8 0C-26.8 -46.4 26.8 -46.4 54.8 0C26.8 46.4 -26.8 46.4 -54.8 0Z" fill="url(#h2v-ball)"/>
-  <path d="M-37.1 -16.37L-29.5 -22.26L-29.5 22.26L-37.1 16.37ZM37.1 -16.37L29.5 -22.26L29.5 22.26L37.1 16.37Z" fill="#fff"/><g fill="none" stroke="#fff" stroke-linecap="round"><path d="M-19.6 0H19.6" stroke-width="5"/>
-  <path d="M-16.85 -7.9V7.9M-5.6 -7.9V7.9M5.6 -7.9V7.9M16.85 -7.9V7.9" stroke-width="4.4"/></g></svg>`;
 function strip(lab, f, tip) {
   const pos = 50 - f * 38, side = f > 0.04 ? "a" : f < -0.04 ? "b" : "";
   const trail = side ? `<i class="fd-trail ${side}" style="${f > 0 ? `left:${pos.toFixed(1)}%;right:50%` : `left:50%;right:${(100 - pos).toFixed(1)}%`}"></i>` : "";
   return `<div class="fd-row" title="${esc(tip)}"><span class="fd-lab">${esc(lab)}</span>
-    <div class="fd-play"><span class="fd-post a">${POST}</span><span class="fd-post b">${POST}</span><div class="fd-field"><i class="yards"></i><i class="ez a"></i><i class="ez b"></i>${trail}
-      <span class="fd-shadow" style="left:${pos.toFixed(1)}%"></span><span class="fd-ball" style="left:${pos.toFixed(1)}%">${BALL}</span></div></div></div>`;
+    ${field(pos, trail)}</div>`;
 }
 // offense against defense on one stat; both ends of the field count. hi: higher is better for the offense
 const FIELD = [["Scoring", "off", "def"], ["Passing", "pass_o", "pass_d"], ["Running", "rush_o", "rush_d"], ["Play success", "sr_o", "sr_d"]];
