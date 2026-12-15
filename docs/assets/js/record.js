@@ -11,7 +11,7 @@ import { TEAMS } from "./data.js";
 // `bets` branch (hoop2vec/bets.py saves one pick per game 48 hours before kickoff and never edits it), and track.json
 // there summarizes it for both sites. The page reads the freshest copy and falls back to the one deployed with the
 // site (pages.yml). Nothing here is recomputed from today's models.
-const TRACK = ["https://raw.githubusercontent.com/mkearney/hoop2vec/bets/track.json", "../data/track.json"];
+const TRACK = ["https://raw.githubusercontent.com/mkearney/hoop2vec/bets/track.json", "/data/track.json"];
 const LEDGER_URL = "https://github.com/mkearney/hoop2vec/commits/bets/";
 const REC = { all: false };
 async function track() {

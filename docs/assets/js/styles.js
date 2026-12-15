@@ -1,7 +1,7 @@
 // Styles: the map of team identities.
 
-import { $, $$, esc, sgn, slugify, art } from "./util.js";
-import { app, CFB } from "./league.js";
+import { $, $$, esc, sgn, slugify, art, go } from "./util.js";
+import { app, CFB, href } from "./league.js";
 import { showTip, hideTip } from "./tooltip.js";
 import { seg, onSeg } from "./controls.js";
 import { TEAMS, RATINGS, STYLE, style, confSelect, inConf } from "./data.js";
@@ -67,12 +67,12 @@ function drawStyles() {
     const r = rows.find((x) => x.team === g.dataset.t);
     g.addEventListener("mousemove", (e) => showTip(`<b>${esc(r.team)}</b> · ${esc(N.archetypes[r[ak]].name)}<br>${N.dims.map((d, i) => `${esc(d.name)}: ${sgn(r[key][i], 2)}`).join("<br>")}`, e));
     g.addEventListener("mouseleave", hideTip);
-    g.addEventListener("click", () => { location.hash = `#/team/${slugify(r.team)}`; });
+    g.addEventListener("click", () => { go(href("team", slugify(r.team))); });
   });
   $("#archs").innerHTML = N.archetypes.map((a, i) => {
     const ts = rows.filter((r) => r[ak] === i);
     return `<div class="card" style="margin-bottom:12px"><div class="id-card" style="--c:${cols[i]};border:0;padding:0 0 0 14px;box-shadow:none"><div class="arch" style="font-size:16px">${esc(a.name)}</div><p class="desc" style="margin:2px 0 8px">${esc(a.desc)}</p></div>
-        <div class="chips">${ts.map((r) => `<a class="chip" href="#/team/${slugify(r.team)}">${esc(r.team)}</a>`).join("") || `<span class="faint small">No teams this season.</span>`}</div></div>`;
+        <div class="chips">${ts.map((r) => `<a class="chip" href="${href("team", slugify(r.team))}">${esc(r.team)}</a>`).join("") || `<span class="faint small">No teams this season.</span>`}</div></div>`;
   }).join("");
   const L = STYLE.loadings[SS.blk], labels = STYLE.labels[SS.blk];
   $("#dims").innerHTML = N.dims.map((d, k) => {

@@ -33,7 +33,7 @@ const XV = {
     ["best_imp", "EPA impact", 2, "Points per game above a typical backup in the player's main role (offense)"], ["team_net", "Team", 1, "Team strength: adjusted points per game, offense minus defense"]],
 };
 async function viewProspects() {
-  if (!CFB) { app.innerHTML = `<div class="card">Prospects are on the <a href="../cfb/#/prospects">college side</a>.</div>`; return; }
+  if (!CFB) { app.innerHTML = `<div class="card">Prospects are on the <a href="/cfb/prospects/">college side</a>.</div>`; return; }
   const d = await get("prospects.json", true);
   if (!d) { app.innerHTML = `<div class="card">No prospect board yet. The daily pipeline may not have run.</div>`; return; }
   const P = d.players;

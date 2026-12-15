@@ -1,7 +1,7 @@
 // A game's own page: score, situation, win probability chart, biggest swings, box score, and every drive.
 
 import { $, $$, esc, isNum, fmt, sgn, pct, ord, slugify, art, dateFmt, timeFmt, clamp, onLeave } from "./util.js";
-import { app, CFB, LG } from "./league.js";
+import { app, CFB, LG, href } from "./league.js";
 import { logo, tcPair } from "./colors.js";
 import { showTip, hideTip } from "./tooltip.js";
 import { get, wxText, LAB_ICON, labHref } from "./data.js";
@@ -23,7 +23,7 @@ function statusLine(G) {
 const FOOTBALL = art("ball");   // the logo's football (hike2vec/brand.py), beside the team that has it
 function heroSide(G, t) {
   const to = G.state === "in" && isNum(t.used) && !(CFB && G.q >= 5) ? clamp(toCap(G.q) - t.used, 0, 3) : null;
-  const name = t.site ? `<a href="#/team/${slugify(t.site.team)}">${esc(t.nick)}</a>` : esc(t.nick);
+  const name = t.site ? `<a href="${href("team", slugify(t.site.team))}">${esc(t.nick)}</a>` : esc(t.nick);
   const ball = G.state === "in" && t.poss ? `<span class="sr">has the ball</span>${FOOTBALL}` : "";
   const won = G.final && ((t.side === "home" && G.final.hs > G.final.as) || (t.side === "away" && G.final.as > G.final.hs));
   return `<div class="lg-side ${t.side}${G.final && !won ? " lost" : ""}">
@@ -226,12 +226,12 @@ async function viewGame(id) {
     document.title = `${G.state === "in" ? "● " : ""}${title} · ${G.state === "post" ? "Final" : G.state === "in" ? `${qName(G.q)} ${G.status.displayClock || ""}` : LG} · hike2vec`;
     if (!prev) {
       app.innerHTML = `<div class="lg-page" data-tc="${esc(tcPair(G.away, G.home, G.neutral ? "" : "2"))}">
-          <div class="lg-top"><a class="back" href="#/games">← Games</a><span class="lg-state" id="lg-state"></span></div>
+          <div class="lg-top"><a class="back" href="${href("games")}">← Games</a><span class="lg-state" id="lg-state"></span></div>
           <section class="card lg-hero" id="lg-hero" aria-label="Score"></section>
           <div class="sr" aria-live="polite" id="lg-say"></div>
           <div class="lg-grid">
             <div class="lg-main">
-              <div class="card lg-chart-card" ${LIVE ? "" : "hidden"}><div class="section-head"><h2>Win probability</h2><a class="small" href="#/method?card=wp">Method</a></div><div class="chart" id="lg-chart"></div></div>
+              <div class="card lg-chart-card" ${LIVE ? "" : "hidden"}><div class="section-head"><h2>Win probability</h2><a class="small" href="${href("method")}?card=wp">Method</a></div><div class="chart" id="lg-chart"></div></div>
               <div class="card flush lg-drives lg-ingame"><div class="section-head lg-pad"><h2>Drives</h2></div><div id="lg-drives"></div></div>
             </div>
             <aside class="lg-side-col">
@@ -294,7 +294,7 @@ async function viewGame(id) {
   try {
     draw(await fetchGame());
   } catch (e) {
-    app.innerHTML = `<div class="lg-top"><a class="back" href="#/games">← Games</a></div><div class="card">Couldn't load this game (${esc(e.message)}). <a href="#/games">Back to Games</a></div>`;
+    app.innerHTML = `<div class="lg-top"><a class="back" href="${href("games")}">← Games</a></div><div class="card">Couldn't load this game (${esc(e.message)}). <a href="${href("games")}">Back to Games</a></div>`;
     return;
   }
   document.addEventListener("visibilitychange", onVis);

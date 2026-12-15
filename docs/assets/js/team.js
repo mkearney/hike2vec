@@ -1,7 +1,7 @@
 // A team's own page.
 
 import { $, esc, isNum, fmt, sgn, pct, ord, slugify, pctRank } from "./util.js";
-import { app, CFB, REG_WEEKS } from "./league.js";
+import { app, CFB, REG_WEEKS, href } from "./league.js";
 import { logo, tcOf } from "./colors.js";
 import { showTip, hideTip } from "./tooltip.js";
 import { get, rec, TEAMS, RATINGS, STYLE, style, liveOK, arch, teamLink, LAB_ICON, labHref } from "./data.js";
@@ -72,7 +72,7 @@ const gameLine = (g, me) => {
   if (isNum(g.home_pts)) {
     const a = home ? g.home_pts : g.away_pts, b = home ? g.away_pts : g.home_pts;
     res = `<span class="${a > b ? "pos" : a < b ? "neg" : ""}"><b>${a > b ? "W" : a < b ? "L" : "T"}</b> ${a}-${b}${g.ot ? " OT" : ""}</span>`;
-    if (g.id && liveOK(g)) res = `<a class="game-a" href="#/game/${esc(g.id)}" title="Open the game: win probability and every play">${res}</a>`;
+    if (g.id && liveOK(g)) res = `<a class="game-a" href="${href("game", esc(g.id))}" title="Open the game: win probability and every play">${res}</a>`;
   }
   return `<tr><td class="l faint">${esc(g.label.replace("Week ", "Wk "))}</td><td class="l faint">${where}</td><td class="l">${TEAMS[opp] ? teamLink(opp) : esc(opp)}</td>
       <td>${res}</td><td class="hide-sm faint small">${isNum(g.home_pts) ? `pre-game ${pct(p)}` : sgn(-m)}</td></tr>`;
@@ -80,7 +80,7 @@ const gameLine = (g, me) => {
 async function viewTeam(slug) {
   await style();
   const name = Object.keys(TEAMS).find((n) => slugify(n) === slug);
-  if (!name) { app.innerHTML = `<div class="card">Team not found. <a href="#/ratings">All teams</a></div>`; return; }
+  if (!name) { app.innerHTML = `<div class="card">Team not found. <a href="${href("ratings")}">All teams</a></div>`; return; }
   const t = TEAMS[name];
   const d = await get(`teams/${slug}.json`);
   const all = RATINGS.teams;
@@ -117,7 +117,7 @@ async function viewTeam(slug) {
         <div class="team-hero">${logo(t, "lg")}<div class="meta"><h1>${esc(t.name)}</h1>
           <div class="badges"><span class="pill acc">#${t.rank} Power</span>${isNum(t.rank_cfp) ? `<span class="pill acc">CFP #${t.rank_cfp}</span>` : ""}<span class="pill">${esc(CFB ? `${t.div} · ${t.conf}` : t.div)}</span><span class="pill">${rec(t)}</span>
           ${isNum(t.off_arch) && STYLE ? `<span class="tag o" title="${esc(arch("offense", t.off_arch).desc)}">${esc(arch("offense", t.off_arch).name)}</span><span class="tag d" title="${esc(arch("defense", t.def_arch).desc)}">${esc(arch("defense", t.def_arch).name)}</span>` : ""}</div></div>
-          <a class="lab-a" href="#/matchup?a=${encodeURIComponent(name)}">${LAB_ICON}Open in Matchups →</a></div>
+          <a class="lab-a" href="${href("matchup")}?a=${encodeURIComponent(name)}">${LAB_ICON}Open in Matchups →</a></div>
       </div>
       <div class="section">${qbNote}<div class="tiles">${tiles}</div></div>
       <div class="section grid g2 top" data-tc="${esc(tcOf(t))}">${endCard(t, all, "offense")}${endCard(t, all, "defense")}</div>
@@ -127,7 +127,7 @@ async function viewTeam(slug) {
           <div class="tbl-wrap"><table><tbody>${sched}</tbody></table></div></div>
       </div>
       <div class="section grid g2 top">
-        <div class="card flush"><div style="padding:16px 20px 6px"><h2>Skill players <a class="small" style="font-weight:500" href="#/players?team=${encodeURIComponent(name)}">all players →</a></h2></div>
+        <div class="card flush"><div style="padding:16px 20px 6px"><h2>Skill players <a class="small" style="font-weight:500" href="${href("players")}?team=${encodeURIComponent(name)}">all players →</a></h2></div>
           <div class="tbl-wrap"><table><thead><tr><th class="l nosort">Player</th><th class="nosort" title="Position.">Pos</th><th class="nosort" title="Plays in the player's main role: dropbacks, designed runs, or targets.">Plays</th><th class="nosort" title="Expected points added per play in the player's main role, compared with the league average.">Value</th><th class="nosort" title="Points per game the player adds over a typical backup in that role.">Impact</th></tr></thead><tbody>${pl}</tbody></table></div></div>
         <div class="card flush"><div style="padding:16px 20px 6px"><h2>Seasons</h2></div>
           <div class="tbl-wrap"><table><thead><tr><th class="l nosort">Season</th><th class="nosort" title="Wins and losses.">W-L</th><th class="nosort" title="Adjusted points per game, offense minus defense, at the end of the season.">Net</th><th class="nosort hide-sm" title="Expected points added per play on offense minus per play allowed on defense.">EPA net</th><th class="l nosort">Postseason</th></tr></thead><tbody>${hist}</tbody></table></div></div>

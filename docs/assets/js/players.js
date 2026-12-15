@@ -1,7 +1,7 @@
 // Players: the sortable, filterable table of every player, and each player's own page.
 
-import { $, esc, isNum, fmt, sgn, slugify, art, pctRank, heat, stamp } from "./util.js";
-import { app, CFB } from "./league.js";
+import { $, esc, isNum, fmt, sgn, slugify, art, pctRank, heat, stamp, go } from "./util.js";
+import { app, CFB, href } from "./league.js";
 import { logo } from "./colors.js";
 import { sortTable } from "./tables.js";
 import { seg, onSeg } from "./controls.js";
@@ -9,7 +9,7 @@ import { get, TEAMS, RATINGS, teams, teamLink, confSelect, inConf } from "./data
 import { money, deal, ranks, dealCell } from "./contracts.js";
 
 // ================================================================ PLAYERS
-const playerHref = (p, teamSlug) => `#/player/${teamSlug || slugify(p.team)}/${p.id}`;
+const playerHref = (p, teamSlug) => href("player", teamSlug || slugify(p.team), p.id);
 // cls "stretch": the link covers its whole .linkrow, so a tap anywhere on a leaderboard row opens the player
 const playerLink = (p, teamSlug, cls = "") => `<a class="plink ${cls}" href="${playerHref(p, teamSlug)}"><b>${esc(p.name)}</b></a>`;
 // the table's lead cell: the team's logo, then the name, one link to the player
@@ -67,11 +67,11 @@ async function viewPlayers(_, params) {
   for (const p of d.players) for (const r of ["db", "rush", "tgt"]) if (p[`${r}_n`] > 0 && isNum(p[`${r}_epa`])) p[`${r}_pp`] = p[`${r}_epa`] / p[`${r}_n`];
   if (params.has("team")) { PF.team = params.get("team"); if (PF.team) { PF.everyone = true; PF.gmin = 0; PF.conf = ""; } }  // "?team=" clears it
   const gmax = Math.max(0, ...d.players.map((p) => p.g || 0));
-  // A team link (#/players?team=X) opens that team's list under its own heading.
+  // A team link (/nfl/players/?team=X) opens that team's list under its own heading.
   const tv = params.get("team");
   app.innerHTML = `
       <div class="page-head"><div>${tv ? `<h1>${esc(tv)} players</h1>
-        <p class="sub">${d.season} season. <a href="#/team/${slugify(tv)}">Team page</a> · <a href="#/players?team=">All players</a></p></div></div>` : `<div class="title-row"><h1>Players</h1>${stamp([`${d.season} season`])}</div></div>${art("neural")}</div>`}
+        <p class="sub">${d.season} season. <a href="${href("team", slugify(tv))}">Team page</a> · <a href="${href("players")}">All players</a></p></div></div>` : `<div class="title-row"><h1>Players</h1>${stamp([`${d.season} season`])}</div></div>${art("neural")}</div>`}
       <div class="controls">${seg("pview", Object.entries(PV).map(([k, v]) => [k, v.label]), PF.view)}${HAS_K ? seg("pmode", [["stats", "Stats"], ["contracts", "Contracts"]], PF.mode) : ""}</div>
       <div class="controls filters">
         <input type="search" id="pq" placeholder="Search players…" value="${esc(PF.q)}" aria-label="Search players">
@@ -116,7 +116,7 @@ async function viewPlayers(_, params) {
   $("#preset").addEventListener("click", () => {
     Object.assign(PF, PF_DEF);
     // a team's own list goes back to the league-wide page
-    if (location.hash.includes("team=")) { location.hash = "#/players?team="; return; }
+    if (new URLSearchParams(location.search).get("team")) { go(href("players")); return; }
     $("#pq").value = ""; $("#pconf").value = ""; $("#pgmin").value = "0";
     tabMenus(); teamOpts(); redraw();
   });
@@ -168,7 +168,7 @@ function drawPlayers(d) {
 async function viewPlayer(teamSlug, _, pid) {
   const d = await get(`players/${teamSlug}.json`);
   const p = d.players[pid];
-  if (!p) { app.innerHTML = `<div class="card">Player not found on this roster. <a href="#/players">All players</a></div>`; return; }
+  if (!p) { app.innerHTML = `<div class="card">Player not found on this roster. <a href="${href("players")}">All players</a></div>`; return; }
   const cur = (await get("players.json")).players.find((x) => x.id === pid);
   const team = TEAMS[d.team];
   const bio = [p.pos, p.jersey ? `#${p.jersey}` : null, p.height, p.weight, isNum(p.age) ? `age ${p.age}` : null, isNum(p.exp) ? `${p.exp ? p.exp + " yrs" : "rookie"}` : null, p.college].filter(Boolean).map(esc).join(" · ");

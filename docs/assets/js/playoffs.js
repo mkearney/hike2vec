@@ -1,7 +1,7 @@
 // Playoffs: the NFL bracket odds, or the College Football Playoff.
 
-import { esc, isNum, fmt, pct, art, dateFmt, heat } from "./util.js";
-import { app } from "./league.js";
+import { esc, isNum, fmt, pct, art, dateFmt, heat, go } from "./util.js";
+import { app, href } from "./league.js";
 import { seg, onSeg } from "./controls.js";
 import { get, rec, TEAMS, teamLink } from "./data.js";
 
@@ -40,7 +40,7 @@ async function viewCFP(d, params) {
       <div class="section"><h3>${d.official ? "The field" : "If the season ended today"}</h3>${today}</div>
       ${tables}
       <details class="section fold"><summary>How the odds work</summary><div class="prose" style="max-width:none"><p>The rest of the FBS season is played out with the game model, conference title games included. Each simulated season also nudges every team's strength by a random amount, sized by how unsure the ratings are. A resume score stands in for the committee: Power minus ${fmt(d.loss_pts, 2)} points per loss, the penalty that best matches ${d.ranking ? `the committee's latest ranking (${esc(d.ranking)})` : "how committees have ranked teams"}. The five best conference champions get in, and the next seven best teams fill the field. Teams are seeded in order, and the top four get byes. The FCS playoff isn't simulated.</p></div></details>`;
-  onSeg("by", (v) => { location.hash = `#/playoffs?by=${v}`; });
+  onSeg("by", (v) => { go(`${href("playoffs")}?by=${v}`); });
 }
 async function viewPlayoffs(_, params) {
   const d = await get("playoffs.json");
@@ -67,7 +67,7 @@ async function viewPlayoffs(_, params) {
       <div class="section"><h3>If the season ended today</h3><div class="grid g2">${today}</div></div>
       ${tables}
       <details class="section fold"><summary>How the odds work</summary><div class="prose" style="max-width:none"><p>The rest of the regular season is played out with the game model. Each simulated season also nudges every team's strength by a random amount, sized by how unsure the ratings are. Division winners get the top four seeds in each conference, then come ${d.n_seeds - 4} wild cards. The higher seed hosts until the Super Bowl. ${d.official ? "Seeds are the official ones." : "Ties go to head-to-head, then division or conference record, then a coin flip."}</p></div></details>`;
-  onSeg("by", (v) => { location.hash = `#/playoffs?by=${v}`; });
+  onSeg("by", (v) => { go(`${href("playoffs")}?by=${v}`); });
 }
 
 export { viewPlayoffs };

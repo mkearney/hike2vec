@@ -5,11 +5,11 @@ __pycache__/
 
 # Published site data lives on the site-data branch (scripts/site_data.sh pull / push), not on main. Page shells,
 # share images, team pages and crawl files are rebuilt from it at every Pages deploy (python -m hike2vec site).
-/docs/*/data/
-/docs/*/team/
-/docs/*/top25/
+# Each league's folder (data, the app's pages, team pages, top 25) is all built; only docs/assets/ is source.
+/docs/*/
+!/docs/assets/
 /docs/index.html
-/docs/*/index.html
+/docs/404.html
 /docs/share.png
 /docs/*/share.png
 /docs/robots.txt
