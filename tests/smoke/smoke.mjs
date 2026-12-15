@@ -14,7 +14,7 @@ const { chromium } = createRequire(import.meta.url)("playwright"); // require() 
 const ROOT = resolve(process.argv[2] || "docs");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
   ".png": "image/png", ".svg": "image/svg+xml", ".txt": "text/plain", ".xml": "application/xml" };
-const VIEWS = ["ratings", "games", "record", "players", "matchup", "styles", "method"];
+const VIEWS = ["ratings", "epa", "games", "record", "players", "matchup", "styles", "method"];
 
 const server = createServer(async (req, res) => {
   let p = normalize(decodeURIComponent(new URL(req.url, "http://x").pathname)).replace(/^(\.\.[/\\])+/, "");
@@ -82,6 +82,10 @@ for (const lg of leagues) {
       if (v === "ratings") {
         const rows = await page.locator("#app table tbody tr").count();
         if (rows < Math.min(5, ratings.teams.length)) throw new Error(`ratings table has ${rows} rows`);
+      }
+      if (v === "epa") {
+        const logos = await page.locator("#qd .qd-pt").count();
+        if (logos < Math.min(5, ratings.teams.length)) throw new Error(`EPA chart has ${logos} teams`);
       }
       if (v === "method") {
         const cards = await page.locator("#app .mc").count();

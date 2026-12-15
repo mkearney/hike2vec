@@ -940,6 +940,40 @@ h3.def { width: fit-content; text-underline-offset: 4px; }
   .fd-names .logo { width: 22px; height: 22px; }
 }
 
+/* ------------------------------------------------------------------ EPA chart (js/epa.js)
+   Offense against defense, a logo per team. The SVG under the logos holds the quadrants, grid, and axes; the both-good
+   quadrant is tinted blue and the both-bad one red, the poles of the site's heat scale. */
+.qd-card { padding: 14px 16px 12px; }
+.qd { position: relative; touch-action: manipulation; }
+.qd svg { display: block; overflow: visible; }
+.qd .q-good { fill: color-mix(in srgb, var(--heat-pos) 8%, transparent); }
+.qd .q-bad { fill: color-mix(in srgb, var(--heat-neg) 7%, transparent); }
+.qd .grid { stroke: var(--border); stroke-width: 1; }
+.qd .frame { fill: none; stroke: var(--border); }
+.qd .net { stroke: var(--text-3); stroke-opacity: .4; stroke-width: 1; stroke-dasharray: 2 4; }
+.qd .mid { stroke: var(--text-3); stroke-width: 1.25; }
+.qd text { font-family: Inter, system-ui, sans-serif; }
+.qd .tick { fill: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+.qd .ax { fill: var(--text-2); font-size: 12px; font-weight: 600; }
+.qd .q-lab { fill: var(--text-3); font-size: 11.5px; font-weight: 650; letter-spacing: .01em; opacity: .85; }
+.qd .mark { fill: var(--text-3); font: 700 11px var(--mono); opacity: .7; }
+.qd-pt { position: absolute; display: block; transform: translate(-50%, -50%); border-radius: 50%; z-index: 1;
+  transition: transform .12s ease-out, opacity .15s, filter .15s; }
+.qd-pt .logo, .qd-pt .logo.lg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .22)); }
+.qd-pt.hit { z-index: 2; }
+.qd-pt.on { transform: translate(-50%, -50%) scale(1.4); z-index: 3; }
+.qd-pt.dim { opacity: .14; filter: grayscale(1); }
+.qd-pt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.qd-tbl { max-width: 760px; }
+@media (prefers-reduced-motion: reduce) { .qd-pt { transition: none; } }
+@media (max-width: 640px) {
+  .qd-card { padding: 10px 8px 10px 6px; }
+  .qd-card .note { padding: 0 6px; }
+  .qd .q-lab { font-size: 10.5px; }
+  .qd .ax { font-size: 11px; }
+  .qd .tick { font-size: 10px; }
+}
+
 /* ------------------------------------------------------------------ glass
    Frosted glass for the few things that float above the page: the top bar, the league menu on a phone (hoop2vec),
    and the team picker on matchups. Each gets a see-through fill, a blur, a hairline edge, and a faint light along
@@ -1003,18 +1037,20 @@ h3.def { width: fit-content; text-underline-offset: 4px; }
 .t25-row .mv { flex: none; font-size: .75em; margin-left: .45em; }
 .t25-row .rec { text-align: right; color: var(--text-3); }
 .t25-row .pw { text-align: right; font-weight: 700; }
-/* the link to it, at the right of the Ratings title: a share icon and "Top 25", and on a phone the icon alone, so the
-   title and its meta keep one line */
-.t25-link { flex: none; gap: 5px; margin-left: auto; padding: 3px 10px 3px 9px; font-size: 12px; color: var(--text); }
-.t25-link:hover { text-decoration: none; background: var(--surface-3); }
-.t25-link + .spot { margin-left: 0; }
+/* the links at the right of the Ratings title (the top 25 in college, and the EPA chart): an icon and a word or two. On a
+   phone the EPA link drops "chart", and two links are their icons alone, so the title and its meta keep one line */
+.head-links { display: flex; gap: 6px; flex: none; margin-left: auto; }
+.head-links + .spot { margin-left: 0; }
+.head-link { flex: none; gap: 5px; padding: 3px 10px 3px 9px; font-size: 12px; color: var(--text); }
+.head-link:hover { text-decoration: none; background: var(--surface-3); }
 @media (max-width: 640px) {
-  .t25-link { width: 28px; height: 28px; padding: 0; justify-content: center; }
-  .t25-link span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  .page-head:has(> .t25-link) .title-row { flex-wrap: nowrap; min-width: 0; }
-  .page-head:has(> .t25-link) h1 { flex: none; }
-  .page-head:has(> .t25-link) .stamp { min-width: 0; }
-  .page-head:has(> .t25-link) .stamp span { overflow: hidden; text-overflow: ellipsis; }
+  .head-link { height: 28px; padding: 0 9px 0 8px; }
+  .t25-link, .head-links:has(> :nth-child(2)) .head-link { width: 28px; padding: 0; justify-content: center; }
+  .t25-link span, .head-links:has(> :nth-child(2)) .head-link > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .page-head:has(> .head-links) .title-row { flex-wrap: nowrap; min-width: 0; }
+  .page-head:has(> .head-links) h1 { flex: none; }
+  .page-head:has(> .head-links) .stamp { min-width: 0; }
+  .page-head:has(> .head-links) .stamp span { overflow: hidden; text-overflow: ellipsis; }
 }
 /* on a computer: a card one screen tall */
 @media (min-width: 640px) and (min-height: 600px) {
