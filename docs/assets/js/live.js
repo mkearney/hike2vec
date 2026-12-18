@@ -114,6 +114,37 @@ function fixPuntSpots(plays, homeId) {
   if (mirrored > straight) for (const p of punts) p.s.yl = 100 - p.s.yl;
 }
 
+// The running score after each play, as rhs_c and ras_c. The feed's score has blips, so each side's score is its suffix
+// minimum (a score shown and then taken back didn't count), then its running maximum. A blip the other way breaks the
+// suffix minimum: a timeout row that reads 0-0 in the middle of a game would wipe out every score before it. So, as in
+// hike2vec/epa.py, a 0-0 on a row that isn't a play is skipped when it comes after a real score and the next reading
+// is at least as high. When the row is the feed's last, the score in the game's header is the next reading.
+// now: {rhs, ras}, that header score.
+function cleanScores(plays, now) {
+  const n = plays.length, num = (v) => (isNum(v) ? +v : null);
+  const zero = plays.map((p) => num(p.rhs) === 0 && num(p.ras) === 0);
+  const blip = new Array(n).fill(false);
+  const after = { rhs: num(now.rhs), ras: num(now.ras) };    // the next nonzero reading, walking back from the end
+  const nextOf = new Array(n);
+  for (let i = n - 1; i >= 0; i--) {
+    nextOf[i] = { ...after };
+    if (!zero[i]) for (const k of ["rhs", "ras"]) if (num(plays[i][k]) !== null) after[k] = num(plays[i][k]);
+  }
+  const before = { rhs: 0, ras: 0 };                          // the last nonzero reading
+  for (let i = 0; i < n; i++) {
+    const p = plays[i], a = nextOf[i];
+    if (zero[i]) {
+      blip[i] = p.kind === "other" && before.rhs + before.ras > 0 && a.rhs !== null && a.ras !== null && a.rhs >= before.rhs && a.ras >= before.ras;
+    } else for (const k of ["rhs", "ras"]) if (num(p[k]) !== null) before[k] = num(p[k]);
+  }
+  for (const k of ["rhs", "ras"]) {
+    let lo = Infinity;
+    for (let i = n - 1; i >= 0; i--) { const v = blip[i] ? null : num(plays[i][k]); if (v !== null) lo = Math.min(lo, v); plays[i][k + "_c"] = lo === Infinity ? null : lo; }
+    let hi = 0;
+    for (const p of plays) { hi = Math.max(hi, p[k + "_c"] ?? 0); p[k + "_c"] = hi; }
+  }
+}
+
 // The feed's summary of one game -> everything the page shows. pg: the pregame forecast from games.json, if any.
 function readGame(js, pg) {
   const comp = (js.header && js.header.competitions || [])[0] || {};
@@ -156,15 +187,7 @@ function readGame(js, pg) {
     }
   }
   fixPuntSpots(G.plays, home.id);
-  // running score after each play: each side's suffix minimum (a score shown and then taken back didn't count),
-  // then its running maximum
-  const n = G.plays.length;
-  for (const k of ["rhs", "ras"]) {
-    let lo = Infinity;
-    for (let i = n - 1; i >= 0; i--) { const v = G.plays[i][k]; if (isNum(v)) lo = Math.min(lo, +v); G.plays[i][k + "_c"] = lo === Infinity ? null : lo; }
-    let hi = 0;
-    for (const p of G.plays) { hi = Math.max(hi, p[k + "_c"] ?? 0); p[k + "_c"] = hi; }
-  }
+  cleanScores(G.plays, { rhs: home.score, ras: away.score });
   let hs = 0, as = 0;
   G.plays.forEach((p) => { p.hs0 = hs; p.as0 = as; hs = p.rhs_c; as = p.ras_c; p.hs1 = hs; p.as1 = as; });
   if (state === "post") { G.final = { hs: home.score, as: away.score }; }

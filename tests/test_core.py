@@ -517,6 +517,32 @@ def test_live_page_flips_home_punt_spots_back():
     assert run(plays((67, 74))) == [70, 67, 60, 62, 75, 74]   # already right: left alone
 
 
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_live_page_skips_zero_score_timeout_rows():
+    """A timeout row reading 0-0 mid-game (SF at LAC, Dec 17, 2026) wiped out every score before it on the game page,
+    so touchdowns counted 0 points: negative EPA and swings credited to the wrong team. live.js cleanScores skips such
+    a row, as epa.prepare does, but a score taken back still comes off."""
+    src = (Path(__file__).resolve().parents[1] / "docs/assets/js/live.js").read_text()
+    m = re.search(r"\nfunction cleanScores\(.*?\n}\n", src, re.S)
+    assert m, "cleanScores not found in live.js"
+
+    def run(rows, now):
+        ps = [{"kind": k, "rhs": h, "ras": a} for k, h, a in rows]
+        js = (f"const isNum = (v) => v !== null && v !== undefined && !Number.isNaN(v);\n{m.group(0)}\n"
+              f"const ps = {json.dumps(ps)}; cleanScores(ps, {json.dumps(now)});"
+              "console.log(JSON.stringify(ps.map((p) => [p.rhs_c, p.ras_c])));")
+        return [tuple(x) for x in json.loads(subprocess.run(["node", "-e", js], check=True, capture_output=True, text=True).stdout)]
+
+    blip = [("pass", 0, 0), ("pass", 0, 7), ("pass", 7, 7), ("other", 0, 0), ("special", 7, 7), ("rush", 7, 14)]
+    assert run(blip, {"rhs": 7, "ras": 14}) == [(0, 0), (0, 7), (7, 7), (7, 7), (7, 7), (7, 14)]
+    # the 0-0 row is the feed's newest: the header's score stands in for the next reading
+    assert run(blip[:4], {"rhs": 7, "ras": 7}) == [(0, 0), (0, 7), (7, 7), (7, 7)]
+    # a touchdown taken back on review: the plays after it read 0-0, so it comes off, timeout row or not
+    taken = [("pass", 0, 0), ("pass", 7, 0), ("other", 0, 0), ("rush", 0, 0), ("pass", 3, 0)]
+    assert run(taken, {"rhs": 3, "ras": 0}) == [(0, 0), (0, 0), (0, 0), (0, 0), (3, 0)]
+    assert run(taken[:3], {"rhs": 0, "ras": 0}) == [(0, 0), (0, 0), (0, 0)]
+
+
 def test_closing_lines_replace_opening_consensus():
     from hike2vec import lines as LN
     odds = {"items": [{"provider": {"name": "Opening"}, "spread": 4.0}, {"provider": {"name": "consensus"}, "spread": 4.0},
