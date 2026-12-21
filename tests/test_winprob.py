@@ -1,5 +1,6 @@
 """In-game win probability (hike2vec/winprob.py): the features, the timeout parser, and the browser copy of the models
 (artifacts/nfl/live_model.json), which has to give the same answers as the fitted models it came from."""
+import hashlib
 import json
 import pickle
 import re
@@ -34,7 +35,7 @@ def test_timeouts_count_per_team_and_reset_at_the_half():
 @pytest.fixture(scope="module")
 def models():
     from hike2vec import epa
-    if not (W.ready() and epa.EP_PATH.exists()):
+    if not (W.LIVE_PATH.exists() and W.WP_PATH.exists() and epa.EP_PATH.exists()):
         pytest.skip("no trained win probability model")
     spec = json.loads(W.LIVE_PATH.read_text())
     wp = pickle.loads(W.WP_PATH.read_bytes())
@@ -64,6 +65,27 @@ def test_browser_copy_matches_the_fitted_models(models):
     d = _rows(300, np.random.default_rng(2))
     Xe = epa._X(d["down"], d["togo"], d["yl100"], d["hsec"])
     assert np.abs(W.forest_predict(spec["ep"], Xe) - ep.predict(Xe)).max() < 1e-4
+
+
+def test_browser_copy_names_the_ep_model_it_was_built_on(models):
+    from hike2vec import epa
+    spec, _, _ = models
+    assert spec["ep"]["id"] == epa.model_id()
+
+
+def test_a_refit_ep_model_means_win_probability_is_not_ready(tmp_path, monkeypatch):
+    from hike2vec import epa
+    monkeypatch.setattr(epa, "EP_PATH", tmp_path / "ep_model.pkl")
+    monkeypatch.setattr(W, "LIVE_PATH", tmp_path / "live_model.json")
+    monkeypatch.setattr(W, "WP_PATH", tmp_path / "wp_model.pkl")
+    epa.EP_PATH.write_bytes(b"first fit")
+    W.WP_PATH.write_bytes(b"wp")
+    W.LIVE_PATH.write_text(json.dumps({"ep": {"id": epa.model_id()}}))
+    assert W.ready()
+    epa.EP_PATH.write_bytes(b"second fit")
+    assert not W.ready()
+    W.LIVE_PATH.write_text(json.dumps({"ep": {}}))      # a copy from before the fingerprint
+    assert not W.ready()
 
 
 def test_win_probability_rises_with_the_lead(models):
@@ -112,3 +134,4 @@ def test_college_browser_copy_matches_the_fitted_model():
     d = _rows(300, np.random.default_rng(4))
     Xe = epa._X(d["down"], d["togo"], d["yl100"], d["hsec"])
     assert np.abs(W.forest_predict(spec["ep"], Xe) - ep.predict(Xe)).max() < 1e-4
+    assert spec["ep"]["id"] == hashlib.sha1((root / "ep_model.pkl").read_bytes()).hexdigest()[:12]

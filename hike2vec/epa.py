@@ -9,6 +9,7 @@ than on 3rd-and-12, and an interception at midfield costs about four points.
 """
 from __future__ import annotations
 
+import hashlib
 import pickle
 
 import numpy as np
@@ -129,6 +130,12 @@ def fit(p: pd.DataFrame):
 
 def load_model():
     return pickle.loads(EP_PATH.read_bytes()) if EP_PATH.exists() else None
+
+
+def model_id() -> str | None:
+    """A short fingerprint of the saved EP model. It changes whenever the model is refit, so the browser copy
+    (winprob.export) can say which fit it was built from."""
+    return hashlib.sha1(EP_PATH.read_bytes()).hexdigest()[:12] if EP_PATH.exists() else None
 
 
 def stale() -> bool:

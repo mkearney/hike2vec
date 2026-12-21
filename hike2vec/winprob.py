@@ -321,8 +321,9 @@ def forest_predict(spec: dict, X: np.ndarray) -> np.ndarray:
 
 
 def export(ep_model, wp, bt: dict | None = None, ot=None) -> dict:
+    from .epa import model_id
     spec = {"version": 1, "trained": str(today()),
-            "ep": {"features": EP_FEATURES, **trees(ep_model)},
+            "ep": {"features": EP_FEATURES, "id": model_id(), **trees(ep_model)},
             "wp": {"features": FEATURES, **trees(wp)}}
     if ot is not None:      # college overtime: log-odds = intercept + coef . features
         spec["ot"] = {"features": OT_FEATURES, "coef": [round(float(c), 6) for c in ot.coef_[0]],
@@ -363,4 +364,10 @@ def train(P: pd.DataFrame, games: pd.DataFrame, ep_model, run_backtest: bool = F
 
 
 def ready() -> bool:
-    return LIVE_PATH.exists() and WP_PATH.exists()
+    """True when the win probability model and its browser copy exist and were built on the saved EP model.
+    Expected points is one of the model's inputs and rides along in the browser copy, so a refit EP model (after a
+    parser fix, say) means both get rebuilt."""
+    if not (LIVE_PATH.exists() and WP_PATH.exists()):
+        return False
+    from .epa import model_id
+    return json.loads(LIVE_PATH.read_text())["ep"].get("id") == model_id()
