@@ -106,7 +106,10 @@ async function route() {
   const fn = routes[name] || viewRatings;
   const sec = { ratings: "Ratings", epa: "EPA per play", players: "Players", prospects: "Prospects", playoffs: CFB ? "CFP" : "Playoffs", matchup: "Matchups", games: "Games", record: "Track record", styles: "Styles", method: "Method" }[name];
   document.title = [name === "team" && arg ? decodeURIComponent(arg).replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : sec, LG, "hike2vec"].filter(Boolean).join(" · ");
+  // Go to the top as the placeholder goes in, not after the data arrives: the placeholder is a screen tall (#app in
+  // style.css), so from the top the footer stays out of view while it loads and nothing visible jumps when it lands.
   app.innerHTML = `<div class="loading">${art("mark")}<span>Loading…</span></div>`;
+  window.scrollTo({ top: 0 });
   try {
     await teams();
     await fn(arg ? decodeURIComponent(arg) : null, params, arg2 ? decodeURIComponent(arg2) : null);

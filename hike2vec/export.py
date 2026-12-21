@@ -354,6 +354,8 @@ def publish(st: dict):
     mu = st["lg_mu"]
     last_wk = PH[~PH.get("now", pd.Series(False, index=PH.index)).fillna(False).astype(bool)]
     prev_power = last_wk.sort_values("wk").groupby("team")["power"].last().to_dict() if len(last_wk) else {}
+    # last week's Power rank, for the rank moves beside each rank (same as hoop2vec's rank_prev, which is since yesterday)
+    prev_rank = {t: i for i, t in enumerate(sorted((t for t in prev_power if t in TEAMS), key=lambda t: -prev_power[t]), 1)}
 
     def blended(t, c):
         gp = sn.loc[t, "gp"] if t in sn.index else 0
@@ -372,6 +374,7 @@ def publish(st: dict):
         rows.append({"rank": rank, "team": key[t], "slug": slug(key[t]), "id": t, "abbr": m.get("abbr"), "name": m.get("name"),
                      "logo": m.get("logo"), "color": m.get("color"), "alt_color": m.get("alt"), "conf": m.get("conf"), "div": m.get("div"),
                      "w": w, "l": l, "t": ti, "power": _r(P[t], 2), "trend": _r(P[t] - prev_power[t], 2) if t in prev_power else None,
+                     "rank_prev": prev_rank.get(t),
                      "off": _r(mu + blended(t, "pts_o"), 1), "def": _r(mu + blended(t, "pts_d"), 1),
                      "epa_o": _r(blended(t, "epa_o"), 3), "epa_d": _r(blended(t, "epa_d"), 3),
                      "pass_o": _r(blended(t, "pass_o"), 3), "pass_d": _r(blended(t, "pass_d"), 3),

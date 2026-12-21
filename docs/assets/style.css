@@ -58,7 +58,9 @@
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }   /* stop iOS inflating text in wide table cells */
+/* keep room for the scrollbar even when a page is short, so the centered layout never slides sideways when it appears;
+   stop iOS inflating text in wide table cells */
+html { scrollbar-gutter: stable; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   background: var(--bg); color: var(--text); font: 14.5px/1.5 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased; font-feature-settings: "tnum" 1, "cv11" 1;
@@ -119,8 +121,12 @@ p { margin: 0 0 .8em; }
 .icon-btn { font: inherit; background: var(--ctl-bg); color: var(--text); border: 1px solid var(--ctl-border); border-radius: 9px;
   width: 34px; height: 34px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 main.wrap { padding-top: 26px; padding-bottom: 40px; min-height: 70vh; }     /* main.wrap: beats .wrap's padding shorthand */
+/* The app view is always at least a screen tall. A short "Loading…" state used to pull the footer up into view (and drop
+   the scrollbar on desktop), and both jumped back when the data arrived: nearly all of the site's layout shift (CLS). */
+#app { min-height: 100vh; }
 .loading { padding: 80px 0; text-align: center; color: var(--text-3); }
-.footer { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; color: var(--text-3); font-size: 12.5px; padding-bottom: 32px; }
+.footer { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; color: var(--text-3); font-size: 12.5px;
+  padding-bottom: calc(32px + env(safe-area-inset-bottom, 0px)); }
 .footer::before { content: ""; flex-basis: 100%; height: 1px; background: var(--border); margin-bottom: 4px; }   /* a rule above it, inside the gutters */
 .footer a:first-of-type { margin-left: auto; }   /* the links sit together at the right */
 .footer .gh { display: inline-flex; align-items: center; gap: 5px; }
@@ -129,6 +135,7 @@ main.wrap { padding-top: 26px; padding-bottom: 40px; min-height: 70vh; }     /* 
 /* ------------------------------------------------------------------ layout */
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
 .sub { color: var(--text-2); margin: 4px 0 0; max-width: 78ch; }
+.sm-only { display: none; }   /* shown only on narrow screens (860px and under); .hide-sm is the reverse */
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px 20px; }
 .card.flush { padding: 0; }
 .card > h2:first-child, .card > h3:first-child { margin-top: 0; }
@@ -316,7 +323,7 @@ ul.clean li.empty::before { content: ""; }
 .g-meta .pill { flex: none; }
 .game.featured { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: color-mix(in srgb, var(--accent-soft) 30%, var(--surface));
   box-shadow: inset 3px 0 0 var(--accent), var(--shadow); }
-.g-foot { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+.g-foot { display: flex; justify-content: space-between; gap: 8px; align-items: center; flex-wrap: wrap; }
 .g-foot > span { min-width: 0; }
 .g-foot > a { flex: none; }
 .g-time { color: var(--text-2); font-weight: 600; }
@@ -340,7 +347,9 @@ h2.day { margin: 22px 0 10px; font-size: 16px; }
 .res-row { display: grid; grid-template-columns: 52px minmax(0, 1fr) 64px minmax(0, 1fr) 92px; gap: 8px; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--border); font-size: 13px; }
 .res-row:last-child { border-bottom: 0; }
 .res-row .r { text-align: right; }
-.res-row .sc { text-align: center; font-weight: 700; }
+.res-row .sc { text-align: center; font-weight: 700; white-space: nowrap; }
+/* the loser of a final, faded (js/games.js resRow, same on both sites) */
+.res-row .lost .teamcell { color: var(--text-3); font-weight: 500; }
 /* the home team, listed second, gets a small @ (none at a neutral site) */
 .at { color: var(--text-3); font-weight: 500; margin-right: 4px; }
 .res-row .at-row { display: flex; align-items: center; min-width: 0; }
@@ -432,6 +441,7 @@ h2.day { margin: 22px 0 10px; font-size: 16px; }
   .logo.lg { width: 50px; height: 50px; }
   .ff { grid-template-columns: 1fr; }
   .hide-sm { display: none; }
+  .sm-only { display: inline; }
   .teamcell .nm { max-width: 136px; }
   .ratings-table .teamcell { min-width: 118px; }
   th, td { padding: 7px 6px; }
@@ -702,7 +712,7 @@ table.lg-lines { width: auto; font-size: 12px; margin-top: 2px; }
 .lg-empty { padding: 40px 0; text-align: center; margin: 0; }
 
 /* chart */
-.wp-svg { touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.wp-svg { touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .chart .wp-svg text.th, .chart .wp-svg .wp-team.h text { fill: var(--tb-ink); }
 .chart .wp-svg text.ta, .chart .wp-svg .wp-team.a text { fill: var(--ta-ink); }
 .wp-svg .wp-team text { font-size: 12px; font-weight: 700; }
@@ -837,10 +847,21 @@ table.lg-num, table.lg-pl { font-size: 13.5px; }
   .prob i { transition: none; }
 }
 
-/* ------------------------------------------------------------------ track record (#/record, app.js viewRecord) */
-.rec-game { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
-.rec-game .faint { font-weight: 400; }
-.rec-game .logo { width: 20px; height: 20px; }
+/* ------------------------------------------------------------------ track record (/<league>/record/, js/record.js; same as hoop2vec's) */
+/* the game: full names on one line; on a phone, the abbreviations stacked (home team under the away team) */
+.rec-game { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-weight: 600; }
+.rec-game > span { display: inline-flex; align-items: center; gap: 5px; }
+.rec-game .at { margin: 0 0 0 2px; }
+.rec-game .logo { width: 18px; height: 18px; }
+.rec-game a { color: inherit; text-decoration: none; }
+.rec-game a:hover { text-decoration: underline; }
+.rec-abbr { display: none; }
+@media (max-width: 640px) {
+  .rec-game { flex-direction: column; align-items: flex-start; gap: 3px; }
+  .rec-time { display: block; }
+  .rec-full { display: none; }
+  .rec-abbr { display: inline; }
+}
 table.rec td .pill { margin-left: 6px; min-width: 44px; justify-content: center; }
 .chart .rec-line-us { fill: none; stroke: var(--accent); stroke-width: 2.25; stroke-linejoin: round; stroke-linecap: round; }
 .chart .rec-line-mkt { fill: none; stroke: var(--text-3); stroke-width: 2; stroke-dasharray: 5 4; stroke-linejoin: round; }
@@ -1071,6 +1092,7 @@ h3.def { width: fit-content; text-underline-offset: 4px; }
   mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
 @media (max-width: 640px) {
   .wrap { padding: 0 12px; }   /* the top bar's section row (above) runs into these gutters */
+  .wrap.footer { padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }   /* the shorthand above would zero it */
   h1 { font-size: 22px; }
   .page-head { gap: 10px; }
   .section { margin-top: 18px; }

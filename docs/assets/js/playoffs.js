@@ -1,9 +1,9 @@
 // Playoffs: the NFL bracket odds, or the College Football Playoff.
 
-import { esc, isNum, fmt, pct, art, dateFmt, heat, go } from "./util.js";
+import { esc, isNum, fmt, pct, art, dateFmt, heat, stamp, go } from "./util.js";
 import { app, href } from "./league.js";
 import { seg, onSeg } from "./controls.js";
-import { get, rec, TEAMS, teamLink } from "./data.js";
+import { get, rec, TEAMS, RATINGS, teamLink } from "./data.js";
 
 // ================================================================ PLAYOFFS
 const SEEDC = ["#1c5cab", "#2a78d6", "#5598e6", "#86b6ef", "#e79a70", "#eb6834", "#c4521f"];
@@ -33,8 +33,8 @@ async function viewCFP(d, params) {
       <div class="card"><h2>Seeds 7–12</h2><div class="seedlist">${d.today.slice(6).map((n, i) => seedRow(n, i + 6)).join("")}</div></div></div>`;
   const post = d.post.length ? `<div class="section card"><h2>Playoff games</h2><div class="tbl-wrap"><table><tbody>${d.post.map((g) => `<tr><td class="l faint">${esc(g.round.replace("CFP ", ""))}</td><td class="l">${TEAMS[g.away] ? teamLink(g.away) : esc(g.away || "TBD")}</td><td>${isNum(g.away_pts) ? `${g.away_pts}-${g.home_pts}` : "vs"}</td><td class="l">${TEAMS[g.home] ? teamLink(g.home) : esc(g.home || "TBD")}</td><td class="faint small hide-sm">${esc((g.note || "").replace(/^College Football Playoff /, ""))}</td><td class="faint">${dateFmt(g.date)}</td></tr>`).join("")}</tbody></table></div></div>` : "";
   app.innerHTML = `
-      <div class="page-head"><div><h1>College Football Playoff odds</h1>
-        <p class="sub">${d.season} season · ${d.n_sims.toLocaleString()} simulations</p></div>${art("arc")}</div>
+      <div class="page-head"><div class="title-row"><h1>${d.season} <span class="hide-sm">College Football Playoff</span><span class="sm-only">CFP</span></h1>
+        ${stamp([`${d.n_sims.toLocaleString()} simulations`], RATINGS.updated)}</div>${art("arc")}</div>
       <div class="controls">${seg("by", [["top", "Contenders"], ["conf", "By conference"]], by)}</div>
       ${post}
       <div class="section"><h3>${d.official ? "The field" : "If the season ended today"}</h3>${today}</div>
@@ -60,8 +60,8 @@ async function viewPlayoffs(_, params) {
   const today = Object.entries(d.today).map(([c, lst]) => `<div class="card"><h2>${c}</h2><div class="seedlist">${lst.map((n, i) => `<div class="seedrow"><span class="seed">${i + 1}</span><span>${teamLink(n)}</span><span class="faint small">${rec(T[n])}${i === 0 ? " · bye" : ""}</span></div>`).join("")}</div></div>`).join("");
   const post = d.post.length ? `<div class="section card"><h2>Postseason</h2><div class="tbl-wrap"><table><tbody>${d.post.map((g) => `<tr><td class="l faint">${esc(g.round)}</td><td class="l">${teamLink(g.away)}</td><td>${isNum(g.away_pts) ? `${g.away_pts}-${g.home_pts}` : "@"}</td><td class="l">${teamLink(g.home)}</td><td class="faint">${dateFmt(g.date)}</td></tr>`).join("")}</tbody></table></div></div>` : "";
   app.innerHTML = `
-      <div class="page-head"><div><h1>Playoff odds</h1>
-        <p class="sub">${d.season} season · ${d.n_sims.toLocaleString()} simulations</p></div>${art("arc")}</div>
+      <div class="page-head"><div class="title-row"><h1>${d.season} NFL Playoffs</h1>
+        ${stamp([`${d.n_sims.toLocaleString()} simulations`], RATINGS.updated)}</div>${art("arc")}</div>
       <div class="controls">${seg("by", [["conf", "By conference"], ["div", "By division"]], by)}</div>
       ${post}
       <div class="section"><h3>If the season ended today</h3><div class="grid g2">${today}</div></div>
