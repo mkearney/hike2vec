@@ -17,7 +17,7 @@ OUT.mkdir(parents=True, exist_ok=True)
 Q = pd.read_parquet(IN / "plays.parquet")
 names = pd.read_parquet(IN / "names.parquet")["name"]
 S = int(Q["season"].max())
-COLS = ["games", "plays", "dropbacks", "sacks", "runs", "penalties", "qbwpa_pts", "per_play_pts"]
+COLS = ["games", "plays", "dropbacks", "sacks", "runs", "penalties", "qbwpa_pts", "per_play_pts", "per_play_steady_pts"]
 a = Q[Q["w"] > 0]
 team = a.sort_values("date").groupby(["qb_id", "season"])["abbr"].last()
 
@@ -27,15 +27,16 @@ def table(s, extra=()):
     return s[["quarterback", *extra, *[c for c in COLS if c in s]]].round(2)
 
 
-s = qbwpa.summarize(Q, ["qb_id", "season"])
+LG = a["qbwpa"].mean()                                      # league rate per play, all seasons
+s = qbwpa.summarize(Q, ["qb_id", "season"], league=LG)
 s = s[(s["season"] == S) & (s["plays"] >= 100)].sort_values("qbwpa", ascending=False)
 s["team"] = [team.get((q, S)) for q in s["qb_id"]]
 table(s, ["team"]).to_csv(OUT / f"qbwpa-{S}.csv", index=False)
-c = qbwpa.summarize(Q)
+c = qbwpa.summarize(Q, league=LG)
 c = c[c["plays"] >= 1000].sort_values("per_play", ascending=False)
 c["seasons"] = [f"{a.loc[a['qb_id'] == q, 'season'].min()}-{a.loc[a['qb_id'] == q, 'season'].max()}" for q in c["qb_id"]]
 table(c, ["seasons"]).to_csv(OUT / "qbwpa-career.csv", index=False)
-g = qbwpa.summarize(Q[Q["season"] == S], ["qb_id", "event_id"])
+g = qbwpa.summarize(Q[Q["season"] == S], ["qb_id", "event_id"], league=LG)
 meta = a.drop_duplicates("event_id").set_index("event_id")
 kick = pd.to_datetime(g["event_id"].map(meta["date"]), utc=True).dt.tz_convert("America/New_York")
 g = g.assign(date=kick.dt.strftime("%Y-%m-%d"))              # the game's date in Eastern time
@@ -44,7 +45,32 @@ g["team"] = [first.loc[(q, e), "abbr"] for q, e in zip(g["qb_id"], g["event_id"]
 g["opp"] = [first.loc[(q, e), "opp"] for q, e in zip(g["qb_id"], g["event_id"])]
 table(g.sort_values("qbwpa", ascending=False), ["date", "team", "opp"]).to_csv(OUT / f"qbwpa-games-{S}.csv", index=False)
 print(f"league average per qualifying play: {100 * a['qbwpa'].mean():.2f} points (this season {100 * a.loc[a['season'] == S, 'qbwpa'].mean():.2f})")
-print("mean change by play type (points):", (100 * Q.groupby("qb_type")["dwp"].mean()).round(2).to_dict())
+print("mean qbWPA by play type (points):", (100 * a.groupby("qb_type")["qbwpa"].mean()).round(2).to_dict())
+net = a["qbwpa"].sum()
+for t in ("def_penalty", "def_penalty_other"):
+    m = a["qb_type"] == t
+    print(f"{t}: {m.mean():.1%} of plays, {a.loc[m, 'qbwpa'].sum() / net:.0%} of all net credit")
+f = a[a["down"] == 4]
+print(f"4th downs: {len(f) / len(a):.1%} of plays, {f['qbwpa'].sum() / net:.0%} of net credit; "
+      f"before the go-for-it baseline they'd add {(f['wp_after'] - f['wp']).sum() / net:.0%}")
+print("how the after number was measured:", Q["after_kind"].value_counts().to_dict())
+
+# within a season: how well one random half of a quarterback's games predicts the other half
+rng = np.random.default_rng(0)
+pg = a.groupby(["qb_id", "season", "event_id"])["qbwpa"].agg(["sum", "size"]).reset_index()
+big = pg.groupby(["qb_id", "season"])["size"].sum()
+pg = pg.set_index(["qb_id", "season"]).loc[big[big >= 400].index].reset_index()
+rs, ns = [], []
+for _ in range(100):
+    h = rng.random(len(pg)) < 0.5
+    u = pg[h].groupby(["qb_id", "season"])[["sum", "size"]].sum()
+    v = pg[~h].groupby(["qb_id", "season"])[["sum", "size"]].sum()
+    j = u.join(v, lsuffix="_u", rsuffix="_v").dropna()
+    rs.append(np.corrcoef(j["sum_u"] / j["size_u"], j["sum_v"] / j["size_v"])[0, 1])
+    ns.append(((j["size_u"] + j["size_v"]) / 2).mean())
+r, n = np.mean(rs), np.mean(ns)
+print(f"within-season split-half r = {r:.2f} at {n:.0f} plays a half -> {n * (1 - r) / r:.0f} plays for a rate that's half "
+      f"signal (qbwpa.K_STEADY = {qbwpa.K_STEADY})")
 
 # how much the sack weight matters, and how well a quarterback's rate repeats
 db = ["pass", "sack", "sack_fumble", "scramble"]
