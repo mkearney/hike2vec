@@ -802,6 +802,24 @@ CARDS = [
      "trained": ("data", "refit with every update"),
      "changes": [NEW_NFL, NEW_CFB]},
 
+    {"id": "qb_wpa", "group": "players", "leagues": NFL, "name": "Quarterback win probability added (qbWPA)",
+     "purpose": "How much each quarterback's plays moved the team's chance to win, added up by season and career.",
+     "method": ("The change in win probability on each play the quarterback controls, from the snap to right after the "
+                "play. Passes, scrambles, designed runs, and the defensive fouls they draw count in full. Sacks count "
+                "75 percent, since the line shares the blame. Handoffs, kneels, and teammates' fouls count zero. On 4th "
+                "down, the play is measured from the chance of going for it, so the coach's call doesn't count. The "
+                "steadied rate adds 1,700 plays at the league average."),
+     "inputs": "Every NFL play with a down since 2009, with the in-game win probability model and each game's pregame forecast.",
+     "perf": perf_none("A measure of what happened, not a forecast. One season's rate is mostly noise: two random "
+                       "halves of a quarterback's season correlate 0.16."),
+     "eval": None,
+     "limits": ("Win probability moves less in lopsided games, so quarterbacks whose teams win big get less per play. A "
+                "receiver's lost fumble after a catch counts against the quarterback. The win probability model was "
+                "fit on the seasons it grades."),
+     "deps": ["wp", "ep"],
+     "trained": ("data", "recomputed with every update"),
+     "changes": [("new", "2026-12-21", NFL, "First release.")]},
+
     {"id": "defender_epa", "group": "players", "leagues": ALL, "name": "Defender EPA",
      "purpose": "Which defenders make the most valuable plays, in EPA per game and points per game above replacement.",
      "method": ("Each play's value against what this offense usually gets on that kind of play, split among the "

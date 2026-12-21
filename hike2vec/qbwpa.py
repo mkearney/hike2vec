@@ -62,6 +62,9 @@ WEIGHTS = {
     "other": 0.0,         # handoffs, special teams, plays with no quarterback
 }
 
+# First season graded. 2008's play text names the passer on only about 60 percent of dropbacks (99 percent from 2009).
+FIRST_SEASON = 2009
+
 RE_PENALTY = re.compile(r"penalty on ([A-Z]{2,4})(?:-([^,]+))?,\s*([^,.]+)", re.I)
 RE_KICK = re.compile(r"\bkicks\b")                       # kickoffs and free kicks: "J.Tucker kicks 65 yards from BLT 35"
 RE_TRY = re.compile(r"extra point|two-point|conversion", re.I)

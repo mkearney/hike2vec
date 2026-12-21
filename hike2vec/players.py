@@ -46,6 +46,13 @@ def shrunk(n, epa_rel, role):
     return (epa_rel + k * prior) / (n + k)
 
 
+def value_impact(n, epa_rel, g, role):
+    """Value (EPA per play vs the league average, shrunk toward a typical backup) and Impact (points per game over
+    that backup) from plays, EPA vs average, and games played. Numbers or Series."""
+    val = shrunk(n, epa_rel, role)
+    return val, (val - ROLE[role][1]) * n / np.maximum(g, 1)
+
+
 def season_table(box: pd.DataFrame, rep: pd.DataFrame, season: int) -> pd.DataFrame:
     """One row per player for a season (team = the team the player played for most recently)."""
     b = box[box["season"] == season].copy()
@@ -66,10 +73,7 @@ def season_table(box: pd.DataFrame, rep: pd.DataFrame, season: int) -> pd.DataFr
         raw = r[("epa", role)] if ("epa", role) in r else pd.Series(dtype=float)
         tot[f"{role}_n"] = n.reindex(tot.index).fillna(0)
         tot[f"{role}_epa"] = raw.reindex(tot.index)
-        tot[f"{role}_val"] = shrunk(tot[f"{role}_n"], e.reindex(tot.index).fillna(0), role)
-        k, prior = ROLE[role]
-        per_g = tot[f"{role}_n"] / tot["g"].clip(lower=1)
-        tot[f"{role}_imp"] = (tot[f"{role}_val"] - prior) * per_g
+        tot[f"{role}_val"], tot[f"{role}_imp"] = value_impact(tot[f"{role}_n"], e.reindex(tot.index).fillna(0), tot["g"], role)
     tot = tot.reset_index()
     return tot
 
