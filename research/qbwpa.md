@@ -86,6 +86,22 @@ So `qbwpa.pregame_margins` uses the season-ahead backtest's blend where it exist
 stored pre-kickoff forecast this season. Where neither exists, it falls back to the closing line, which covers
 2009 to 2011 through the cached nflverse schedule. The blend and the line agree closely (correlation 0.92).
 
+The forecast has one part that doesn't belong, though: the starting quarterbacks. The game model adds about 12 points
+of spread for each 1.0 of rating gap between the two starters (`d_qb_val`), plus about 14 for each starter's gap to
+his team's usual one (`d_qb_delta`). The win probability model never sees who's playing quarterback, but it sees that
+forecast. So a quarterback was graded against an expectation that already counted his own rating, and a highly rated
+one was charged for it. `qbwpa.qb_term` is that part of each forecast, using the live linear model's weights for every
+season. The pipeline and `build.py` subtract it, which leaves team strength in and puts the same quarterback on both
+sides.
+
+Rerun since 2009 both ways (December 21, 2026), most quarterbacks barely moved. Quarterback-season rates with 300 or
+more plays correlate 0.98, and careers with 3,000 or more correlate 0.99. The charge grew with a quarterback's own
+rating (correlation 0.59 across seasons). Patrick Mahomes had been losing about 0.11 points per play and Peyton Manning
+0.08. Within a career, each 0.1 rise in rating added about 0.03 points per play to the charge, so a quarterback who
+improved was graded against a rising bar. Josh Allen got a small credit in 2018, when he was rated below average, and
+was charged about 0.1 in 2025 and 2026. Team strength stays in: also dropping it (a pick'em start) moves career ranks
+a lot (rank correlation 0.83), which would credit quarterbacks for their defenses and rosters.
+
 ## Reading the numbers
 
 Win probability runs from 0 to 1, so +0.15 means the quarterback added 15 percentage points of one win.
@@ -108,6 +124,8 @@ WPA is.
 
 ## 2026 through December 20
 
+This table and the career leaders below came from the full forecast, before the quarterback part was taken out.
+
 | Quarterback | Team | Plays | qbWPA (points) | Per play | Steady per play |
 |---|---|---|---|---|---|
 | Josh Allen | BUF | 549 | +287 | +0.52 | +0.25 |
@@ -123,7 +141,8 @@ Drew Lock's 105 plays average +0.92, the best raw rate this season, but four tou
 His steady rate is +0.20, near the middle.
 
 Since 2009, among quarterbacks with 3,000 or more plays, Joe Burrow and Patrick Mahomes lead at +0.41 per play. Derek
-Carr is next at +0.37. Blake Bortles is last at -0.04.
+Carr is next at +0.37. Blake Bortles is last at -0.04. With the quarterback part out, Mahomes leads at +0.51 and
+Burrow is next at +0.49.
 
 ## How to run it
 
