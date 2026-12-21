@@ -121,7 +121,10 @@ function wpChart(el, G) {
 }
 
 function swingsHTML(G) {
-  const top = G.plays.filter((p) => isNum(p.dwp)).sort((a, b) => Math.abs(b.dwp) - Math.abs(a.dwp)).slice(0, 5);
+  // the five biggest changes, listed in the order they happened
+  const top = G.plays.map((p, i) => [p, i]).filter(([p]) => isNum(p.dwp))
+    .sort((a, b) => Math.abs(b[0].dwp) - Math.abs(a[0].dwp)).slice(0, 5)
+    .sort((a, b) => a[1] - b[1]).map(([p]) => p);
   if (!top.length) return `<p class="faint small">Nothing yet.</p>`;
   return `<ol class="swings">${top.map((p) => {
     const t = p.dwp > 0 ? G.home : G.away;
