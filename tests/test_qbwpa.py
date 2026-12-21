@@ -235,3 +235,24 @@ def test_qb_term_is_the_forecasts_quarterback_part():
     assert t.loc["1"] == pytest.approx(12.0 * 0.20 + 14.0 * 0.10)
     # a game without a listed starter gets the prior rating and no gap, the way the game model fills it
     assert t.loc["2"] == pytest.approx(12.0 * (0.10 - qb.PRIOR) + 14.0 * 0.02)
+
+
+def test_targets_credit_the_receiver_with_the_play_the_way_a_quarterback_is_measured():
+    W = pd.DataFrame({"event_id": ["g1"] * 7, "i": range(7), "season": 2026, "off": "1",
+                      "wp": [0.50, 0.50, 0.50, 0.40, 0.50, 0.50, 0.60],
+                      "wp_after": [0.55, 0.45, 0.70, 0.60, 0.40, 0.52, 0.57],
+                      "wp_go": [np.nan, np.nan, np.nan, 0.45, np.nan, np.nan, np.nan],
+                      "after_kind": ["play", "play", "play", "play", "half_end", "play", "play"]})
+    P = pd.DataFrame({"event_id": ["g1"] * 7, "i": range(7),
+                      "kind": ["pass", "pass", "pass", "pass", "pass", "rush", "pass"],
+                      "target_id": ["r1", None, "r1", "r2", "r1", None, "r2"],
+                      "sack": [False, True, False, False, False, False, False],
+                      "no_play": [False, False, True, False, False, False, False]})
+    t = Q.targets(W, P)
+    # the sack, the play a flag wiped out, the snap cut off by halftime, and the run don't count
+    assert t["i"].tolist() == [0, 3, 6]
+    # the 4th-down catch is measured from the chance of going for it
+    assert t["wpa"].tolist() == pytest.approx([0.05, 0.15, -0.03])
+    s = Q.summarize_targets(t, league=0.01).set_index("target_id")
+    assert s.loc["r2", "targets"] == 2 and s.loc["r2", "wpa"] == pytest.approx(0.12)
+    assert s.loc["r1", "per_target_steady"] == pytest.approx((0.05 + Q.K_STEADY_TGT * 0.01) / (1 + Q.K_STEADY_TGT))

@@ -809,10 +809,10 @@ CARDS = [
                 "75 percent, since the line shares the blame. Handoffs, kneels, and teammates' fouls count zero. On 4th "
                 "down, the play is measured from the chance of going for it, so the coach's call doesn't count. The "
                 "pregame forecast keeps team strength but puts the same quarterback on both sides, so a starter isn't "
-                "charged for his own rating. The steadied rate adds 1,700 plays at the league average."),
+                "charged for his own rating. The steadied rate adds 1,000 plays at the league average."),
      "inputs": "Every NFL play with a down since 2009, with the in-game win probability model and each game's pregame forecast.",
      "perf": perf_none("A measure of what happened, not a forecast. One season's rate is mostly noise: two random "
-                       "halves of a quarterback's season correlate 0.16."),
+                       "halves of a quarterback's season correlate 0.23."),
      "eval": None,
      "limits": ("Win probability moves less in lopsided games, so quarterbacks whose teams win big get less per play. A "
                 "receiver's lost fumble after a catch counts against the quarterback. The win probability model was "
@@ -822,7 +822,27 @@ CARDS = [
      "changes": [("new", "2026-12-21", NFL, "First release."),
                  ("minor", "2026-12-21", NFL, "The pregame forecast leaves out both starting quarterbacks' ratings. "
                   "It used to count them, so a highly rated quarterback was graded against his own rating, about 0.1 "
-                  "wins per 100 plays for the best.")]},
+                  "wins per 100 plays for the best."),
+                 ("minor", "2026-12-21", NFL, "The steadied rate adds 1,000 plays, down from 1,700. Without the "
+                  "quarterbacks' ratings in the forecast, a quarterback's rate repeats more, so it needs less padding.")]},
+
+    {"id": "receiver_wpa", "group": "players", "leagues": NFL, "name": "Receiver win probability added",
+     "purpose": "How much the passes thrown to each player moved the team's chance to win, added up by season and career.",
+     "method": ("The change in win probability on each pass thrown to the player, measured the same way as qbWPA and "
+                "from the same quarterback-neutral pregame forecast. On 4th down, it's measured from the chance of going "
+                "for it. The passer has the same plays in qbWPA, the way Value shares a pass. Sacks, plays a penalty "
+                "wiped out, and the last snap of a half don't count. The steadied rate adds 200 targets at "
+                "the league average."),
+     "inputs": "Every NFL pass with a named target since 2009, with the in-game win probability model.",
+     "perf": perf_none("A measure of what happened, not a forecast. Two random halves of a receiver's season correlate "
+                       "0.17, so a rate takes about 200 targets before it's half signal. Expected points per target "
+                       "repeats more (0.28)."),
+     "eval": None,
+     "limits": ("A receiver can't control where the ball goes or when, so a few late targets in close games decide most "
+                "of a season. Incompletions count against the receiver even when the throw was off."),
+     "deps": ["wp", "ep"],
+     "trained": ("data", "recomputed with every update"),
+     "changes": [("new", "2026-12-21", NFL, "First release.")]},
 
     {"id": "defender_epa", "group": "players", "leagues": ALL, "name": "Defender EPA",
      "purpose": "Which defenders make the most valuable plays, in EPA per game and points per game above replacement.",

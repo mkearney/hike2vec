@@ -491,9 +491,10 @@ def plays(P: pd.DataFrame, games: pd.DataFrame, pre: pd.Series | None = None, mo
 
 
 # Plays of league-average weight in the steadied rate (per_play_steady). Within a season, a quarterback's rate in one
-# random half of his games correlates only 0.16 with the other half (about 300 plays each), so a rate needs about
-# 1,700 plays before it's half signal and half noise. A full season (about 600 plays) is about a quarter signal.
-K_STEADY = 1700
+# random half of his games correlates only 0.23 with the other half (about 280 plays each), so a rate needs about
+# 1,000 plays before it's half signal and half noise. A full season (about 600 plays) is a bit under 40 percent signal.
+# (It was 1,700 before the pregame forecast dropped the quarterbacks' ratings, when the halves correlated 0.16.)
+K_STEADY = 1000
 
 
 def summarize(q: pd.DataFrame, by=("qb_id",), league: float | None = None) -> pd.DataFrame:
@@ -520,4 +521,37 @@ def summarize(q: pd.DataFrame, by=("qb_id",), league: float | None = None) -> pd
     out["qbwpa_pts"] = 100 * out["qbwpa"]
     out["per_play_pts"] = 100 * out["per_play"]
     out["per_play_steady_pts"] = 100 * out["per_play_steady"]
+    return out
+
+
+# Targets of league-average weight in a receiver's steadied rate. A receiver's WPA per target in one random half of
+# his season's games correlates 0.17 with the other half, so a rate needs about 210 targets before it's half signal
+# (research/player_wpa.md). A season of 100 targets is about a third signal.
+K_STEADY_TGT = 200
+
+
+def targets(W: pd.DataFrame, P: pd.DataFrame) -> pd.DataFrame:
+    """Receiver WPA: one row per pass thrown to a player (``target_id``), from ``plays``' output ``W``, with the win
+    probability change measured the way a quarterback's is (from the chance of going for it on 4th down). The passer
+    has the same play in qbWPA, the way Value shares a pass. Sacks, plays a penalty wiped out, and plays cut off by
+    the end of a half are left out."""
+    t = W.merge(P[["event_id", "i", "kind", "target_id", "sack", "no_play"]], on=["event_id", "i"], how="left",
+                validate="one_to_one")
+    ok = ((t["kind"] == "pass") & t["target_id"].notna() & ~t["sack"].fillna(False).astype(bool)
+          & ~t["no_play"].fillna(False).astype(bool) & ~t["after_kind"].isin(["half_end", "period_end", "gap"]))
+    t = t[ok]
+    base = np.where(t["wp_go"].notna(), t["wp_go"], t["wp"])
+    return pd.DataFrame({"event_id": t["event_id"].to_numpy(), "i": t["i"].to_numpy(), "season": t["season"].to_numpy(),
+                         "off": t["off"].astype(str).to_numpy(), "target_id": t["target_id"].astype(str).to_numpy(),
+                         "wpa": (t["wp_after"] - base).to_numpy()})
+
+
+def summarize_targets(t: pd.DataFrame, by=("target_id",), league: float | None = None) -> pd.DataFrame:
+    """Totals and rates over each group's targets (``targets``' output): ``targets``, ``wpa`` (the sum),
+    ``per_target``, and ``per_target_steady``, which adds ``K_STEADY_TGT`` targets at the league rate (``league``, by
+    default the average over ``t``) before dividing."""
+    out = t.groupby(list(by)).agg(targets=("wpa", "size"), wpa=("wpa", "sum")).reset_index()
+    out["per_target"] = out["wpa"] / out["targets"]
+    lg = t["wpa"].mean() if league is None else league
+    out["per_target_steady"] = (out["wpa"] + K_STEADY_TGT * lg) / (out["targets"] + K_STEADY_TGT)
     return out

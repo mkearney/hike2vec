@@ -111,10 +111,11 @@ Zero isn't average. The average qualifying play is worth +0.16 points, so a quar
 rate totals about +80.
 
 A rate needs a lot of plays. Split a quarterback's games within one season in half at random, and the two halves'
-rates correlate only 0.16 (about 300 plays a half, 473 seasons with 400 or more plays). At that rate it takes about
-1,700 plays before a rate is half signal, and a full season of about 600 plays is about a quarter signal. A few big
+rates correlate only 0.23 (about 280 plays a half, seasons with 400 or more plays). At that rate it takes about 1,000
+plays before a rate is half signal, and a full season of about 600 plays is a bit under 40 percent signal. A few big
 plays late in close games decide most of a small sample. So `summarize` also gives `per_play_steady`, which adds
-1,700 plays at the league rate before dividing (`qbwpa.K_STEADY`). Over whole careers it's steadier: split each
+1,000 plays at the league rate before dividing (`qbwpa.K_STEADY`). Before the forecast dropped the quarterbacks'
+ratings (below), the halves correlated 0.16 and the padding was 1,700 plays. Over whole careers it's steadier: split each
 quarterback's games in half at random, and the halves correlate 0.57 (68 quarterbacks with 60 or more games).
 
 There are three other gaps. A play moves win probability less when the game is lopsided, so quarterbacks whose teams

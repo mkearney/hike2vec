@@ -2,7 +2,8 @@
 
 Written 2026-12-21. qbWPA (`hike2vec/qbwpa.py`) gives quarterbacks credit for the change in win probability on the
 plays they control. This study hands the same changes to everyone else the play-by-play names, then checks whether a
-player's number repeats. The scripts are in `research/player_wpa/`. Nothing here is on the site.
+player's number repeats. The scripts are in `research/player_wpa/`. Of the new roles, only receivers' WPA went on
+the site.
 
 ## How plays are credited
 
@@ -50,12 +51,12 @@ weights for the moment. Defenders' WPA follows their EPA even more closely (0.87
 credited plays. It adds little to Defender EPA. Punters are the exception (0.47), since a punt's value in win
 probability depends on the score and clock more than its value in expected points does.
 
-## The quarterbacks' steadied rate is now too strong
+## The quarterbacks' steadied rate was too strong
 
 Taking the quarterbacks' own ratings out of the forecast made qbWPA steadier. With the same split, the season split-half
 correlation rose from 0.16 to 0.23 at about 284 plays a half. That moves the plays needed for half signal from about
-1,500 to about 960. The site still pads each rate with 1,700 league-average plays (`qbwpa.K_STEADY`), set before the
-change, so it now pulls rates toward average harder than the data says. A value near 1,000 would match.
+1,500 to about 960. The site padded each rate with 1,700 league-average plays (`qbwpa.K_STEADY`), set before the
+change, so it pulled rates toward average harder than the data says. It now uses 1,000.
 
 ## Leaders, this season and career
 
@@ -78,9 +79,9 @@ that average, not by total. Kickoffs have no down, so they aren't graded, and ki
 
 ## What to put on the site
 
-Receivers' WPA could go on the WR/TE tab and player pages next to Value, with a steadied rate padded by about 210
-targets. Defenders' WPA would mostly repeat Defender EPA. Runners' and kickers' WPA shouldn't be shown as a measure of
-skill. At most, it could be a plain record of what happened. Separately, `qbwpa.K_STEADY` should drop to about 1,000.
+Receivers' WPA is now on the WR/TE tab and on player pages next to Value (`qbwpa.targets`), with a steadied rate
+padded by 200 targets (`qbwpa.K_STEADY_TGT`). Defenders' WPA would mostly repeat Defender EPA. Runners' and kickers' WPA shouldn't be shown as a measure of
+skill. At most, it could be a plain record of what happened.
 
 ## How to run it
 
