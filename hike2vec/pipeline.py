@@ -507,7 +507,8 @@ def run(mode: str = "daily"):
         meta = {**bm, "n_train": int(len(done)), "trained": str(today())}
         model.save_live(M, meta)
         model_cards.stamp("game_models")
-    # in-game win probability: the live game page runs it in the browser, with expected points
+    # in-game win probability: the live game page runs it in the browser, with expected points (a refit EP model
+    # leaves it not ready, since EP is one of its inputs)
     if mode in ("train", "backtest", "all") or not winprob.ready():
         log("  in-game win probability")
         winprob.train(P, G, ep_model, run_backtest=mode in ("backtest", "all"))
