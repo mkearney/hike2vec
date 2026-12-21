@@ -261,9 +261,10 @@ def shared_names(parsed: list, Rg: dict, box: pd.DataFrame) -> dict[tuple, str]:
 def credits(plays: pd.DataFrame, box: pd.DataFrame, extra: pd.DataFrame | None = None,
             offense: pd.DataFrame | None = None) -> pd.DataFrame:
     """One row per credited defender per play: event, season, team (the defense), athlete, role, share, the play's
-    defensive value, and whether a tackle counted as a play made. The value is what this offense usually gets on a
-    play of this kind (the league average that season plus the offense's adjusted EPA per play, from `offense`:
-    season, team, epa_o) minus what it got, so stopping a good offense is worth more than stopping a bad one."""
+    defensive value, whether a tackle counted as a play made, and the play's index ("i"). The value is what this
+    offense usually gets on a play of this kind (the league average that season plus the offense's adjusted EPA per
+    play, from `offense`: season, team, epa_o) minus what it got, so stopping a good offense is worth more than
+    stopping a bad one."""
     o = offense_plays(plays)
     o = o[o["def"].notna() & o["epa"].notna()].copy()
     lg = o.groupby(["season", "kind"])["epa"].transform("mean")
@@ -277,7 +278,7 @@ def credits(plays: pd.DataFrame, box: pd.DataFrame, extra: pd.DataFrame | None =
     for e, t, n, a in box[["event_id", "team_id", "name", "athlete_id"]].itertuples(index=False):
         Rg.setdefault((str(e), str(t)), Roster()).add(n, str(a))
     fn = college_credits if COLLEGE else nfl_credits
-    cols = ["event_id", "season", "def", "text", "sack", "interception", "dval", "success", "yds", "kind"]
+    cols = ["event_id", "season", "def", "text", "sack", "interception", "dval", "success", "yds", "kind", "i"]
     parsed = [(r, fn(r[3] or "", bool(r[4]), bool(r[5]))) for r in o[cols].itertuples(index=False, name=None)]
     shared = shared_names([(r[0], r[1], r[2], cr) for r, cr in parsed if cr], Rg, box)
 
@@ -290,7 +291,7 @@ def credits(plays: pd.DataFrame, box: pd.DataFrame, extra: pd.DataFrame | None =
         return a or _find(ros, n)
 
     rows = []
-    for (ev, season, dteam, text, sack, intc, dval, success, yds, kind), cr in parsed:
+    for (ev, season, dteam, text, sack, intc, dval, success, yds, kind, i), cr in parsed:
         if not cr:
             continue
         ros = R.get((int(season), str(dteam)))
@@ -308,8 +309,9 @@ def credits(plays: pd.DataFrame, box: pd.DataFrame, extra: pd.DataFrame | None =
             if (a, role) in seen:
                 continue
             seen.add((a, role))
-            rows.append((ev, int(season), str(dteam), a, role, 1.0 / n_by_role[role], float(dval), bool(made), kind))
-    return pd.DataFrame(rows, columns=["event_id", "season", "team_id", "athlete_id", "role", "share", "dval", "made", "kind"])
+            rows.append((ev, int(season), str(dteam), a, role, 1.0 / n_by_role[role], float(dval), bool(made), kind, i))
+    return pd.DataFrame(rows, columns=["event_id", "season", "team_id", "athlete_id", "role", "share", "dval", "made", "kind",
+                                       "i"])
 
 
 # ------------------------------------------------------------------ season values
