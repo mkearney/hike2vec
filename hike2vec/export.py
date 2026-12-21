@@ -728,13 +728,16 @@ def _qbwpa(st) -> dict | None:
     ("team"), this season ("now", steadied toward this season's league rate), and career ("career", steadied toward
     the rate over all seasons). "lg" is this season's league rate per qualifying play. NFL only; None in college or
     when it can't be computed. The whole history is graded every run (about 15 seconds), since the 4th-down baseline
-    learns conversion rates from every season."""
+    learns conversion rates from every season. Each game's pregame forecast leaves out the starting quarterbacks'
+    ratings (qbwpa.qb_term), so a quarterback isn't charged for his own."""
     if COLLEGE:
         return None
     from . import qbwpa
     try:
-        P = st["P"]
-        Q = qbwpa.plays(P[P["season"] >= qbwpa.FIRST_SEASON], st["G"])
+        P, G = st["P"], st["G"]
+        lin = st["M"]["linear"]
+        pre = qbwpa.pregame_margins(G) - qbwpa.qb_term(G, st["qbp"], dict(zip(lin.names(), lin.coef)))
+        Q = qbwpa.plays(P[P["season"] >= qbwpa.FIRST_SEASON], G, pre=pre)
     except Exception as e:   # extra: a missing model or a parse failure shouldn't stop the ratings from publishing
         log(f"  qbWPA skipped: {e!r}")
         return None

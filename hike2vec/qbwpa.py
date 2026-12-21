@@ -27,7 +27,9 @@ also reports both numbers times 100 (points).
 
 Win probability comes from the fitted in-game model (winprob.py), so a season's numbers are in-sample, the way public
 WPA usually is. The pregame forecast it needs is the season-ahead backtest's blend for past seasons, the stored
-pre-kickoff forecast this season, and the closing line where neither exists (``pregame_margins``).
+pre-kickoff forecast this season, and the closing line where neither exists (``pregame_margins``). Callers should
+take out the part that comes from the two starting quarterbacks (``qb_term``), so a quarterback isn't graded against
+his own rating.
 """
 from __future__ import annotations
 
@@ -220,6 +222,32 @@ def pregame_margins(games: pd.DataFrame) -> pd.Series:
         s = pd.Series(s["spread_line"].to_numpy(float), index=s["espn"].astype("int64").astype(str))
         out = out.fillna(s[~s.index.duplicated()].reindex(out.index))
     return out.fillna(0.0)
+
+
+def qb_term(games: pd.DataFrame, qbp: pd.DataFrame, coef: dict | None = None) -> pd.Series:
+    """The part of each game's pregame margin (home team's view) that comes from its two starting quarterbacks: the
+    linear game model's weights on the gap in their ratings (``d_qb_val``) and in each starter's gap to his team's
+    usual one (``d_qb_delta``). ``qbp`` is qb.pregame's table (event_id, team, qb_val, qb_delta). ``coef`` maps the
+    linear model's input names to weights; by default, the live model's. Its weights stand in for every season's,
+    including the closing lines used before 2012.
+
+    Subtracting this from ``pregame_margins`` gives a forecast with the same quarterback on both sides. A game's
+    changes add up to its result minus the chance before kickoff, so with the full forecast a quarterback is graded
+    against an expectation that already counts his own rating, and a highly rated one is charged for it."""
+    if coef is None:
+        from .model import load_live
+        lin = load_live()[0]["linear"]
+        coef = dict(zip(lin.names(), lin.coef))
+    q = qbp.assign(event_id=qbp["event_id"].astype(str), team=qbp["team"].astype(str)).drop_duplicates(["event_id", "team"])
+    q = q.set_index(["event_id", "team"])
+    ids = games["event_id"].astype(str)
+    out = pd.Series(0.0, index=ids.to_numpy())
+    for c, w in (("qb_val", coef.get("d_qb_val", 0.0)), ("qb_delta", coef.get("d_qb_delta", 0.0))):
+        fill = qb.PRIOR if c == "qb_val" else 0.0
+        h = q[c].reindex(pd.MultiIndex.from_arrays([ids, games["home_id"].astype(str)])).fillna(fill).to_numpy(float)
+        a = q[c].reindex(pd.MultiIndex.from_arrays([ids, games["away_id"].astype(str)])).fillna(fill).to_numpy(float)
+        out += w * (h - a)
+    return out
 
 
 def win_probability(P: pd.DataFrame, games: pd.DataFrame, pre: pd.Series | None = None, model=None,

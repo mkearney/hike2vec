@@ -224,3 +224,14 @@ def test_fourth_down_plays_are_measured_from_going_for_it(fitted):
     assert sneak["base"] == sneak["wp_go"] and sneak["qbwpa"] == pytest.approx(sneak["wp_after"] - sneak["wp_go"])
     assert sneak["wp_go"] > sneak["wp"]                     # 4th and 1 near midfield: going is worth more than average
     assert 0 < sneak["qbwpa"] < sneak["dwp"]
+
+
+def test_qb_term_is_the_forecasts_quarterback_part():
+    from hike2vec import qb
+    games = pd.DataFrame({"event_id": [1, 2], "home_id": ["10", "30"], "away_id": ["20", "40"]})
+    qbp = pd.DataFrame({"event_id": ["1", "1", "2"], "team": ["10", "20", "30"],
+                        "qb_val": [0.15, -0.05, 0.10], "qb_delta": [0.0, -0.10, 0.02]})
+    t = Q.qb_term(games, qbp, {"d_qb_val": 12.0, "d_qb_delta": 14.0, "d_elo": 0.03})
+    assert t.loc["1"] == pytest.approx(12.0 * 0.20 + 14.0 * 0.10)
+    # a game without a listed starter gets the prior rating and no gap, the way the game model fills it
+    assert t.loc["2"] == pytest.approx(12.0 * (0.10 - qb.PRIOR) + 14.0 * 0.02)

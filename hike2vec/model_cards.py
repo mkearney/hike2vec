@@ -808,7 +808,8 @@ CARDS = [
                 "play. Passes, scrambles, designed runs, and the defensive fouls they draw count in full. Sacks count "
                 "75 percent, since the line shares the blame. Handoffs, kneels, and teammates' fouls count zero. On 4th "
                 "down, the play is measured from the chance of going for it, so the coach's call doesn't count. The "
-                "steadied rate adds 1,700 plays at the league average."),
+                "pregame forecast keeps team strength but puts the same quarterback on both sides, so a starter isn't "
+                "charged for his own rating. The steadied rate adds 1,700 plays at the league average."),
      "inputs": "Every NFL play with a down since 2009, with the in-game win probability model and each game's pregame forecast.",
      "perf": perf_none("A measure of what happened, not a forecast. One season's rate is mostly noise: two random "
                        "halves of a quarterback's season correlate 0.16."),
@@ -818,7 +819,10 @@ CARDS = [
                 "fit on the seasons it grades."),
      "deps": ["wp", "ep"],
      "trained": ("data", "recomputed with every update"),
-     "changes": [("new", "2026-12-21", NFL, "First release.")]},
+     "changes": [("new", "2026-12-21", NFL, "First release."),
+                 ("minor", "2026-12-21", NFL, "The pregame forecast leaves out both starting quarterbacks' ratings. "
+                  "It used to count them, so a highly rated quarterback was graded against his own rating, about 0.1 "
+                  "wins per 100 plays for the best.")]},
 
     {"id": "defender_epa", "group": "players", "leagues": ALL, "name": "Defender EPA",
      "purpose": "Which defenders make the most valuable plays, in EPA per game and points per game above replacement.",
