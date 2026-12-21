@@ -104,8 +104,11 @@ async function viewTeam(slug) {
   }
   const qbNote = t.qb ? `<div class="qb-strip"><span class="k">Quarterback</span><b>${esc(t.qb)}</b><span class="num" title="EPA per dropback vs an average starter">${sgn(t.qb_val, 3)} EPA/db</span>${Math.abs(t.qb_pts || 0) >= 0.3 ? `<span class="num" title="Points per game vs the team's recent starters">${sgn(t.qb_pts)} pts vs recent starters</span>` : ""}${qbBits.join("")}</div>` : "";
   const sched = d.schedule.map((g) => gameLine(g, name)).join("");
-  const pl = d.players.filter((p) => (p.db_n || 0) + (p.rush_n || 0) + (p.tgt_n || 0) >= 10).slice(0, 14).map((p) => {
-    const best = ["db", "rush", "tgt"].filter((k) => p[k + "_n"]).sort((a, b) => (p[b + "_imp"] ?? -9) - (p[a + "_imp"] ?? -9))[0];
+  // a player's main role is the one with the most Impact; the list runs from the most Impact down
+  const mainRole = (p) => ["db", "rush", "tgt"].filter((k) => p[k + "_n"]).sort((a, b) => (p[b + "_imp"] ?? -9) - (p[a + "_imp"] ?? -9))[0];
+  const pl = d.players.filter((p) => (p.db_n || 0) + (p.rush_n || 0) + (p.tgt_n || 0) >= 10)
+    .sort((a, b) => (b[mainRole(b) + "_imp"] ?? -9) - (a[mainRole(a) + "_imp"] ?? -9)).slice(0, 14).map((p) => {
+    const best = mainRole(p);
     const role = { db: "dropbacks", rush: "runs", tgt: "targets" }[best];
     return `<tr><td class="l">${playerLink(p, slug)}</td><td class="faint">${esc(p.pos || "")}</td><td class="num">${p[best + "_n"]} ${role}</td>
         <td class="num">${sgn(p[best + "_val"], 3)}</td><td class="num"><b>${sgn(p[best + "_imp"], 2)}</b></td></tr>`;

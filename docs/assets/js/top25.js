@@ -13,7 +13,7 @@ const day = (s) => {
     .toLocaleDateString("en-US", { timeZone: "America/Detroit", month: "short", day: "numeric", year: "numeric" }) : "";
 };
 const rec = (t) => `${t.w}-${t.l}${t.t ? "-" + t.t : ""}`;
-// last week's rank: each team's next-to-last power in power_history.json (the last is now), ranked like ratings.json
+// last week's rank for older ratings.json files: each team's next-to-last power in power_history.json (the last is now), ranked like ratings.json
 async function lastWeek() {
   const h = await fetch("../data/power_history.json", { cache: "no-cache" }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
   const prev = Object.entries((h && h.teams) || {}).filter(([, w]) => w.length > 1).map(([team, w]) => [team, w[w.length - 2][1]]);
@@ -29,10 +29,9 @@ const row = (t, was) => `<a class="t25-row" href="../team/${esc(t.slug || slugif
   + `<span class="nm"><span>${esc(t.team)}</span>${mv(t, was)}</span><span class="rec">${rec(t)}</span><b class="pw">${sgn(t.power)}</b></a>`;
 
 try {
-  const [r, prev] = await Promise.all([
-    fetch("../data/ratings.json", { cache: "no-cache" }).then((x) => (x.ok ? x.json() : Promise.reject(new Error(`HTTP ${x.status}`)))),
-    lastWeek(),
-  ]);
+  const r = await fetch("../data/ratings.json", { cache: "no-cache" }).then((x) => (x.ok ? x.json() : Promise.reject(new Error(`HTTP ${x.status}`))));
+  // last week's rank comes with the ratings (rank_prev, the same one the Ratings page shows); older files lack it
+  const prev = r.teams.some((t) => t.rank_prev != null) ? Object.fromEntries(r.teams.map((t) => [t.team, t.rank_prev])) : await lastWeek();
   const top = r.teams.slice().sort((a, b) => a.rank - b.rank).slice(0, 25);
   $(".stamp span:last-child", main).textContent = day(r.updated);
   main.insertAdjacentHTML("beforeend", `<div class="t25-head"><h1>Top 25</h1><span class="rec">W-L</span><span class="pw">Power</span></div>`

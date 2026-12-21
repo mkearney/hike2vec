@@ -91,11 +91,13 @@ async function viewGames(_, params) {
   const upWks = byWk(board);
   // start on the first week with a game still to play
   if (!upWks.some(([l]) => l === GF.wk)) GF.wk = (upWks.find(([, gs]) => gs.some((g) => !g.final)) || upWks[0] || [""])[0];
+  // a final, the way both sites list them: logos, the score with an en dash, the loser faded, and the favorite's
+  // chance before kickoff with a check when it won (as on the game cards)
   const resRow = (g) => {
     const won = g.home_pts > g.away_pts ? g.home : g.away_pts > g.home_pts ? g.away : null;
-    const pw = won === g.home ? g.p_home : 1 - g.p_home, hit = won && pw > 0.5;
-    return `<div class="res-row"><span class="faint small">${dateFmt(g.date).split(",")[0]}</span><span class="ellip">${teamLink(g.away)}</span>${!liveOK(g) ? `<span class="sc">${g.away_pts}–${g.home_pts}</span>` : `<a class="sc" href="${href("game", esc(g.id))}" title="Open the game: win probability and every play">${g.away_pts}–${g.home_pts}</a>`}<span class="ellip at-row">${g.neutral ? "" : AT}${teamLink(g.home)}</span>
-        <span class="r small pre ${hit ? "pos" : won ? "neg" : ""}" title="Forecast before kickoff (${esc(g.src)})">${won ? `${hit ? "✓" : "✗"} ${pct(pw)}` : "tie"}</span></div>`;
+    const fav = g.p_home >= 0.5 ? g.home : g.away, hit = won === fav;
+    return `<div class="res-row"><span class="faint small">${dateFmt(g.date).split(",")[0]}</span><span class="ellip${won === g.home ? " lost" : ""}">${teamLink(g.away)}</span>${!liveOK(g) ? `<span class="sc">${g.away_pts}–${g.home_pts}</span>` : `<a class="sc" href="${href("game", esc(g.id))}" title="Open the game: win probability and every play">${g.away_pts}–${g.home_pts}</a>`}<span class="ellip at-row${won === g.away ? " lost" : ""}">${g.neutral ? "" : AT}${teamLink(g.home)}</span>
+        <span class="r small pre ${hit ? "pos" : won ? "neg" : ""}" title="${esc(fav)}'s chance before kickoff (${esc(g.src)})">${won ? `${hit ? "✓" : "✗"} ${pct(Math.max(g.p_home, 1 - g.p_home))}` : "tie"}</span></div>`;
   };
   const resWks = byWk(d0.results.slice().reverse());
   if (!resWks.some(([l]) => l === GF.rwk)) GF.rwk = resWks.length ? resWks[0][0] : "";
@@ -103,11 +105,11 @@ async function viewGames(_, params) {
   const ln = s.lines;
   app.innerHTML = `
       <div class="page-head"><div><h1>Games</h1></div>${art("arc")}</div>
-      ${s.n ? `<div class="tiles"><div class="tile"><span class="k">Games graded</span><span class="v num">${s.n}</span><span class="r">${d0.season} season</span></div>
+      ${s.n ? `<div class="tiles"><div class="tile"><span class="k">Games graded</span><span class="v num">${s.n.toLocaleString()}</span><span class="r">${d0.season} season</span></div>
         <div class="tile"><span class="k">Picked the winner</span><span class="v num" title="Ties excluded">${pct(s.accuracy)}</span><span class="r"></span></div>
-        <div class="tile" title="Lower is better"><span class="k">Log loss</span><span class="v num">${fmt(s.log_loss, 3)}</span><span class="r">coin flip 0.693</span></div>
-        <div class="tile"><span class="k">Avg. miss</span><span class="v num">${fmt(s.mae)}</span><span class="r"></span></div>
-        ${ln ? `<div class="tile" title="Log loss, model vs closing line, over ${ln.n} games. Against the spread: share of picks that beat the line."><span class="k">vs closing line</span><span class="v num">${fmt(ln.model, 3)} / ${fmt(ln.line, 3)}</span><span class="r">Against the spread ${pct(ln.ats)}</span></div>` : ""}</div>` : ""}
+        <div class="tile"><span class="k">Average miss</span><span class="v num">${fmt(s.mae)}</span><span class="r">points</span></div>
+        <div class="tile" title="${ln ? `On the ${ln.n} games with a closing line: model ${fmt(ln.model, 3)}, line ${fmt(ln.line, 3)}. ` : ""}Lower is better."><span class="k">Log loss</span><span class="v num">${fmt(s.log_loss, 3)}</span><span class="r">${ln ? `line ${fmt(ln.line, 3)}` : "coin flip 0.693"}</span></div>
+        ${ln && isNum(ln.ats) ? `<div class="tile" title="The share of games where our forecast's side of the closing line covered, over ${ln.n} games"><span class="k">Against the spread</span><span class="v num">${pct(ln.ats)}</span><span class="r">closing lines</span></div>` : ""}</div>` : ""}
       ${CFB ? `<div class="controls" style="margin-top:20px">${confSelect("gconf", GF.conf, RATINGS.teams)}${seg("granked", [["1", "Ranked teams"], ["0", "All games"]], GF.ranked ? "1" : "0")}<input type="search" id="gq" placeholder="Find a team…" aria-label="Find a team" value="${esc(GF.q)}"></div>
 ` : ""}
       <div id="gwks" class="days" role="group" aria-label="Week"${CFB ? "" : ` style="margin-top:20px"`}></div>

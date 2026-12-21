@@ -12,6 +12,12 @@ const T25_LINK = `<a class="pill head-link t25-link" href="top25/" title="The to
 // every team's offense against its defense on one chart (epa.js)
 const EPA_LINK = `<a class="pill head-link" href="${href("epa")}" title="Every team's offense against its defense, in EPA per play"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 1.6v12.8M1.6 8h12.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity=".5"/><circle cx="11.7" cy="4.3" r="1.8" fill="currentColor"/><circle cx="4.5" cy="5.4" r="1.4" fill="currentColor"/><circle cx="10.6" cy="11.3" r="1.4" fill="currentColor"/><circle cx="4.3" cy="11.7" r="1.1" fill="currentColor"/></svg><span>EPA<span class="hide-sm"> chart</span></span></a>`;
 const R = { sort: "rank", dir: 1, view: "core", conf: CFB ? "FBS" : "", q: "" };
+// how far a team moved in the Power rank since last week (rank_prev), as on hoop2vec and the Top 25 page
+const mv = (t) => {
+  if (!isNum(t.rank_prev) || t.rank_prev === t.rank) return "";
+  const ch = t.rank_prev - t.rank;
+  return `<span class="mv ${ch > 0 ? "up" : "dn"}" title="Power rank change since last week">${ch > 0 ? "▲" : "▼"}${Math.abs(ch)}</span>`;
+};
 const SR = "Success rate compared with the league average. A play is a success when it adds expected points, and +0.020 means 2 percentage points above average.";
 const RVIEWS = {
   core: [["power", "Power", 1, false, `How many points this team would beat ${AVG} by on a neutral field. 0 is average.`, true],
@@ -64,7 +70,7 @@ function drawRatings() {
   const q = R.q.toLowerCase();
   const rows = all.filter((t) => inConf(t, R.conf) && (!q || (t.name + " " + t.abbr).toLowerCase().includes(q)));
   const cols = [
-    { k: "rank", label: "#", cls: "rankcol", asc: true, title: "Rank by Power.", fmt: (t) => `${t.rank}${isNum(t.trend) && Math.abs(t.trend) >= 0.5 ? `<span class="mv ${t.trend > 0 ? "up" : "dn"}" title="Power change this week">${t.trend > 0 ? "▲" : "▼"}${Math.abs(t.trend).toFixed(1)}</span>` : ""}` },
+    { k: "rank", label: "#", cls: "rankcol", asc: true, title: "Rank by Power.", fmt: (t) => `${t.rank}${mv(t)}` },
     { k: "team", label: "Team", cls: "l", asc: true, fmt: (t) => teamLink(t.team, t) },
     { k: "div", label: CFB ? "Conf" : "Div", cls: "l hide-sm faint", asc: true, title: CFB ? "Conference." : "Division." },
     { k: "w", label: "W-L", title: "Wins and losses.", fmt: (t) => `<span class="faint">${rec(t)}</span>`, val: (t) => t.w - t.l },
