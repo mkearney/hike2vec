@@ -28,7 +28,7 @@ from hike2vec import qbwpa as Q
      ("dropback", "off_penalty", "D.Brees")),
     ("(Shotgun) Penalty on IND, Delay of Game, declined.", (None, None, None)),
     ("(12:04) (Shotgun) L.Jackson right end to BLT 40 for 8 yards. PENALTY on CIN-B.Hill, Defensive Holding, 5 yards, "
-     "enforced at BLT 32 - No Play.", ("run", "def_penalty", "L.Jackson")),
+     "enforced at BLT 32 - No Play.", ("run", "def_penalty_other", "L.Jackson")),
     ("(Shotgun) J.Allen pass short left to S.Diggs for 9 yards.", (None, None, None)),      # no flag at all
 ])
 def test_penalty_reads_the_flag_and_the_play_it_wiped_out(text, want):
@@ -43,17 +43,6 @@ def test_lost_fumble_checks_who_recovered():
     assert Q.lost_fumble("J.Allen sacked. FUMBLES (R.Lopez), RECOVERED by ARZ-J.Jones at ARZ 29.", "BUF", "ARI")
     assert not Q.lost_fumble("K.Warner sacked. FUMBLES (A.Brown), recovered by ARZ-M.Gandy at ARZ 5.", "ARI", "PHI")
     assert not Q.lost_fumble("J.Brissett FUMBLES (Aborted) at IND 24, and recovers at IND 24.", "IND", "HOU")
-
-
-def test_after_flips_for_the_other_team_and_ends_with_the_result():
-    ev = ["a", "a", "a", "a", "b", "b"]
-    off = ["h", "h", "v", "v", "x", "y"]
-    q = [1, 2, 3, 4, 3, 4]
-    wp = np.array([0.5, 0.6, 0.3, 0.2, 0.5, 0.5])
-    won = [1, 1, 0, 0, np.nan, np.nan]
-    out, half_end = Q.after(ev, off, q, wp, won)
-    assert out.tolist() == pytest.approx([0.6, 0.7, 0.2, 0.0, 0.5, 0.5])   # tie: 0.5 after the last play
-    assert half_end.tolist() == [False, True, False, False, False, False]
 
 
 def _plays():
@@ -98,9 +87,9 @@ def test_classify_names_the_quarterback_and_the_play_type():
 
 def test_weights_follow_the_plan():
     w = Q.WEIGHTS
-    assert w["pass"] == w["scramble"] == w["run"] == w["def_penalty"] == 1.0
+    assert w["pass"] == w["scramble"] == w["run"] == w["def_penalty"] == w["def_penalty_other"] == 1.0
     assert 0 < w["sack"] < 1 and w["sack_fumble"] == w["sack"]
-    assert w["presnap"] == w["kneel"] == w["spike"] == w["half_end"] == w["other"] == 0.0
+    assert w["presnap"] == w["kneel"] == w["spike"] == w["half_end"] == w["period_end"] == w["gap"] == w["other"] == 0.0
 
 
 def test_summarize_counts_only_plays_with_weight():
@@ -115,6 +104,8 @@ def test_summarize_counts_only_plays_with_weight():
     assert (s.loc["a", ["dropbacks", "sacks", "runs", "penalties"]].tolist() == [2, 1, 1, 1])
     g = Q.summarize(q, ["qb_id", "event_id"])
     assert "games" not in g and len(g) == 3
+    st = Q.summarize(q, league=0.01).set_index("qb_id")["per_play_steady"]
+    assert st["a"] == pytest.approx((0.06 + Q.K_STEADY * 0.01) / (4 + Q.K_STEADY))   # pulled hard toward the league
 
 
 def test_plays_end_to_end_with_the_fitted_model():
@@ -140,3 +131,96 @@ def test_plays_end_to_end_with_the_fitted_model():
     assert np.allclose(out["qbwpa"], out["w"] * out["dwp"])
     more = Q.plays(P, G, pre=pd.Series({"9": 3.0}), model=model, weights={"sack": 1.0, "off_penalty": 1.0})
     assert more["w"].iloc[8] == 1.0 and more["w"].iloc[n - 1] == 1.0 and more["w"].iloc[9] == 0.75
+
+
+@pytest.fixture(scope="module")
+def fitted():
+    from hike2vec import epa, winprob
+    model, ep_model = winprob.load(), epa.load_model()
+    if model is None or ep_model is None:
+        pytest.skip("no trained win probability model")
+    return model, ep_model
+
+
+def _game(rows, home_pts=24, away_pts=17):
+    """A made-up game from short row specs: KC (id 1) at home against DEN (id 2). Each row gives off, q, clock, down,
+    togo, yl100, kind, text, and the running score (hs, as) after it; P.Mahomes (id 15) is KC's passer."""
+    P = pd.DataFrame(rows)
+    n = len(P)
+    P["event_id"], P["i"], P["season"], P["home_id"] = "9", np.arange(n), 2026, "1"
+    P["half"] = np.where(P["q"] <= 2, 1, np.where(P["q"] <= 4, 2, 3))
+    from hike2vec import epa
+    P["hsec"] = epa.half_secs(P["q"], P["clock"])
+    P["hs_c"], P["as_c"] = P.pop("hs").astype(float), P.pop("as").astype(float)
+    ok = P["down"].between(1, 4)
+    P["ep"] = np.nan
+    P.loc[ok, "ep"] = epa.load_model().predict(epa._X(P.loc[ok, "down"], P.loc[ok, "togo"], P.loc[ok, "yl100"],
+                                                      P.loc[ok, "hsec"]))
+    P["pts_off"] = 0.0
+    for c in ("sack", "scramble", "kneel", "spike", "no_play"):
+        P[c] = False
+    mahomes = P["text"].str.startswith("P.Mahomes") & P["kind"].isin(["pass", "rush"])
+    for c, v in (("passer", "P.Mahomes"), ("passer_id", "15")):
+        P[c] = pd.array([v if m and k == "pass" else None for m, k in zip(mahomes, P["kind"])], dtype="string")
+    for c, v in (("rusher", "P.Mahomes"), ("rusher_id", "15")):
+        P[c] = pd.array([v if m and k == "rush" else None for m, k in zip(mahomes, P["kind"])], dtype="string")
+    P["off"] = P["off"].astype("string")
+    G = pd.DataFrame({"event_id": ["9"], "home_id": ["1"], "away_id": ["2"], "home_abbr": ["KC"], "away_abbr": ["DEN"],
+                      "neutral": [False], "home_pts": [home_pts], "away_pts": [away_pts]})
+    return P, G
+
+
+def _row(off, q, clock, down, togo, yl, kind, text, hs, as_):
+    return dict(off=off, q=q, clock=clock, down=down, togo=togo, yl100=yl, kind=kind, text=text, hs=hs, **{"as": as_})
+
+
+# KC drives, P.Mahomes throws a 20-yard touchdown, KC kicks off; DEN then has the ball
+DRIVE = [_row("1", 2, 600, 1, 10, 40, "pass", "P.Mahomes pass short right to T.Kelce for 20 yards.", 7, 7),
+         _row("1", 2, 560, 1, 10, 20, "pass", "P.Mahomes pass short left to X.Worthy for 20 yards, TOUCHDOWN. "
+              "H.Butker extra point is GOOD.", 14, 7)]
+KICK = _row("1", 2, 555, 0, 0, 65, "special", "H.Butker kicks 65 yards from KC 35 to end zone, Touchback.", 14, 7)
+ONSIDE = _row("1", 2, 555, 0, 0, 65, "special", "H.Butker kicks onside 12 yards from KC 35 to KC 47. RECOVERED by "
+              "KC-J.Watson.", 14, 7)
+AFTER_KICK = [_row("2", 2, 555, 1, 10, 75, "rush", "J.Williams up the middle to DEN 28 for 3 yards.", 14, 7),
+              _row("2", 3, 900, 1, 10, 75, "rush", "J.Williams up the middle to DEN 30 for 5 yards.", 14, 7)]
+AFTER_ONSIDE = [_row("1", 2, 555, 1, 10, 53, "pass", "P.Mahomes pass short left to T.Kelce for 8 yards.", 14, 7),
+                _row("2", 3, 900, 1, 10, 75, "rush", "J.Williams up the middle to DEN 30 for 5 yards.", 14, 7)]
+
+
+def test_a_touchdown_ends_at_the_average_kickoff_not_the_onside_recovery(fitted):
+    model, ep_model = fitted
+    a = Q.plays(*_game(DRIVE + [KICK] + AFTER_KICK), pre=pd.Series({"9": 0.0}), model=model, ep_model=ep_model)
+    b = Q.plays(*_game(DRIVE + [ONSIDE] + AFTER_ONSIDE), pre=pd.Series({"9": 0.0}), model=model, ep_model=ep_model)
+    td_a, td_b = a.set_index("i").loc[1], b.set_index("i").loc[1]
+    assert td_a["after_kind"] == td_b["after_kind"] == "kickoff"
+    # the onside recovery isn't the quarterback's (both games' average kickoff start is the 25: one touchback, and
+    # onside kicks don't count toward the average)
+    assert td_a["wp_after"] == pytest.approx(td_b["wp_after"])
+    assert td_a["qbwpa"] > 0
+
+
+def test_timeouts_after_the_whistle_and_overtime_coin_flips_dont_count(fitted):
+    model, ep_model = fitted
+    plays = [_row("1", 4, 30, 1, 10, 40, "pass", "P.Mahomes pass short right to T.Kelce for 5 yards.", 14, 14),
+             _row("1", 4, 25, 2, 5, 35, "pass", "P.Mahomes pass incomplete deep left to X.Worthy.", 14, 14),
+             _row("2", 5, 600, 1, 10, 75, "rush", "J.Williams up the middle to DEN 30 for 5 yards.", 14, 14)]
+    timeout = _row("1", 4, 25, -1, 0, 0, "other", "Timeout #1 by DEN at 00:25.", 14, 14)
+    pre = pd.Series({"9": 0.0})
+    a = Q.plays(*_game(plays, 20, 14), pre=pre, model=model, ep_model=ep_model)
+    b = Q.plays(*_game(plays[:1] + [timeout] + plays[1:], 20, 14), pre=pre, model=model, ep_model=ep_model)
+    assert a["wp_after"].iloc[0] == pytest.approx(b["wp_after"].iloc[0])
+    assert b["after_kind"].iloc[1] == "period_end" and b["w"].iloc[1] == 0 and b["qbwpa"].iloc[1] == 0
+
+
+def test_fourth_down_plays_are_measured_from_going_for_it(fitted):
+    model, ep_model = fitted
+    plays = [_row("1", 3, 400, 3, 6, 50, "pass", "P.Mahomes pass short right to T.Kelce for 5 yards.", 10, 10),
+             _row("1", 3, 360, 4, 1, 45, "pass", "P.Mahomes pass short right to T.Kelce for 2 yards.", 10, 10),
+             _row("1", 3, 330, 1, 10, 43, "pass", "P.Mahomes pass incomplete short left to X.Worthy.", 10, 10),
+             _row("2", 4, 100, 1, 10, 75, "rush", "J.Williams up the middle to DEN 30 for 5 yards.", 10, 17)]
+    out = Q.plays(*_game(plays, 10, 17), pre=pd.Series({"9": 0.0}), model=model, ep_model=ep_model).set_index("i")
+    assert out["wp_go"].isna().tolist() == [True, False, True, True]
+    sneak = out.loc[1]
+    assert sneak["base"] == sneak["wp_go"] and sneak["qbwpa"] == pytest.approx(sneak["wp_after"] - sneak["wp_go"])
+    assert sneak["wp_go"] > sneak["wp"]                     # 4th and 1 near midfield: going is worth more than average
+    assert 0 < sneak["qbwpa"] < sneak["dwp"]
