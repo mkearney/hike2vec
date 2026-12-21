@@ -3,15 +3,26 @@ game. For college football, also Division I membership (FBS or FCS, and the conf
 
 A game summary from ESPN is about 0.5 MB, mostly news, video and logos. Only what the models use is kept on disk
 (gzip JSON, about 20 KB a game): teams and score, venue, the box score, every play with its down, distance and field
-position, the closing line from pickcenter, and the injury report.
+position, wall-clock time, yards after catch and penalty details, the closing line from pickcenter, and the injury report.
 """
 from __future__ import annotations
 
 import datetime as dt
 from concurrent.futures import ThreadPoolExecutor
 
+import requests
+
 from .config import CFB_GROUPS, COLLEGE, ESPN_BASE, ESPN_SLUG, RAW, current_season, regular_weeks
 from .http import cached_json, get_json, read_gz, write_gz
+
+# The compact summary's format. 2 added each play's wall-clock time ("wc"), yards after catch ("yac") and ESPN's
+# penalty details ("pd"). A summary saved in an older format is fetched again (upgrade_summaries).
+COMPACT_VERSION = 2
+# ESPN has no wall-clock times before 2014 (yards after catch and penalty details start in 2025, NFL only), so
+# older seasons gain nothing from a refetch.
+UPGRADE_FROM = 2014
+# Old-format summaries fetched again per run, so the one-time upgrade of every season fits in a few daily runs.
+UPGRADE_PER_RUN = 2500
 
 # postseason week numbers on ESPN: 1 wild card, 2 divisional, 3 conference championships, 4 Pro Bowl, 5 Super Bowl
 POST_ROUND = {1: "Wild Card", 2: "Divisional", 3: "Conference", 5: "Super Bowl"}
@@ -149,6 +160,15 @@ def _compact(js: dict) -> dict:
         dteam = str((drv.get("team") or {}).get("id"))
         for p in drv.get("plays", []):
             s, e = p.get("start") or {}, p.get("end") or {}
+            extra = {}
+            if p.get("wallclock"):
+                extra["wc"] = p["wallclock"]
+            if p.get("yardsAfterCatch") is not None:
+                extra["yac"] = p["yardsAfterCatch"]
+            pen = p.get("penalty")
+            if pen:
+                extra["pd"] = {"type": (pen.get("type") or {}).get("text"), "yds": pen.get("yards"),
+                               "status": (pen.get("status") or {}).get("slug")}
             plays.append({"d": di, "dt": dteam, "dr": drv.get("result") or drv.get("displayResult"),
                           "seq": p.get("sequenceNumber"), "type": (p.get("type") or {}).get("id"),
                           "ttext": (p.get("type") or {}).get("text"), "text": p.get("text"),
@@ -157,7 +177,8 @@ def _compact(js: dict) -> dict:
                           "sv": p.get("scoreValue"), "yds": p.get("statYardage"), "pen": p.get("isPenalty"),
                           "to": p.get("isTurnover"),
                           "s": [s.get("down"), s.get("distance"), s.get("yardsToEndzone"), str((s.get("team") or {}).get("id"))],
-                          "e": [e.get("down"), e.get("distance"), e.get("yardsToEndzone"), str((e.get("team") or {}).get("id"))]})
+                          "e": [e.get("down"), e.get("distance"), e.get("yardsToEndzone"), str((e.get("team") or {}).get("id"))],
+                          **extra})
     line = {}
     for pc in js.get("pickcenter") or []:
         sp, ou = pc.get("spread"), pc.get("overUnder")
@@ -176,7 +197,7 @@ def _compact(js: dict) -> dict:
             a = i.get("athlete") or {}
             inj.append({"team": str((t.get("team") or {}).get("id")), "id": str(a.get("id")), "name": a.get("displayName"),
                         "pos": (a.get("position") or {}).get("abbreviation"), "status": i.get("status")})
-    return {"id": str(hdr.get("id") or comp.get("id")), "date": comp.get("date"), "neutral": comp.get("neutralSite"),
+    return {"cv": COMPACT_VERSION, "id": str(hdr.get("id") or comp.get("id")), "date": comp.get("date"), "neutral": comp.get("neutralSite"),
             "season": (hdr.get("season") or {}).get("year"), "stype": (hdr.get("season") or {}).get("type"),
             "week": hdr.get("week"), "teams": teams, "box_teams": bteams, "box_players": bplayers, "plays": plays,
             "line": line, "venue": {"name": v.get("fullName"), "city": (v.get("address") or {}).get("city"),
@@ -222,6 +243,43 @@ def fetch_summaries(events: list[dict], workers: int = 6) -> int:
             return 0
     with ThreadPoolExecutor(workers) as ex:
         n = sum(ex.map(one, todo))
+    return n
+
+
+def _upgraded_marker(season: int):
+    return RAW / "summaries" / str(season) / f".cv{COMPACT_VERSION}"
+
+
+def upgrade_summaries(season: int, budget: int, workers: int = 6) -> int:
+    """Fetch again, up to `budget` of them, the season's summaries saved in an older compact format, so old games gain
+    the play fields added since. Only the plays are replaced: for an old game ESPN now serves today's injury report,
+    and the box score and line stay as first saved. If ESPN now has fewer plays for a game than the copy on disk, or no
+    longer serves it, the old plays are kept. A marker file records a season with none left, so later runs skip the
+    scan. Returns how many summaries were fetched."""
+    sdir = RAW / "summaries" / str(season)
+    if season < UPGRADE_FROM or budget <= 0 or not sdir.is_dir() or _upgraded_marker(season).exists():
+        return 0
+    stale = [f for f in sorted(sdir.glob("*.json.gz")) if read_gz(f).get("cv", 1) < COMPACT_VERSION]
+    todo = stale[:budget]
+
+    def one(path) -> int:
+        old = read_gz(path)
+        try:
+            plays = _compact(get_json(f"{ESPN_BASE}/summary?event={old['id']}"))["plays"]
+        except requests.HTTPError:            # gone for good (404 and the like): keep the old copy, don't ask again
+            plays = []
+        except Exception as ex:               # a network hiccup: try again next run
+            print(f"  upgrade {old.get('id')}: {ex}")
+            return 0
+        if len(plays) >= len(old.get("plays") or []):
+            old["plays"] = plays
+        old["cv"] = COMPACT_VERSION
+        write_gz(path, old)
+        return 1
+    with ThreadPoolExecutor(workers) as ex:
+        n = sum(ex.map(one, todo))
+    if n == len(stale):
+        _upgraded_marker(season).write_text("")
     return n
 
 
