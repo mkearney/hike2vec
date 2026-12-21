@@ -18,10 +18,15 @@ const playerCell = (p) => `<a class="teamcell" href="${playerHref(p)}">${logo(TE
 const VAL = (per, n) => `Expected points added (EPA) per ${per}, compared with the league average, so 0 is average. Until the player has enough ${n}, it's pulled toward what a typical backup does.`;
 const RAW = (per) => `Expected points added per ${per}, as is: the league average isn't subtracted, and small samples aren't pulled toward a backup.`;
 const IMP = (n) => `Points per game the player adds over a typical backup: how far the player's Value is above a backup's, times ${n} per game.`;
+// qbWPA (NFL quarterbacks): the change in the team's chance to win on each play the quarterback controls, added up
+const WPA = "Quarterback win probability added: how much the plays the quarterback controls moved the team's chance to win, added up. +1.00 is one win. Sacks count three quarters, since the line shares the blame.";
+const WPA_PP = "qbWPA per 100 plays the quarterback controls. The league average is above zero, since the average pass gains a little.";
+const WPA_ST = "qbWPA per 100 plays, steadied: 1,700 plays at the league average are added before dividing, so a backup's few big plays don't top the list. One season's raw rate swings a lot.";
 const PV = {
   qb: { label: "QB", min: (p) => (p.db_n || 0) >= 40, vol: ["40+ dropbacks", "Any dropbacks"], sort: "db_imp", cols: [
     ["db_n", "Dropbacks", 0, false, "Pass plays: throws, sacks, and scrambles."], ["db_val", "Value", 3, true, VAL("dropback", "dropbacks")], ["db_pp", "EPA/db", 2, true, RAW("dropback")],
     ["db_imp", "Impact", 2, true, IMP("dropbacks")], ["db_epa", "EPA", 1, true, "Total expected points added on the player's dropbacks."],
+    ...(CFB ? [] : [["wpa", "qbWPA", 2, true, WPA], ["wpa_st", "Steadied/100", 2, true, WPA_ST]]),
     ["pass_cmp", "Cmp", 0, false, "Completions."], ["pass_att", "Att", 0, false, "Pass attempts."], ["pass_yds", "Yds", 0, false, "Passing yards."],
     ["pass_td", "TD", 0, false, "Touchdown passes."], ["pass_int", "Int", 0, false, "Interceptions thrown."], ["sacked", "Sk", 0, false, "Times sacked."],
     ["rush_yds", "Rush yds", 0, false, "Rushing yards."]] },
@@ -50,9 +55,6 @@ const PV = {
 const KCOLS = [["apy", "Per year", "Average salary per year over the whole contract."],
   ["yrs", "Yrs", "Seasons left on the contract, counting this one."],
   ["k_score", "Deal", "Impact this season ranked against pay, among players at the same position. Paid like the 5th best and playing like the 5th best is Fair."]];
-// qbWPA (NFL quarterbacks): the change in the team's chance to win on each play the quarterback controls, added up
-const WPA = "Quarterback win probability added: how much the plays the quarterback controls moved the team's chance to win, added up. +1.00 is one win. Sacks count three quarters, since the line shares the blame.";
-const WPA_PP = "qbWPA per 100 plays the quarterback controls. The league average is above zero, since the average pass gains a little.";
 // definitions by field, for the player page's season tables
 const PDEF = Object.assign(Object.fromEntries(Object.values(PV).flatMap((v) => v.cols.map((c) => [c[0], c[4]]))), {
   wpa: WPA, wpa_pp: WPA_PP, def_g: "Games whose play-by-play names the tacklers.",
@@ -146,8 +148,8 @@ function drawPlayers(d) {
   const cols = [{ k: "_n", label: "#", cls: "rownum", nosort: true, fmt: (p, i) => i + 1 },
     { k: "name", label: "Player", cls: "l", asc: true, fmt: playerCell }];
   if (V.grp) cols.push({ k: "pos", label: "Pos", cls: K ? "l faint k-hide" : "l faint", asc: true });
-  // Impact, Value, EPA per play, and plays lead; the counting stats follow in their own order
-  const lead = ["_imp", "_val", "_pp", "_n"], rank = ([k]) => { const i = lead.findIndex((x) => k.endsWith(x)); return i < 0 ? 9 : i; };
+  // Impact (then qbWPA, on the QB tab), Value, EPA per play, and plays lead; the counting stats follow in their own order
+  const lead = ["_imp", "wpa", "wpa_st", "_val", "_pp", "_n"], rank = ([k]) => { const i = lead.findIndex((x) => k.endsWith(x)); return i < 0 ? 9 : i; };
   const stat = K ? V.cols.filter(([k]) => k === V.sort && k.endsWith("_imp")) : V.cols.slice().sort((x, y) => rank(x) - rank(y));
   stat.forEach(([k, label, dg, signed, title]) => {
     const dist = rows.map((r) => r[k]).filter(isNum);
