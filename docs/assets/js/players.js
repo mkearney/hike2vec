@@ -21,7 +21,11 @@ const IMP = (n) => `Points per game the player adds over a typical backup: how f
 // qbWPA (NFL quarterbacks): the change in the team's chance to win on each play the quarterback controls, added up
 const WPA = "Quarterback win probability added: how much the plays the quarterback controls moved the team's chance to win, added up. +1.00 is one win. Sacks count three quarters, since the line shares the blame.";
 const WPA_PP = "qbWPA per 100 plays the quarterback controls. The league average is above zero, since the average pass gains a little.";
-const WPA_ST = "qbWPA per 100 plays, steadied: 1,700 plays at the league average are added before dividing, so a backup's few big plays don't top the list. One season's raw rate swings a lot.";
+const WPA_ST = "qbWPA per 100 plays, steadied: 1,000 plays at the league average are added before dividing, so a backup's few big plays don't top the list. One season's raw rate swings a lot.";
+// receiver WPA (NFL): the same change in the chance to win, on each pass thrown to the player
+const RWPA = "Win probability added on passes thrown to the player: how much those plays moved the team's chance to win, added up. +1.00 is one win. The passer has the same plays in qbWPA.";
+const RWPA_PP = "Receiving WPA per 100 targets. The league average is above zero, since the average pass gains a little.";
+const RWPA_ST = "Receiving WPA per 100 targets, steadied: 200 targets at the league average are added before dividing, so a few big catches don't top the list. One season's raw rate swings a lot.";
 const PV = {
   qb: { label: "QB", min: (p) => (p.db_n || 0) >= 40, vol: ["40+ dropbacks", "Any dropbacks"], sort: "db_imp", cols: [
     ["db_n", "Dropbacks", 0, false, "Pass plays: throws, sacks, and scrambles."], ["db_val", "Value", 3, true, VAL("dropback", "dropbacks")], ["db_pp", "EPA/db", 2, true, RAW("dropback")],
@@ -39,6 +43,7 @@ const PV = {
   rec: { label: "WR/TE", min: (p) => (p.tgt_n || 0) >= 15, vol: ["15+ targets", "Any targets"], sort: "tgt_imp", pos: ["WR", "TE"],
     grp: [["WR", "WR", ["WR"]], ["TE", "TE", ["TE"]]], cols: [
     ["tgt_n", "Targets", 0, false, "Passes thrown to the player."], ["tgt_val", "Value", 3, true, VAL("target", "targets")], ["tgt_pp", "EPA/tgt", 2, true, RAW("target")], ["tgt_imp", "Impact", 2, true, IMP("targets")],
+    ...(CFB ? [] : [["rwpa", "WPA", 2, true, RWPA], ["rwpa_st", "Steadied/100", 2, true, RWPA_ST]]),
     ["rec", "Rec", 0, false, "Catches."], ["rec_yds", "Yds", 0, false, "Receiving yards."], ["rec_td", "TD", 0, false, "Receiving touchdowns."],
     ["tgt_epa", "EPA", 1, true, "Total expected points added on passes thrown to the player."]] },
   def: { label: "DEF", min: (p) => (p.def_g || 0) >= 3, vol: ["3+ games on D", "Any games on D"], sort: "def_imp", def: true,
@@ -57,7 +62,7 @@ const KCOLS = [["apy", "Per year", "Average salary per year over the whole contr
   ["k_score", "Deal", "Impact this season ranked against pay, among players at the same position. Paid like the 5th best and playing like the 5th best is Fair."]];
 // definitions by field, for the player page's season tables
 const PDEF = Object.assign(Object.fromEntries(Object.values(PV).flatMap((v) => v.cols.map((c) => [c[0], c[4]]))), {
-  wpa: WPA, wpa_pp: WPA_PP, def_g: "Games whose play-by-play names the tacklers.",
+  wpa: WPA, wpa_pp: WPA_PP, rwpa: RWPA, rwpa_pp: RWPA_PP, def_g: "Games whose play-by-play names the tacklers.",
   rush_att: "Rushing attempts.", targets: "Passes thrown to the player.",
   rush_rel: "Expected points added per run, compared with that season's league average. It isn't pulled toward a backup.",
   tgt_rel: "Expected points added per target, compared with that season's league average. It isn't pulled toward a backup." });
@@ -148,7 +153,7 @@ function drawPlayers(d) {
   const cols = [{ k: "_n", label: "#", cls: "rownum", nosort: true, fmt: (p, i) => i + 1 },
     { k: "name", label: "Player", cls: "l", asc: true, fmt: playerCell }];
   if (V.grp) cols.push({ k: "pos", label: "Pos", cls: K ? "l faint k-hide" : "l faint", asc: true });
-  // Impact (then qbWPA, on the QB tab), Value, EPA per play, and plays lead; the counting stats follow in their own order
+  // Impact (then WPA, on the QB and WR/TE tabs), Value, EPA per play, and plays lead; the counting stats follow in their own order
   const lead = ["_imp", "wpa", "wpa_st", "_val", "_pp", "_n"], rank = ([k]) => { const i = lead.findIndex((x) => k.endsWith(x)); return i < 0 ? 9 : i; };
   const stat = K ? V.cols.filter(([k]) => k === V.sort && k.endsWith("_imp")) : V.cols.slice().sort((x, y) => rank(x) - rank(y));
   stat.forEach(([k, label, dg, signed, title]) => {
@@ -182,8 +187,11 @@ async function viewPlayer(teamSlug, _, pid) {
   const team = TEAMS[d.team];
   const bio = [p.pos, p.jersey ? `#${p.jersey}` : null, p.height, p.weight, isNum(p.age) ? `age ${p.age}` : null, isNum(p.exp) ? `${p.exp ? p.exp + " yrs" : "rookie"}` : null, p.college].filter(Boolean).map(esc).join(" · ");
   const C = p.career, T = p.total || null;
-  // qbWPA per 100 plays, for each season and the career line
-  for (const r of [...C, ...(T ? [T] : [])]) if (r.wpa_n > 0 && isNum(r.wpa)) r.wpa_pp = (100 * r.wpa) / r.wpa_n;
+  // qbWPA per 100 plays and receiving WPA per 100 targets, for each season and the career line
+  for (const r of [...C, ...(T ? [T] : [])]) {
+    if (r.wpa_n > 0 && isNum(r.wpa)) r.wpa_pp = (100 * r.wpa) / r.wpa_n;
+    if (r.rwpa_n > 0 && isNum(r.rwpa)) r.rwpa_pp = (100 * r.rwpa) / r.rwpa_n;
+  }
   const has = (k) => C.some((r) => isNum(r[k]));
   const cell = (v, dg) => (typeof dg === "string" ? sgn(v, Number(dg.slice(1))) : fmt(v, dg));
   // one season table: a row per season and team with any of the keys, then the career line when given
@@ -200,7 +208,7 @@ async function viewPlayer(teamSlug, _, pid) {
   const value = {
     db: [["db_n", "Dropbacks", 0], ["db_val", "Value", "s3"], ["db_imp", "Impact", "s2"], ["wpa", "qbWPA", "s2"], ["wpa_pp", "Per 100", "s2"]],
     rush: [["rush_n", "Runs", 0], ["rush_val", "Value", "s3"], ["rush_imp", "Impact", "s2"]],
-    tgt: [["tgt_n", "Targets", 0], ["tgt_val", "Value", "s3"], ["tgt_imp", "Impact", "s2"]] };
+    tgt: [["tgt_n", "Targets", 0], ["tgt_val", "Value", "s3"], ["tgt_imp", "Impact", "s2"], ["rwpa", "WPA", "s2"], ["rwpa_pp", "Per 100", "s2"]] };
   // a role with a handful of career plays (a running back's trick-play pass) gets no table, unless it's the only one
   let roles = Object.keys(ROLE).filter((k) => has(k + "_n")).sort((a, b) => tot(b + "_n") - tot(a + "_n"));
   roles = roles.filter((k, i) => i === 0 || tot(k + "_n") >= 20);
@@ -224,8 +232,12 @@ async function viewPlayer(teamSlug, _, pid) {
     if (k === "db" && cur.wpa_n > 0) {
       const rw = rankIn("wpa", onTab("qb"));
       tl.push(tile(`${all.season} ${WPA}`, "qbWPA", sgn(cur.wpa, 2), `wins · ${rw ? `${rw} QBs` : `${cur.wpa_n} plays`}`));
-      tl.push(tile(`${all.season}: ${WPA_PP} One season's rate swings a lot, so the steadied rate adds 1,700 plays at the league average.`,
+      tl.push(tile(`${all.season}: ${WPA_PP} One season's rate swings a lot, so the steadied rate adds 1,000 plays at the league average.`,
         "qbWPA per 100 plays", sgn((100 * cur.wpa) / cur.wpa_n, 2), `steadied ${sgn(cur.wpa_st, 2)}${isNum(all.wpa_lg) ? ` · avg ${sgn(all.wpa_lg, 2)}` : ""}`));
+    }
+    if (k === "tgt" && cur.rwpa_n > 0) {
+      const rw = rankIn("rwpa", onTab("rec"));
+      tl.push(tile(`${all.season} ${RWPA}`, "Receiving WPA", sgn(cur.rwpa, 2), `wins · ${rw ? `${rw} receivers` : `${cur.rwpa_n} targets`}`));
     }
   }
   if (cur && isNum(cur.def_imp)) {
@@ -240,9 +252,10 @@ async function viewPlayer(teamSlug, _, pid) {
     if (kd) tl.push(`<div class="tile" title="${esc(KCOLS[2][2])}"><span class="k">Deal</span><span class="v kd${kd[2]}">${kd[1]}</span><span class="r">${esc(ranks(cur))}</span></div>`);
   }
   // what the numbers mean, for the tables shown
-  const off = roles.length > 0, wpa = roles.includes("db") && has("wpa"), def = !!dval;
+  const off = roles.length > 0, wpa = roles.includes("db") && has("wpa"), rwpa = roles.includes("tgt") && has("rwpa"), def = !!dval;
   const note = [off ? "Value is expected points added (EPA) per play, compared with that season's league average. Until a player has enough plays, it's pulled toward what a typical backup does. Impact is points per game over that backup." : "",
-    wpa ? "qbWPA adds up how much the quarterback's plays moved the team's chance to win, so +1.00 is one win. One season's rate swings a lot: it takes about 1,700 plays, close to three seasons, before it's half skill and half luck. The steadied rate adds 1,700 plays at the league average to allow for that." : "",
+    wpa ? "qbWPA adds up how much the quarterback's plays moved the team's chance to win, so +1.00 is one win. One season's rate swings a lot: it takes about 1,000 plays, close to two seasons, before it's half skill and half luck. The steadied rate adds 1,000 plays at the league average to allow for that." : "",
+    rwpa ? "Receiving WPA adds up how much the passes thrown to the player moved the team's chance to win. The passer gets the same plays in qbWPA. A receiver's rate takes about 200 targets before it's half skill and half luck." : "",
     def ? "A defender's Value is points per game from the plays the player is credited with, pulled toward a below-average regular. Impact is Value minus what a below-average regular at the same position makes." : ""].filter(Boolean).join(" ");
   const box = [block("Passing", [["pass_cmp", "Cmp", 0], ["pass_att", "Att", 0], ["pass_yds", "Yds", 0], ["pass_td", "TD", 0], ["pass_int", "Int", 0], ["sacked", "Sk", 0]]),
     block("Rushing", [["rush_att", "Att", 0], ["rush_yds", "Yds", 0], ["rush_td", "TD", 0]]),

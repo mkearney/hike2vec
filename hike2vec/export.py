@@ -726,10 +726,11 @@ POS_GROUP = {"QB": "QB", "RB": "RB", "FB": "RB", "WR": "WR", "TE": "TE", "K": "K
 def _qbwpa(st) -> dict | None:
     """qbWPA (qbwpa.py) on every play since qbwpa.FIRST_SEASON, summed three ways: by quarterback, season, and team
     ("team"), this season ("now", steadied toward this season's league rate), and career ("career", steadied toward
-    the rate over all seasons). "lg" is this season's league rate per qualifying play. NFL only; None in college or
-    when it can't be computed. The whole history is graded every run (about 15 seconds), since the 4th-down baseline
-    learns conversion rates from every season. Each game's pregame forecast leaves out the starting quarterbacks'
-    ratings (qbwpa.qb_term), so a quarterback isn't charged for his own."""
+    the rate over all seasons). "lg" is this season's league rate per qualifying play. Receiver WPA (qbwpa.targets)
+    comes the same three ways under "rec_team", "rec_now", and "rec_career", with "rec_lg" per target. NFL only; None
+    in college or when it can't be computed. The whole history is graded every run (about 15 seconds), since the
+    4th-down baseline learns conversion rates from every season. Each game's pregame forecast leaves out the starting
+    quarterbacks' ratings (qbwpa.qb_term), so a quarterback isn't charged for his own."""
     if COLLEGE:
         return None
     from . import qbwpa
@@ -737,23 +738,29 @@ def _qbwpa(st) -> dict | None:
         P, G = st["P"], st["G"]
         lin = st["M"]["linear"]
         pre = qbwpa.pregame_margins(G) - qbwpa.qb_term(G, st["qbp"], dict(zip(lin.names(), lin.coef)))
-        Q = qbwpa.plays(P[P["season"] >= qbwpa.FIRST_SEASON], G, pre=pre)
+        P = P[P["season"] >= qbwpa.FIRST_SEASON]
+        Q = qbwpa.plays(P, G, pre=pre)
+        T = qbwpa.targets(Q, P)
     except Exception as e:   # extra: a missing model or a parse failure shouldn't stop the ratings from publishing
         log(f"  qbWPA skipped: {e!r}")
         return None
     Q = Q[Q["w"] > 0].assign(qb_id=lambda d: d["qb_id"].astype(str), off=lambda d: d["off"].astype(str))
     S = st["S_now"]
-    cur = Q[Q["season"] == S]
+    cur, tcur = Q[Q["season"] == S], T[T["season"] == S]
     return {"team": qbwpa.summarize(Q, by=("qb_id", "season", "off")).set_index(["qb_id", "season", "off"]),
             "now": qbwpa.summarize(cur, by=("qb_id",)).set_index("qb_id") if len(cur) else None,
             "career": qbwpa.summarize(Q, by=("qb_id",)).set_index("qb_id"),
-            "lg": float(cur["qbwpa"].mean()) if len(cur) else None}
+            "lg": float(cur["qbwpa"].mean()) if len(cur) else None,
+            "rec_team": qbwpa.summarize_targets(T, by=("target_id", "season", "off")).set_index(["target_id", "season", "off"]),
+            "rec_now": qbwpa.summarize_targets(tcur).set_index("target_id") if len(tcur) else None,
+            "rec_career": qbwpa.summarize_targets(T).set_index("target_id"),
+            "rec_lg": float(tcur["wpa"].mean()) if len(tcur) else None}
 
 
 def _career_total(rows: list[dict], def_prior: float) -> dict:
     """The player's career line from the season rows: games, and for each role the plays, Value, and Impact over every
     play (shrunk once, so a long career outweighs the prior); defense's Value over every game, and its Impact against
-    the games-weighted replacement level of its seasons. qbWPA's career line is added by the caller."""
+    the games-weighted replacement level of its seasons. qbWPA and receiver WPA career lines are added by the caller."""
     g = sum(r["g"] for r in rows)
     tot = {"g": g}
     for role in ("db", "rush", "tgt"):
@@ -804,6 +811,7 @@ def _players(st, key, TM) -> pd.DataFrame:
         tab = contracts.attach(tab, S)
     wq = _qbwpa(st)
     wnow = wq["now"] if wq and wq["now"] is not None else None
+    rnow = wq["rec_now"] if wq and wq["rec_now"] is not None else None
     out = []
     for r in tab.itertuples():
         if r.team is None or (pd.isna(r.db_n) and pd.isna(r.tackles)):
@@ -829,6 +837,10 @@ def _players(st, key, TM) -> pd.DataFrame:
         if wnow is not None and str(r.athlete_id) in wnow.index:
             w = wnow.loc[str(r.athlete_id)]
             d["wpa"], d["wpa_n"], d["wpa_st"] = _r(w["qbwpa"], 3), int(w["plays"]), _r(100 * w["per_play_steady"], 3)
+        # receiver WPA this season, the same way, per 100 targets
+        if rnow is not None and str(r.athlete_id) in rnow.index:
+            w = rnow.loc[str(r.athlete_id)]
+            d["rwpa"], d["rwpa_n"], d["rwpa_st"] = _r(w["wpa"], 3), int(w["targets"]), _r(100 * w["per_target_steady"], 3)
         if r.def_g and not pd.isna(r.def_g) and r.def_g > 0:
             d["def_g"] = int(r.def_g)
             d["def_epa"] = _r(r.def_epa, 1)
@@ -841,9 +853,10 @@ def _players(st, key, TM) -> pd.DataFrame:
                 d["k_score"] = int(round(r.score))
                 d["pay_rk"], d["imp_rk"], d["grp_n"] = int(r.pay_rk), int(r.imp_rk), int(r.grp_n)
         out.append(d)
-    write("players.json", {"season": S, "players": out, **({"wpa_lg": _r(100 * wq["lg"], 3)} if wq and wq["lg"] is not None else {})})
+    lg = {k: _r(100 * wq[w], 3) for k, w in (("wpa_lg", "lg"), ("rwpa_lg", "rec_lg")) if wq and wq[w] is not None}
+    write("players.json", {"season": S, "players": out, **lg})
     # careers: one file per team for the players on its roster now. Each season row carries Value and Impact (and
-    # qbWPA in the NFL) next to the box score, and each player a career line ("total")
+    # qbWPA and receiver WPA in the NFL) next to the box score, and each player a career line ("total")
     car = players.career_table(box, rep)
     pos_of = tab.set_index("athlete_id")["pos"].to_dict()
     if len(info):
@@ -860,6 +873,7 @@ def _players(st, key, TM) -> pd.DataFrame:
     by_athlete = {a: d.sort_values("season") for a, d in car.groupby("athlete_id")}
     known = set(car["athlete_id"]) | set(tab["athlete_id"])
     wteam = wq["team"] if wq else None
+    rteam = wq["rec_team"] if wq else None
     for t in TEAMS:
         ids = set(rost[rost["team_id"] == t]["id"]) if len(rost) else set(tab[tab["team_id"] == t]["athlete_id"])
         ids &= known
@@ -884,6 +898,9 @@ def _players(st, key, TM) -> pd.DataFrame:
                 if wteam is not None and (str(aid), int(x.season), str(x.team_id)) in wteam.index:
                     w = wteam.loc[(str(aid), int(x.season), str(x.team_id))]
                     row["wpa"], row["wpa_n"] = _r(w["qbwpa"], 3), int(w["plays"])
+                if rteam is not None and (str(aid), int(x.season), str(x.team_id)) in rteam.index:
+                    w = rteam.loc[(str(aid), int(x.season), str(x.team_id))]
+                    row["rwpa"], row["rwpa_n"] = _r(w["wpa"], 3), int(w["targets"])
                 dg = getattr(x, "def_g", None)
                 if dg is not None and not pd.isna(dg) and dg > 0 and pos_of.get(aid) not in off_pos:
                     row.update({"def_g": int(dg), "def_epa": _r(x.def_epa, 1), "def_val": _r(x.def_val, 2),
@@ -895,6 +912,9 @@ def _players(st, key, TM) -> pd.DataFrame:
             if total and wq and str(aid) in wq["career"].index:
                 w = wq["career"].loc[str(aid)]
                 total.update({"wpa": _r(w["qbwpa"], 3), "wpa_n": int(w["plays"]), "wpa_st": _r(100 * w["per_play_steady"], 3)})
+            if total and wq and str(aid) in wq["rec_career"].index:
+                w = wq["rec_career"].loc[str(aid)]
+                total.update({"rwpa": _r(w["wpa"], 3), "rwpa_n": int(w["targets"]), "rwpa_st": _r(100 * w["per_target_steady"], 3)})
             i = info.loc[aid].to_dict() if len(info) and aid in info.index else {}
             res[aid] = {"name": i.get("name") or nm.get(aid), "pos": i.get("pos"), "jersey": i.get("jersey"), "age": i.get("age"),
                         "exp": i.get("exp"), "height": i.get("height"), "weight": i.get("weight"), "college": i.get("college"),

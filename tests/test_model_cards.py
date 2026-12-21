@@ -123,6 +123,8 @@ def test_quoted_settings_match_the_code():
     assert f"Sacks count {round(100 * qbwpa.WEIGHTS['sack'])} percent" in w
     assert f"adds {qbwpa.K_STEADY:,} plays" in w
     assert f"since {qbwpa.FIRST_SEASON}" in cards["qb_wpa"]["inputs"]
+    assert f"adds {qbwpa.K_STEADY_TGT:,} targets" in cards["receiver_wpa"]["method"]
+    assert f"since {qbwpa.FIRST_SEASON}" in cards["receiver_wpa"]["inputs"]
 
 
 def test_site_build_writes_models_json(tmp_path):
