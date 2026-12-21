@@ -1,6 +1,6 @@
 // Players: the sortable, filterable table of every player, and each player's own page.
 
-import { $, esc, isNum, fmt, sgn, slugify, art, pctRank, heat, stamp, go } from "./util.js";
+import { $, esc, isNum, fmt, sgn, ord, slugify, art, pctRank, heat, stamp, go } from "./util.js";
 import { app, CFB, href } from "./league.js";
 import { logo } from "./colors.js";
 import { sortTable } from "./tables.js";
@@ -50,8 +50,12 @@ const PV = {
 const KCOLS = [["apy", "Per year", "Average salary per year over the whole contract."],
   ["yrs", "Yrs", "Seasons left on the contract, counting this one."],
   ["k_score", "Deal", "Impact this season ranked against pay, among players at the same position. Paid like the 5th best and playing like the 5th best is Fair."]];
+// qbWPA (NFL quarterbacks): the change in the team's chance to win on each play the quarterback controls, added up
+const WPA = "Quarterback win probability added: how much the plays the quarterback controls moved the team's chance to win, added up. +1.00 is one win. Sacks count three quarters, since the line shares the blame.";
+const WPA_PP = "qbWPA per 100 plays the quarterback controls. The league average is above zero, since the average pass gains a little.";
 // definitions by field, for the player page's season tables
 const PDEF = Object.assign(Object.fromEntries(Object.values(PV).flatMap((v) => v.cols.map((c) => [c[0], c[4]]))), {
+  wpa: WPA, wpa_pp: WPA_PP, def_g: "Games whose play-by-play names the tacklers.",
   rush_att: "Rushing attempts.", targets: "Passes thrown to the player.",
   rush_rel: "Expected points added per run, compared with that season's league average. It isn't pulled toward a backup.",
   tgt_rel: "Expected points added per target, compared with that season's league average. It isn't pulled toward a backup." });
@@ -165,38 +169,90 @@ function drawPlayers(d) {
   }
 }
 
+// The player's own page leads with the site's estimates: this season's Impact and qbWPA, then Value, Impact, and
+// qbWPA by season with a career line. Box scores, which are easy to find elsewhere, fold away below.
+const ROLE = { db: ["Passing", "qb", "QBs", "dropbacks"], rush: ["Rushing", "rb", "backs", "runs"], tgt: ["Receiving", "rec", "receivers", "targets"] };
 async function viewPlayer(teamSlug, _, pid) {
-  const d = await get(`players/${teamSlug}.json`);
+  const [d, all] = await Promise.all([get(`players/${teamSlug}.json`), get("players.json")]);
   const p = d.players[pid];
   if (!p) { app.innerHTML = `<div class="card">Player not found on this roster. <a href="${href("players")}">All players</a></div>`; return; }
-  const cur = (await get("players.json")).players.find((x) => x.id === pid);
+  const cur = all.players.find((x) => x.id === pid);
   const team = TEAMS[d.team];
   const bio = [p.pos, p.jersey ? `#${p.jersey}` : null, p.height, p.weight, isNum(p.age) ? `age ${p.age}` : null, isNum(p.exp) ? `${p.exp ? p.exp + " yrs" : "rookie"}` : null, p.college].filter(Boolean).map(esc).join(" · ");
-  const C = p.career;
+  const C = p.career, T = p.total || null;
+  // qbWPA per 100 plays, for each season and the career line
+  for (const r of [...C, ...(T ? [T] : [])]) if (r.wpa_n > 0 && isNum(r.wpa)) r.wpa_pp = (100 * r.wpa) / r.wpa_n;
   const has = (k) => C.some((r) => isNum(r[k]));
-  const block = (title, keys) => {
+  const cell = (v, dg) => (typeof dg === "string" ? sgn(v, Number(dg.slice(1))) : fmt(v, dg));
+  // one season table: a row per season and team with any of the keys, then the career line when given
+  const block = (title, keys, total) => {
     const ks = keys.filter(([k]) => has(k));
     if (!ks.length) return "";
     const rows = C.filter((r) => ks.some(([k]) => isNum(r[k])));
+    const foot = total ? `<tr class="total"><td class="l">Career</td><td class="l"></td><td>${total.g}</td>${ks.map(([k, , dg]) => `<td class="num">${isNum(total[k]) ? cell(total[k], dg) : ""}</td>`).join("")}</tr>` : "";
     return `<div class="section card flush"><div style="padding:16px 20px 6px"><h2>${title}</h2></div><div class="tbl-wrap"><table class="career"><thead><tr><th class="l nosort">Season</th><th class="l nosort">Team</th><th class="nosort">G</th>${ks.map(([k, l, , t]) => `<th class="nosort" title="${esc(t || PDEF[k] || "")}">${l}</th>`).join("")}</tr></thead>
-        <tbody>${rows.map((r) => `<tr><td class="l">${r.season}</td><td class="l">${TEAMS[r.team] ? teamLink(r.team) : esc(r.team || "")}</td><td>${r.g}</td>${ks.map(([k, , dg]) => `<td class="num">${dg === "s" ? sgn(r[k], 3) : fmt(r[k], dg)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></div>`;
+        <tbody>${rows.map((r) => `<tr><td class="l">${r.season}</td><td class="l">${TEAMS[r.team] ? teamLink(r.team) : esc(r.team || "")}</td><td>${r.g}</td>${ks.map(([k, , dg]) => `<td class="num">${cell(r[k], dg)}</td>`).join("")}</tr>`).join("")}${foot}</tbody></table></div></div>`;
   };
-  const tiles = cur ? ["db", "rush", "tgt"].filter((k) => cur[k + "_n"]).map((k) => `<div class="tile" title="${RATINGS.season} Value: EPA per play above the league average, shrunk toward a typical backup"><span class="k">${{ db: "Per dropback", rush: "Per run", tgt: "Per target" }[k]}</span><span class="v num">${sgn(cur[k + "_val"], 3)}</span><span class="r">${cur[k + "_n"]} plays · ${sgn(cur[k + "_imp"], 2)} pts/g</span></div>`).join("") : "";
-  const dtile = cur && isNum(cur.def_val) ? `<div class="tile" title="${RATINGS.season} Value: EPA credited per game for the plays the player made, shrunk toward a below-average regular. It can't see coverage or blocking."><span class="k">Defense, per game</span><span class="v num">${fmt(cur.def_val, 2)}</span><span class="r">${cur.def_g} games · ${sgn(cur.def_imp, 2)} pts/g vs replacement</span></div>` : "";
+  // Value tables: defense first for a defender, otherwise the roles by career plays
+  const tot = (k) => (T && T[k]) || C.reduce((a, r) => a + (r[k] || 0), 0);
+  const value = {
+    db: [["db_n", "Dropbacks", 0], ["db_val", "Value", "s3"], ["db_imp", "Impact", "s2"], ["wpa", "qbWPA", "s2"], ["wpa_pp", "Per 100", "s2"]],
+    rush: [["rush_n", "Runs", 0], ["rush_val", "Value", "s3"], ["rush_imp", "Impact", "s2"]],
+    tgt: [["tgt_n", "Targets", 0], ["tgt_val", "Value", "s3"], ["tgt_imp", "Impact", "s2"]] };
+  // a role with a handful of career plays (a running back's trick-play pass) gets no table, unless it's the only one
+  let roles = Object.keys(ROLE).filter((k) => has(k + "_n")).sort((a, b) => tot(b + "_n") - tot(a + "_n"));
+  roles = roles.filter((k, i) => i === 0 || tot(k + "_n") >= 20);
+  // the games a defender is graded on, when the play-by-play skipped some of the games played
+  const dg = C.some((r) => isNum(r.def_g) && r.def_g !== r.g) ? [["def_g", "Graded", 0]] : [];
+  const dval = block("Defensive value", [...dg, ["def_val", "Value", 2], ["def_imp", "Impact", "s2"], ["def_epa", "EPA", 1, "Total points credited for the plays the player made."]], T);
+  const vals = `${dval}${roles.map((k) => block(`${ROLE[k][0]} value`, value[k], T)).join("")}`;
+  // this season's tiles, each ranked among the players its Players tab shows by default
+  const rankIn = (k, inPop) => {
+    if (!cur || !isNum(cur[k]) || !inPop(cur)) return null;
+    const pop = all.players.filter((x) => inPop(x) && isNum(x[k]));
+    return `${ord(1 + pop.filter((x) => x[k] > cur[k]).length)} of ${pop.length}`;
+  };
+  const onTab = (v) => (x) => PV[v].min(x) && (!PV[v].pos || PV[v].pos.includes(x.pos));
+  const tile = (title, k, v, r) => `<div class="tile" title="${esc(title)}"><span class="k">${k}</span><span class="v num">${v}</span><span class="r">${r}</span></div>`;
+  const tl = [];
+  if (cur) for (const k of roles.filter((k) => cur[k + "_n"])) {
+    const [name, tab, noun, plays] = ROLE[k], rk = rankIn(k + "_imp", onTab(tab));
+    tl.push(tile(`${all.season} Impact: ${IMP(plays)} Value, EPA per play above average and shrunk toward a backup, is ${sgn(cur[k + "_val"], 3)} on ${cur[k + "_n"]} ${plays}.`,
+      `${name} impact`, sgn(cur[k + "_imp"], 2), `pts/g · ${rk ? `${rk} ${noun}` : `${cur[k + "_n"]} ${plays}`}`));
+    if (k === "db" && cur.wpa_n > 0) {
+      const rw = rankIn("wpa", onTab("qb"));
+      tl.push(tile(`${all.season} ${WPA}`, "qbWPA", sgn(cur.wpa, 2), `wins · ${rw ? `${rw} QBs` : `${cur.wpa_n} plays`}`));
+      tl.push(tile(`${all.season}: ${WPA_PP} One season's rate swings a lot, so the steadied rate adds 1,700 plays at the league average.`,
+        "qbWPA per 100 plays", sgn((100 * cur.wpa) / cur.wpa_n, 2), `steadied ${sgn(cur.wpa_st, 2)}${isNum(all.wpa_lg) ? ` · avg ${sgn(all.wpa_lg, 2)}` : ""}`));
+    }
+  }
+  if (cur && isNum(cur.def_imp)) {
+    const g = PV.def.grp.find(([, , ps]) => ps.includes(cur.pos)), rk = rankIn("def_imp", (x) => PV.def.min(x) && (!g || g[2].includes(x.pos)));
+    tl.push(tile(`${all.season} Impact: ${PDEF.def_imp} Value, points per game from the plays the player made, is ${fmt(cur.def_val, 2)}. It can't see coverage or blocking.`,
+      "Defensive impact", sgn(cur.def_imp, 2), `pts/g · ${rk ? `${rk}${g ? ` ${g[1]}s` : ""}` : `${cur.def_g} games`}`));
+  }
   // contract (NFL): pay per year and seasons left, then the deal rating with the ranks behind it
   const kd = cur && isNum(cur.k_score) ? deal(cur.k_score) : null;
-  const ktiles = cur && isNum(cur.apy) ? `<div class="tile" title="${esc(KCOLS[0][2])}"><span class="k">Contract</span><span class="v num">${money(cur.apy)}</span><span class="r">per year · ${cur.yrs} ${cur.yrs === 1 ? "season" : "seasons"} left</span></div>${kd
-    ? `<div class="tile" title="${esc(KCOLS[2][2])}"><span class="k">Deal</span><span class="v kd${kd[2]}">${kd[1]}</span><span class="r">${esc(ranks(cur))}</span></div>` : ""}` : "";
+  if (cur && isNum(cur.apy)) {
+    tl.push(`<div class="tile" title="${esc(KCOLS[0][2])}"><span class="k">Contract</span><span class="v num">${money(cur.apy)}</span><span class="r">per year · ${cur.yrs} ${cur.yrs === 1 ? "season" : "seasons"} left</span></div>`);
+    if (kd) tl.push(`<div class="tile" title="${esc(KCOLS[2][2])}"><span class="k">Deal</span><span class="v kd${kd[2]}">${kd[1]}</span><span class="r">${esc(ranks(cur))}</span></div>`);
+  }
+  // what the numbers mean, for the tables shown
+  const off = roles.length > 0, wpa = roles.includes("db") && has("wpa"), def = !!dval;
+  const note = [off ? "Value is expected points added (EPA) per play, compared with that season's league average. Until a player has enough plays, it's pulled toward what a typical backup does. Impact is points per game over that backup." : "",
+    wpa ? "qbWPA adds up how much the quarterback's plays moved the team's chance to win, so +1.00 is one win. One season's rate swings a lot: it takes about 1,700 plays, close to three seasons, before it's half skill and half luck. The steadied rate adds 1,700 plays at the league average to allow for that." : "",
+    def ? "A defender's Value is points per game from the plays the player is credited with, pulled toward a below-average regular. Impact is Value minus what a below-average regular at the same position makes." : ""].filter(Boolean).join(" ");
+  const box = [block("Passing", [["pass_cmp", "Cmp", 0], ["pass_att", "Att", 0], ["pass_yds", "Yds", 0], ["pass_td", "TD", 0], ["pass_int", "Int", 0], ["sacked", "Sk", 0]]),
+    block("Rushing", [["rush_att", "Att", 0], ["rush_yds", "Yds", 0], ["rush_td", "TD", 0]]),
+    block("Receiving", [["targets", "Tgt", 0], ["rec", "Rec", 0], ["rec_yds", "Yds", 0], ["rec_td", "TD", 0]]),
+    block("Defense", [["tackles", "Tkl", 0], ["sacks", "Sacks", 1], ["tfl", "TFL", 0], ["ints", "Int", 0], ["pd", "PD", 0]]),
+    block("Kicking", [["fgm", "FGM", 0], ["fga", "FGA", 0]])].join("");
   app.innerHTML = `
       <div class="card"><div class="team-hero">${p.headshot ? `<img class="logo lg" style="border-radius:50%;object-fit:cover;background:var(--surface-2)" src="${esc(p.headshot)}" alt="" onerror="this.style.visibility='hidden'">` : logo(team, "lg")}
         <div class="meta"><h1>${esc(p.name)}</h1><div class="badges">${teamLink(d.team, team)}<span class="muted small">${bio}</span>${p.status && p.status !== "Active" ? `<span class="pill bad">${esc(p.status)}</span>` : ""}</div></div></div></div>
-      ${tiles || (ktiles && !dtile) ? `<div class="section tiles">${tiles}${dtile ? "" : ktiles}</div>` : ""}
-      ${dtile ? `<div class="section tiles">${dtile}${ktiles}</div>` : ""}
-      ${block("Passing", [["pass_cmp", "Cmp", 0], ["pass_att", "Att", 0], ["pass_yds", "Yds", 0], ["pass_td", "TD", 0], ["pass_int", "Int", 0], ["sacked", "Sk", 0], ["db_n", "Dropbacks", 0], ["db_rel", "EPA/db vs avg", "s", "Expected points added per dropback, compared with that season's league average. It isn't pulled toward a backup."]])}
-      ${block("Rushing", [["rush_att", "Att", 0], ["rush_yds", "Yds", 0], ["rush_td", "TD", 0], ["rush_rel", "EPA/run vs avg", "s"]])}
-      ${block("Receiving", [["targets", "Tgt", 0], ["rec", "Rec", 0], ["rec_yds", "Yds", 0], ["rec_td", "TD", 0], ["tgt_rel", "EPA/tgt vs avg", "s"]])}
-      ${block("Defense", [["tackles", "Tkl", 0], ["sacks", "Sacks", 1], ["tfl", "TFL", 0], ["ints", "Int", 0], ["pd", "PD", 0], ["def_epa", "EPA", 1, "Total points credited for the plays the player made."], ["def_pg", "EPA/g", 2, "Points credited per game, counting only games whose play-by-play names the tacklers."]])}
-      ${block("Kicking", [["fgm", "FGM", 0], ["fga", "FGA", 0]])}`;
+      ${tl.length ? `<div class="section tiles">${tl.join("")}</div>` : ""}
+      ${vals}${note ? `<p class="note">${note}</p>` : ""}
+      ${box ? `<details class="section fold"><summary>Box scores by season</summary>${box}</details>` : ""}`;
 }
 
 export { playerHref, playerLink, playerCell, viewPlayers, viewPlayer };

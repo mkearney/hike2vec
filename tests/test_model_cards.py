@@ -118,6 +118,11 @@ def test_quoted_settings_match_the_code():
     assert round(100 * qb.DECAY) == 60 and "60 percent" in q
     r = players.ROLE
     assert f"{r['db'][0]:g} dropbacks, {r['rush'][0]:g} rushes, {r['tgt'][0]:g} targets" in cards["player_epa"]["method"]
+    from hike2vec import qbwpa
+    w = cards["qb_wpa"]["method"]
+    assert f"Sacks count {round(100 * qbwpa.WEIGHTS['sack'])} percent" in w
+    assert f"adds {qbwpa.K_STEADY:,} plays" in w
+    assert f"since {qbwpa.FIRST_SEASON}" in cards["qb_wpa"]["inputs"]
 
 
 def test_site_build_writes_models_json(tmp_path):
