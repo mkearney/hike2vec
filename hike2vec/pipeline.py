@@ -42,8 +42,11 @@ MEMBERS: dict[int, dict[str, dict]] = {}        # college: season -> team id -> 
 LEVEL_MEAN = {"FBS": 0.0, "FCS": -25.0}
 
 
-def refresh(seasons: range, offline: bool = False) -> dict[int, list[dict]]:
+def refresh(seasons: range, offline: bool = False, upgrade: bool = False) -> dict[int, list[dict]]:
+    """Schedules, new game summaries and parsed tables for each season. With `upgrade` (the daily run, not the live
+    one), also fetch again a batch of summaries saved in an older format (espn.upgrade_summaries)."""
     events = {}
+    budget = espn.UPGRADE_PER_RUN if upgrade else 0
     for s in seasons:
         events[s] = espn.schedule(s, refresh=False if offline else None)
         if COLLEGE:
@@ -59,6 +62,10 @@ def refresh(seasons: range, offline: bool = False) -> dict[int, list[dict]]:
         n = espn.fetch_summaries([e for e in events[s] if not COLLEGE or (e["home_id"] in MEMBERS[s] and e["away_id"] in MEMBERS[s])])
         if n:
             log(f"  {s}: fetched {n} new game summaries")
+        u = espn.upgrade_summaries(s, budget)
+        budget -= u
+        if u:
+            log(f"  {s}: fetched {u} older game summaries again for fields added since")
         parse.parse_season(s, events[s])
     return events
 
@@ -379,7 +386,7 @@ def run(mode: str = "daily"):
     S_now = current_season()
     seasons = range(FIRST_SEASON, S_now + 1)
     log(f"hike2vec {mode}: seasons {seasons.start}-{seasons.stop - 1}")
-    events = refresh(seasons, offline=mode == "publish")
+    events = refresh(seasons, offline=mode == "publish", upgrade=mode == "daily")
     G, up = load_games(events, seasons)
     lines = store_lines(G, up)
     G = G.drop(columns=["home_line", "total_line", "line_provider"]).merge(lines, on="event_id", how="left")

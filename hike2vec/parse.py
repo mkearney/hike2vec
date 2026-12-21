@@ -1,9 +1,10 @@
 """Compact ESPN summaries -> per-season tables (data/<league>/processed/):
 
 * ``games_<S>.parquet``: one row per game (teams, score, venue, week, round, closing line).
-* ``plays_<S>.parquet``: one row per play with down, distance, field position, clock, score, play kind
-  (pass / rush / special / penalty / other), the passer, rusher and target parsed from ESPN's play text, and
-  descriptive tags (shotgun, no huddle, deep or short, run direction).
+* ``plays_<S>.parquet``: one row per play with down, distance, field position, clock, wall-clock time, score, play
+  kind (pass / rush / special / penalty / other), the passer, rusher and target parsed from ESPN's play text,
+  descriptive tags (shotgun, no huddle, deep or short, run direction), and from playtext.py the play's penalty, air
+  yards and yards after catch.
 * ``players_<S>.parquet``: one row per player per game from ESPN's box score.
 
 Completed seasons are parsed once and reused; the current season is re-parsed each run (a few seconds). Raising
@@ -20,9 +21,11 @@ import pandas as pd
 from .config import COLLEGE, PROC, RAW, current_season
 from .espn import round_of
 from .http import read_gz
+from .playtext import add_details
 
-# Raise when a parsing fix changes tables already on disk. 2: home-team punt spots (fix_punt_spots).
-PARSE_VERSION = 2
+# Raise when a parsing fix changes tables already on disk. 2: home-team punt spots (fix_punt_spots). 3: wall-clock
+# time, penalties, air yards and yards after catch.
+PARSE_VERSION = 3
 
 PASS_T = {"24", "3", "67", "7", "26", "36", "80", "51"}
 RUSH_T = {"5", "68"}
@@ -55,6 +58,7 @@ C_JERSEY = re.compile(r"#\d+\s*")
 C_TD_PASS = re.compile(r"^(.+?) \d+ (?:Yd|Yard|Yds) [Pp]ass [Ff]rom (.+?)(?= \(|,|\.?\s*$)")
 C_TD_RUSH = re.compile(r"^(.+?) \d+ (?:Yd|Yard|Yds) (?:Run|Rush)\b")
 C_INITIAL = re.compile(r"^[A-Z][A-Za-z]?\.\s?[A-Z]")
+NAME_INITIAL = re.compile(r"^[A-Z][A-Za-z]{0,3}\.\s?[A-Z]")    # "A.St. Brown", "Aa.Rodgers": a box-score short name
 C_LASTFIRST = re.compile(r"^([A-Z][\w'\-]+(?: (?:Jr\.|Sr\.|II|III|IV|[A-Z][\w'\-]+))*), ([A-Z][\w'.\-]+(?: [A-Z][\w'.\-]+)*)$")
 
 
@@ -308,11 +312,20 @@ def parse_game(js: dict, rosters: dict[str, Roster]) -> tuple[dict, pd.DataFrame
                                                and "intercepted" not in low and not ("sacked" in low)),
             "passer": passer, "rusher": rusher, "target": tgt,
             "passer_id": look(passer), "rusher_id": look(rusher), "target_id": look(tgt),
-            "text": text,
+            "text": text, "wallclock": p.get("wc"), "yac": p.get("yac"), "_pd": p.get("pd"),
         })
     plays = pd.DataFrame(rows)
     if len(plays):
         plays = fix_punt_spots(plays, h["id"])
+        plays["wallclock"] = pd.to_datetime(plays["wallclock"], utc=True, errors="coerce")
+
+        def find(team: str | None, name: str | None) -> str | None:
+            R = rosters.get(team) if team else None
+            nm = (_cname(name) or name) if name else None
+            if not R or not nm:
+                return None
+            return (R.find if re.match(NAME_INITIAL, nm) else R.find_full)(nm)
+        plays = add_details(plays, {h["id"]: h, a["id"]: a}, find)
     return game, plays, box
 
 
@@ -396,7 +409,8 @@ def parse_season(season: int, events: list[dict] | None = None, force: bool = Fa
     games = pd.DataFrame(G)
     plays = pd.concat(P, ignore_index=True)
     box = pd.concat(B, ignore_index=True)
-    for c in ("passer_id", "rusher_id", "target_id", "passer", "rusher", "target", "run_dir", "e_team", "off", "def"):
+    for c in ("passer_id", "rusher_id", "target_id", "passer", "rusher", "target", "run_dir", "e_team", "off", "def",
+              "pen_team", "pen_type", "pen_status", "pen_player", "pen_player_id"):
         plays[c] = plays[c].astype("string")
     plays["deep"] = plays["deep"].astype("boolean")
     games.to_parquet(PROC / f"games_{season}.parquet", index=False)
