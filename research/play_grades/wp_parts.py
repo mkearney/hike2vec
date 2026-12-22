@@ -15,7 +15,8 @@ st = load(sys.argv[1])
 pre = W.pregame_margins()
 P = st["P"][(st["P"]["season"] >= W.FIRST) & st["P"]["event_id"].isin(pre.index)]
 F = W.frame(P, st["G"], pre)
-F = F[F["won"].notna() & (F["ot"].eq(0) if COLLEGE else True)].reset_index(drop=True)      # college overtime has its own model
+F = F[F["won"].notna() & (F["ot"].eq(0) if COLLEGE else True)]      # college overtime has its own model
+F = F.sort_values("season", kind="stable").reset_index(drop=True)      # game ids aren't in season order in college
 test = [s for s in sorted(F["season"].unique()) if s >= W.FIRST_TEST]
 k = (F["season"] >= W.FIRST_TEST).to_numpy()
 y, games, season = F.loc[k, "won"].to_numpy(), F.loc[k, "event_id"], F.loc[k, "season"].to_numpy()

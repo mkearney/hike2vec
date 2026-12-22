@@ -151,8 +151,9 @@ and the Kalman rating already handled this, but the points rating alone misses b
 `hike2vec/edge.py` asks whether the forecasts know anything the line doesn't. On the backtest it fits one slope per
 market: result minus line, on our forecast minus line. A slope of 0 means the line already knows everything we do.
 It's 0.21 for NFL spreads and 0.30 for college spreads. Replayed season by season at −110, the bets it flags won 50.3
-percent in the NFL and 54.5 percent in college. A bettor needs 52.4 percent to break even. The college number is
-probably too rosy: some of the model's settings were picked on those same seasons. For NFL totals, the slope is 0.06.
+percent in the NFL and 54.5 percent in college. A bettor needs 52.4 percent to break even. The college number is too
+rosy, since some of the model's settings were picked on those same seasons. On 2026's games, which nothing was picked
+on, the college bets would have won 52.3 percent. For NFL totals, the slope is 0.06.
 The market-aware total starts from the current total line and moves 6 percent of the way toward ours. On games with an
 opening and closing total, it misses the final by 12.90 points, the same as the close and less than our own total
 (13.05) (`research/totals.md`). The game models never see a line, and this layer doesn't change that. A public record

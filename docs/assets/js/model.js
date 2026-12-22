@@ -65,7 +65,7 @@ function predict(a, b, site, playoff) {
     ["Home field", ["home", "home*playoff"]], ["Recruiting talent", ["d_talent", "d_talent/wk"]], ["Experience", ["d_exp"]], ["Roster value", ["d_roster"]]]
     .map(([l, ns]) => [l, ns.map((n) => names.indexOf(n)).filter((i) => i >= 0)]).filter(([, ix]) => ix.length)
     .map(([l, ix]) => [l, (1 - MODEL.w_net) * ix.reduce((s, i) => s + contrib[i], 0)]);
-  grp.push(["Matchup network", MODEL.w_net * net]);
+  if (MODEL.w_net) grp.push(["Matchup network", MODEL.w_net * net]);   // no bar while the network has no weight
   return { margin, p: Phi(margin / MODEL.sigma), total, grp, A, B };
 }
 

@@ -13,8 +13,9 @@ constraints).
 The second is a formula with eight numbers in it (``formula``). It treats the rest of the game as a random walk: the
 expected final margin is the lead plus the drive's expected points plus what's left of the pregame forecast, and the
 spread around it shrinks with the square root of the time left. Every play shares the same eight numbers, so it can't
-pick up the noise the trees do, but it can't bend to fit odd spots either. The average of the two beats both the trees
-alone and most mixes of other kinds (research/play_grades.md).
+pick up the noise the trees do, but it can't bend to fit odd spots either. In the season-ahead backtest, their average
+beats the trees alone in every season in both leagues, and it's as good as the formula alone or better
+(research/play_grades.md).
 
 The score difference also enters scaled by exp(4 x share of the game played), so a 7-point lead late is a different
 number from a 7-point lead early. The pregame forecast enters as is: the trees learn how fast it fades. (Scaling it
@@ -22,8 +23,8 @@ down by the time played, as some models do, makes a late-game forecast near zero
 the trees then split on its sign everywhere.)
 
 The live game page runs this model in the browser, along with the expected points model (epa.py) for EPA on each
-play. ``export`` writes both as plain decision trees (artifacts/nfl/live_model.json), and ``forest_predict`` is the
-same walk the browser does, so a test can check the copy against the fitted models.
+play. ``export`` writes the trees of both as plain lists, and the formula's eight numbers (artifacts/nfl/live_model.json).
+``forest_predict`` is the same walk through the trees that the browser does.
 
 College gets its own model, fit on college plays, with three changes. Its play text names the team that called a
 timeout by school ("Timeout Texas, clock 02:00"), so callers are matched to a team by name. College overtime has no
@@ -388,7 +389,8 @@ def score_backtest(rows: list[pd.DataFrame]) -> dict:
     ece = sum(c["n"] * abs(c["pred"] - c["obs"]) for c in cal) / len(G)
     return {"seasons": [int(G["season"].min()), int(G["season"].max())], "plays": int(len(G)),
             "games": int(G["event_id"].nunique()), "full": score("full"), "trees": score("trees"),
-            "formula": score("formula"), "bare": score("bare"), "pre": score("pre"), "by_quarter": by_q, "calibration": cal, "ece": float(ece), "run": str(today())}
+            "formula": score("formula"), "bare": score("bare"), "pre": score("pre"), "by_quarter": by_q, "calibration": cal,
+            "ece": float(ece), "run": str(today())}
 
 
 # ------------------------------------------------------------------ browser export
@@ -410,7 +412,7 @@ def trees(model) -> dict:
 
 
 def forest_predict(spec: dict, X: np.ndarray) -> np.ndarray:
-    """The browser's tree walk (app.js), in Python: base plus the leaf each row reaches in every tree."""
+    """The browser's tree walk (live.js), in Python: base plus the leaf each row reaches in every tree."""
     X = np.asarray(X, float)
     out = np.full(len(X), spec["base"])
     for f, t, lt, rt in spec["trees"]:
