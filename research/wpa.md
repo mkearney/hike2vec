@@ -104,7 +104,7 @@ the site can't use it.
 
 ## Leaders
 
-This is from 13 finished seasons plus 2026 through December 21.
+This is from 13 finished seasons plus 2026 through December 6 (Week 13).
 
 | Position | Since 2013 | This season |
 |---|---|---|
