@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 
 from hike2vec import cfp, epa, parse, playoffs, qb
-from hike2vec.model import Linear, lin_X
+from hike2vec.model import Linear, lin_names, lin_X
 
 
 def test_name_matching():
@@ -39,7 +39,7 @@ def _game(rows):
     p = pd.DataFrame(rows)
     p["event_id"] = "g1"
     p["i"] = range(len(p))
-    for c, v in (("text", ""), ("type", "5"), ("kind", "rush")):
+    for c, v in (("text", ""), ("type", "5"), ("kind", "rush"), ("down", 1), ("togo", 10), ("yl100", 50)):
         if c not in p:
             p[c] = v
     games = pd.DataFrame({"event_id": ["g1"], "home_id": ["H"], "away_id": ["A"]})
@@ -56,6 +56,19 @@ def test_score_blips_are_cleaned_and_touchdowns_count_seven():
     p = _game(rows)
     assert list(p["pts_off"]) == [0, 0, 0, 7, 0]
     assert list(p["next_score"][:4]) == [7, 7, 7, 7]
+
+
+def test_repeated_plays_are_dropped():
+    # some college feeds list a drive again, with the clock back where the drive began
+    a = dict(q=1, clock=800, off="H", hs=0, down=1, togo=10, yl100=60, text="A.Back rush for 4 yards.")
+    b = dict(q=1, clock=770, off="H", hs=0, down=2, togo=6, yl100=56, text="A.Back rush for 4 yards.")
+    c = dict(q=1, clock=740, off="H", hs=0, down=3, togo=2, yl100=52, text="A.Back rush for 4 yards.")
+    out = dict(q=1, clock=740, off="H", hs=0, down=0, togo=0, yl100=0, kind="other", text="Timeout")
+    rows = [{**r, "as": 0} for r in (a, b, a, b, out, out, c)]
+    p = _game(rows)
+    assert p["i"].tolist() == [0, 1, 4, 5, 6]         # the second copy goes; two timeouts at one spot are real
+    blank = [{**r, "as": 0, "text": ""} for r in (a, a)]
+    assert len(_game(blank)) == 2                     # without text there's no telling
 
 
 def test_late_zero_zero_timeout_row_does_not_erase_earlier_scores():
@@ -140,18 +153,19 @@ def test_linear_model_is_antisymmetric():
     n = 300
     cols = {}
     for side in "ab":
-        for c in ["pts_o", "pts_d", "epa_o", "epa_d", "p_pts_o", "p_pts_d", "p_epa_o", "p_epa_d", "elo", "kal",
+        for c in ["pts_o", "pts_d", "epa_o", "epa_d", "p_pts_o", "p_pts_d", "p_epa_o", "p_epa_d", "elo", "kal", "play",
                   "qb_val", "qb_delta", "rest", "travel"]:
             cols[f"{side}_{c}"] = rng.normal(size=n)
         cols[f"{side}_gp"] = rng.integers(0, 17, n).astype(float)
     t = pd.DataFrame(cols)
     t["home"] = 0.0
     t["playoff"] = 0.0
-    t["margin"] = 3 * (t["a_pts_o"] - t["b_pts_o"]) + rng.normal(size=n)
+    t["margin"] = 3 * (t["a_play"] - t["b_play"]) + rng.normal(size=n)
     m = Linear().fit(t)
+    assert m.coef[m.names().index("d_play")] > 2.5
     swap = t.rename(columns={c: ("b" + c[1:] if c.startswith("a_") else "a" + c[1:]) for c in t.columns if c[:2] in ("a_", "b_")})
     assert np.allclose(m.predict(t), -m.predict(swap))
-    assert lin_X(t).shape[1] == 16
+    assert lin_X(t).shape[1] == len(lin_names()) == 9 and lin_X(t, ("pts", "epa")).shape[1] == 17      # the NFL's, college's
 
 
 def test_seeding_and_head_to_head():

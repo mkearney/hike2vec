@@ -1,7 +1,8 @@
-"""Rating engines (NFL settings): Elo and the Kalman rating move the right way and reset between seasons, and the
-adjusted ratings' recency weights halve every four weeks."""
+"""Rating engines (NFL settings): Elo and the Kalman ratings move the right way and reset between seasons, a result
+also moves a team's past opponents, and the adjusted ratings' recency weights halve every four weeks."""
 import numpy as np
 import pandas as pd
+import pytest
 
 from hike2vec import ratings
 
@@ -50,6 +51,48 @@ def test_kalman_tracks_margin_and_widens_between_seasons():
     first_next, P = pre2.iloc[-1], ratings.KAL
     assert abs(first_next["kal_h"] - S["M"]["A"] * P["carry"]) < 1e-9                    # carried part of the way back
     assert abs(first_next["kal_sd_h"] ** 2 - (S["V"]["A"] * P["carry"] ** 2 + P["season_sd"] ** 2)) < 1e-9
+
+
+def test_a_result_also_moves_past_opponents():
+    first = [(2025, 1, "A", "B", 24, 20), (2025, 1, "C", "D", 24, 20)]
+    after = lambda rows: ratings.kalman(games(first + rows))[1]["M"]  # noqa: E731
+    base, good, bad = after([]), after([(2025, 2, "B", "E", 45, 3)]), after([(2025, 2, "B", "E", 3, 45)])
+    assert good["A"] > base["A"] > bad["A"]                     # A beat B, so B's later results say something about A
+    assert good["C"] == base["C"] == bad["C"]                   # C and D never met anyone from that game
+
+
+def test_a_days_games_are_rated_from_the_day_before():
+    # two games by the same team on one date can't happen, but a feed's order within a day means nothing
+    g = games([(2025, 1, "A", "B", 40, 0), (2025, 2, "A", "C", 20, 17), (2025, 2, "B", "D", 45, 3)])
+    pre, _ = ratings.kalman(g)
+    flip, _ = ratings.kalman(g.iloc[[0, 2, 1]])
+    cols = ["kal_h", "kal_a", "kal_sd_h", "kal_sd_a"]
+    a, b = pre.set_index("event_id")[cols], flip.set_index("event_id")[cols]
+    assert np.allclose(a, b.loc[a.index])
+
+
+def test_latest_is_what_the_next_game_would_see():
+    g = games([(2025, 1, "A", "B", 31, 10), (2025, 3, "B", "C", 20, 17), (2025, 6, "A", "C", 20, 20),
+               (2026, 1, "B", "A", 20, 20)])
+    for n, (season, wk) in ((2, (2025, 6)), (3, (2026, 1))):
+        _, S = ratings.kalman(g.iloc[:n])
+        nxt = ratings.kalman(g.iloc[:n + 1])[0].iloc[-1]
+        h, a = g.iloc[n][["home_id", "away_id"]]
+        assert ratings.latest(S, h, season, wk) == pytest.approx((nxt["kal_h"], nxt["kal_sd_h"]))
+        assert ratings.latest(S, a, season, wk) == pytest.approx((nxt["kal_a"], nxt["kal_sd_a"]))
+    assert ratings.latest(S, "new team", 2026, 1) == (0.0, ratings.KAL["init_sd"])
+
+
+def test_scoring_and_pace_rate_a_sum():
+    # A's games run high whoever wins; a game without a play count leaves pace alone
+    g = games([(2024, 1, "C", "D", 20, 20)] + [(2025, w, "A", o, 30, 30) for w, o in ((1, "B"), (2, "C"), (3, "D"))])
+    gr = pd.DataFrame({"event_id": g["event_id"], "play": 0.0, "plays": [120.0, 150.0, np.nan, 150.0]})
+    r = ratings.from_plays(g, gr)
+    assert r["scoring"][1]["M"]["A"] > r["scoring"][1]["M"]["B"] > 0
+    assert r["pace"][1]["M"]["A"] > r["pace"][1]["M"]["B"] > 0 and r["pace"][1]["M"]["C"] < r["pace"][1]["M"]["B"]
+    assert all(v == 0 for v in r["play"][1]["M"].values())
+    pre = r["scoring"][0].set_index("event_id")
+    assert pre.loc["1", ["h", "a"]].tolist() == [0, 0] and pre.loc["2", "h"] > 0
 
 
 def test_decay_halves_every_four_weeks():

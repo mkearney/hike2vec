@@ -271,7 +271,7 @@ def win_probability(P: pd.DataFrame, games: pd.DataFrame, pre: pd.Series | None 
                         "off": p.loc[ok, "off"].astype(str).to_numpy(), "q": F["q"].to_numpy()})
     if not len(F):
         return out.assign(wp=[], wp_after=[], dwp=[], after_kind=[], wp_go=[])
-    X = F[winprob.FEATURES].to_numpy(float)
+    X = F[winprob.INPUTS].to_numpy(float)
     out["wp"] = model.predict_proba(X)[:, 1]
     out["wp_after"], out["after_kind"], starts = after_states(p, ok, X, F["won"].to_numpy(float), model, ep_model)
     out["dwp"] = out["wp_after"] - out["wp"]
@@ -284,7 +284,8 @@ def after_states(p: pd.DataFrame, ok: np.ndarray, X: np.ndarray, won: np.ndarray
     that only the play itself moves it. Returns the numbers and how each was measured:
 
     * "next": the next snap, with each team's timeouts as they stood before the play, so a timeout called after the
-      whistle doesn't count. Flipped when the other team has the ball.
+      whistle doesn't count. The two offenses' success rates also stay as they were: a good play raises the model's
+      opinion of a team, but that isn't something the play won. Flipped when the other team has the ball.
     * "kickoff": the play was followed by a score and a kick (a touchdown, a pick six, a safety). The receiving team's
       first down at the season's average start after a kickoff (or free kick, after a safety), with the clock at the
       kick. A kicked extra point counts as good. Return yards, onside recoveries, and missed kicks belong to the
@@ -295,7 +296,7 @@ def after_states(p: pd.DataFrame, ok: np.ndarray, X: np.ndarray, won: np.ndarray
     * "gap": a play the data doesn't grade (no down or field position, as in older scoring summaries) sits between
       this one and the next snap, so the change isn't this play's alone.
     """
-    c = {f: k for k, f in enumerate(winprob.FEATURES)}
+    c = {f: k for k, f in enumerate(winprob.INPUTS)}
     fi = np.flatnonzero(ok)
     n = len(fi)
     ev = p["event_id"].to_numpy()
@@ -317,6 +318,7 @@ def after_states(p: pd.DataFrame, ok: np.ndarray, X: np.ndarray, won: np.ndarray
     Xa = X[nxt].copy()
     Xa[:, c["to_pos"]] = np.where(flip, X[:, c["to_def"]], X[:, c["to_pos"]])
     Xa[:, c["to_def"]] = np.where(flip, X[:, c["to_pos"]], X[:, c["to_def"]])
+    Xa[:, c["sr"]] = np.where(flip, -X[:, c["sr"]], X[:, c["sr"]])
     a = model.predict_proba(Xa)[:, 1]
     after = np.where(same, np.where(flip, 1 - a, a), np.where(np.isnan(won), 0.5, won))
     kind = np.where(same, "next", "result").astype(object)
@@ -393,13 +395,13 @@ def made_up(X: np.ndarray, r: np.ndarray, own: np.ndarray, diff, q, clock, down,
     """Model features for made-up states after graded rows ``r`` of ``X``: the row's offense has the ball where
     ``own`` is true, the other team where it's false. ``diff`` is the score difference from the view of the team with
     the ball; ``q`` and ``clock`` set the time; ``down``, ``togo`` and ``yl`` the spot. Pregame forecast, home field,
-    timeouts, and who gets the second-half kickoff carry over from row ``r``."""
-    c = {f: k for k, f in enumerate(winprob.FEATURES)}
+    timeouts, success rates, and who gets the second-half kickoff carry over from row ``r``."""
+    c = {f: k for k, f in enumerate(winprob.INPUTS)}
     q, clock = np.asarray(q, float), np.asarray(clock, float)
     gsec, hsec = winprob.game_secs(q, clock), epa.half_secs(q, clock)
     ot = (q >= 5).astype(float)
     down, togo, yl = (np.asarray(v, float) * np.ones(len(r)) for v in (down, togo, yl))
-    Z = np.zeros((len(r), len(winprob.FEATURES)))
+    Z = np.zeros((len(r), len(winprob.INPUTS)))
     Z[:, c["diff"]] = diff
     Z[:, c["pre"]] = np.where(own, X[r, c["pre"]], -X[r, c["pre"]])
     Z[:, c["diff_time"]] = winprob.diff_time(diff, gsec, ot)
@@ -411,6 +413,7 @@ def made_up(X: np.ndarray, r: np.ndarray, own: np.ndarray, diff, q, clock, down,
     Z[:, c["home"]] = np.where(own, X[r, c["home"]], 1 - X[r, c["home"]])
     Z[:, c["recv2"]] = np.where(q <= 2, np.where(own, X[r, c["recv2"]], 1 - X[r, c["recv2"]]), 0)
     Z[:, c["ot"]] = ot
+    Z[:, c["sr"]] = np.where(own, X[r, c["sr"]], -X[r, c["sr"]])
     return Z
 
 
@@ -429,7 +432,7 @@ def fourth_down(p: pd.DataFrame, ok: np.ndarray, X: np.ndarray, model, ep_model,
     The model's chance before a 4th down is an average over what teams usually do there, which is mostly punting. So
     a conversion measured from it credits the play with the coach's choice to go for it. Measured from this number
     instead, a 4th-down play gets credit only for beating the average attempt."""
-    c = {f: k for k, f in enumerate(winprob.FEATURES)}
+    c = {f: k for k, f in enumerate(winprob.INPUTS)}
     fi = np.flatnonzero(ok)
     n = len(fi)
     out = np.full(n, np.nan)

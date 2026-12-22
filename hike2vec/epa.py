@@ -59,11 +59,19 @@ def _to_scoring_rows(pts: np.ndarray, p: pd.DataFrame, is_try: np.ndarray) -> np
     return pts
 
 
+def drop_repeats(p: pd.DataFrame) -> pd.DataFrame:
+    """The play table without repeated rows. Some college games list a play, or a whole drive, more than once (24,580
+    rows, most of them before 2014; one game lists the same drive 16 times). A real play can't share its clock, spot,
+    down, distance, and text with an earlier one."""
+    real = p["off"].notna() & p["kind"].ne("other") & p["text"].fillna("").str.strip().ne("")
+    return p[~(real & p.duplicated(["event_id", "q", "clock", "down", "togo", "yl100", "off", "text"]))]
+
+
 def prepare(plays: pd.DataFrame, games: pd.DataFrame) -> pd.DataFrame:
-    """Add home/away, half, half-seconds and the next-score label to the play table."""
+    """Drop repeated rows, then add home/away, half, half-seconds and the next-score label to the play table."""
     g = games[["event_id", "home_id", "away_id"]]
     p = plays.merge(g, on="event_id", how="left")
-    p = p.sort_values(["event_id", "i"]).reset_index(drop=True)
+    p = drop_repeats(p.sort_values(["event_id", "i"])).reset_index(drop=True)
     p["half"] = _half(p["q"].fillna(1))
     p["hsec"] = half_secs(p["q"].fillna(1), p["clock"].fillna(0))
     p["is_home"] = (p["off"] == p["home_id"]).astype(float)

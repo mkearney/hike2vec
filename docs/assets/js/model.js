@@ -25,12 +25,24 @@ const miles = (a, b) => {
 };
 // one input per name in MODEL.lin.names (Linear.names in model.py); made-up games get zero weather and no seed lock
 function linX(A, B, home, playoff, wk) {
-  const g = Math.min(Math.max((A.gp + B.gp) / 2 / MODEL.g_div, 0), 1), d = (k) => (A[k] || 0) - (B[k] || 0), x = [];
-  for (const p of ["", "p_"]) for (const s of ["pts", "epa"]) { const v = d(p + s + "_o") - d(p + s + "_d"); x.push(v, g * v); }
-  x.push(d("elo") / 25, d("kal"), d("qb_val"), d("qb_delta"), d("rest"), d("travel"), home, home * playoff);
-  const extra = { d_talent: d("talent") / 100, "d_talent/wk": d("talent") / 100 / Math.max(wk, 1), d_roster: d("roster") };
-  for (const n of MODEL.lin.names.slice(x.length)) x.push(extra[n] ?? 0);
-  return x;
+  const g = Math.min(Math.max((A.gp + B.gp) / 2 / MODEL.g_div, 0), 1), d = (k) => (A[k] || 0) - (B[k] || 0);
+  const x = { d_elo: d("elo") / 25, d_kal: d("kal"), d_play: d("play"), d_qb_val: d("qb_val"), d_qb_delta: d("qb_delta"),
+    d_rest: d("rest"), d_travel: d("travel"), home, "home*playoff": home * playoff, d_talent: d("talent") / 100,
+    "d_talent/wk": d("talent") / 100 / Math.max(wk, 1), d_roster: d("roster"),
+    d_exp: A.exp == null || B.exp == null ? 0 : d("exp") };   // experience counts once both teams have played
+  for (const p of ["", "p_"]) for (const s of ["pts", "epa"]) {
+    const n = `d_${p}${s}_net`; x[n] = d(p + s + "_o") - d(p + s + "_d"); x["g*" + n] = g * x[n];
+  }
+  return MODEL.lin.names.map((n) => x[n] ?? 0);
+}
+// the expected total's inputs by name (Total._X in model.py). The first four are from the model before it had the
+// scoring and pace ratings, whose model.json lists no names.
+function totX(A, B) {
+  const g = Math.min(Math.max((A.gp + B.gp) / 2 / MODEL.g_div, 0), 1), both = (k) => (A[k] || 0) + (B[k] || 0);
+  const cur = both("pts_o") + both("pts_d"), pri = both("p_pts_o") + both("p_pts_d");
+  const x = { cur, pri, "g*cur": g * cur, "g*pri": g * pri, epa: both("epa_o") + both("epa_d"), lg_total: MODEL.lg_total, qbs: both("qb_val"),
+    scoring: both("scoring"), pace: both("pace"), mismatch: Math.abs(A.kal - B.kal) };
+  return (MODEL.total.names || ["cur", "pri", "g*cur", "g*pri", "epa", "lg_total", "qbs"]).map((n) => x[n]);
 }
 function predict(a, b, site, playoff) {
   const A = { ...VEC.teams[a] }, B = { ...VEC.teams[b] };
@@ -44,18 +56,14 @@ function predict(a, b, site, playoff) {
   const f = (x) => { const z = x.map((v, i) => (v - MODEL.net.mu[i]) / MODEL.net.sd[i]); return MODEL.net.nets.reduce((s, n) => s + mlp(n, z), 0) / MODEL.net.nets.length; };
   const net = (f(nx(A, B, home)) - f(nx(B, A, -home))) / 2;
   const margin = MODEL.w_net * net + (1 - MODEL.w_net) * lin;
-  const g = Math.min(Math.max((A.gp + B.gp) / 2 / MODEL.g_div, 0), 1);
-  const cur = A.pts_o + B.pts_d + B.pts_o + A.pts_d, pri = A.p_pts_o + B.p_pts_d + B.p_pts_o + A.p_pts_d, ep = A.epa_o + B.epa_d + B.epa_o + A.epa_d;
-  const tx = [cur, pri, g * cur, g * pri, ep, MODEL.lg_total];
-  if (MODEL.total.coef.length > tx.length) tx.push(A.qb_val + B.qb_val);   // the two starting quarterbacks
-  const total = tx.reduce((s, v, i) => s + v * MODEL.total.coef[i], MODEL.total.b);
-  const contrib = lx.map((v, i) => v * MODEL.lin.coef[i]);
-  const at = (n) => MODEL.lin.names.indexOf(n);
-  // this season's and last season's ratings, Elo, and the dynamic rating overlap, so the model's weights on them only
-  // make sense together: one of them can pull against the team it rates higher. One bar for all four.
-  const grp = [["Team strength", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]], ["Quarterbacks", [10, 11]], ["Rest and travel", [12, 13]], ["Home field", [14, 15]],
-    ["Recruiting talent", [at("d_talent"), at("d_talent/wk")]], ["Roster value", [at("d_roster")]]]
-    .map(([l, ix]) => [l, ix.filter((i) => i >= 0)]).filter(([, ix]) => ix.length)
+  const tx = totX(A, B), total = MODEL.total.coef.reduce((s, c, i) => s + c * tx[i], MODEL.total.b);
+  const names = MODEL.lin.names, contrib = lx.map((v, i) => v * MODEL.lin.coef[i]);
+  // these ratings overlap, so the model's weights on them only make sense together: one of them can pull against the
+  // team it rates higher. One bar for all of them.
+  const strength = names.filter((n) => n.endsWith("_net") || ["d_elo", "d_kal", "d_play"].includes(n));
+  const grp = [["Team strength", strength], ["Quarterbacks", ["d_qb_val", "d_qb_delta"]], ["Rest and travel", ["d_rest", "d_travel"]],
+    ["Home field", ["home", "home*playoff"]], ["Recruiting talent", ["d_talent", "d_talent/wk"]], ["Experience", ["d_exp"]], ["Roster value", ["d_roster"]]]
+    .map(([l, ns]) => [l, ns.map((n) => names.indexOf(n)).filter((i) => i >= 0)]).filter(([, ix]) => ix.length)
     .map(([l, ix]) => [l, (1 - MODEL.w_net) * ix.reduce((s, i) => s + contrib[i], 0)]);
   grp.push(["Matchup network", MODEL.w_net * net]);
   return { margin, p: Phi(margin / MODEL.sigma), total, grp, A, B };

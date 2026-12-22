@@ -1,6 +1,6 @@
 // Live win probability and expected points: the play-by-play feed and the in-browser models that read it.
 
-import { isNum, clamp } from "./util.js";
+import { isNum, clamp, Phi } from "./util.js";
 import { CFB } from "./league.js";
 import { get, TEAMS } from "./data.js";
 
@@ -30,18 +30,38 @@ function epOf(down, togo, yl, hsec) {
   togo = clamp(togo, 1, 30); yl = clamp(yl, 1, 99); hsec = clamp(hsec, 0, 1800);
   return forest(LIVE.ep, [down, togo, yl, hsec, togo >= yl ? 1 : 0, hsec < 120 ? 1 : 0, Math.log1p(togo)]);
 }
-// the offense's chance to win. s: {diff, pre, q, clock, down, togo, yl, toPos, toDef, home, recv2}, all from its view
+// the rest of the game as a random walk: how many standard deviations ahead the offense should finish. c: the fitted
+// numbers, g: seconds left (winprob.formula has the same thing, explained)
+function formula(c, s, ep, g, ot) {
+  const f = clamp(g / 3600, 0, 1), k = 4 - s.down;
+  const m = s.diff + ep + c.pre * s.pre * Math.max(f, 1e-9) ** c.fade + c.recv2 * s.recv2
+    + f * (c.lead * s.diff * (ot ? 1 : 1 - f) + c.success * (s.sr || 0));
+  const burn = s.diff > 0 && g <= 900 && !ot ? Math.max(k - s.toDef, 0) * 42 + 5 * k : 0;   // the time it can kneel away
+  const left = ot ? f : clamp(Math.max(g - c.kneel * burn, 1) / 3600, 0, 1);
+  return m / (c.sd * Math.sqrt(left + c.floor));
+}
+// the offense's chance to win: the trees and the formula, averaged in log-odds. s: {diff, pre, q, clock, down, togo, yl,
+// toPos, toDef, home, recv2, sr}, all from its view. sr (successGap) can be left out: it counts as even.
 function wpOf(s) {
   if (CFB && s.q >= 5 && LIVE.ot) {   // college overtime: its own small logistic model (score, expected points, forecast)
     const c = LIVE.ot.coef, ep = epOf(s.down, s.togo, s.yl, hsecOf(s.q, wclk(s.q, s.clock)));
     return 1 / (1 + Math.exp(-(LIVE.ot.intercept + c[0] * clamp(s.diff, -8, 8) + c[1] * ep + c[2] * s.pre)));
   }
   const ot = s.q >= 5 ? 1 : 0, g = gsecOf(s.q, s.clock), h = hsecOf(s.q, s.clock);
-  const played = ot ? 1 : clamp(1 - g / 3600, 0, 1);
-  const x = [s.diff, s.pre, s.diff * Math.exp(4 * played), epOf(s.down, s.togo, s.yl, h), g, h, s.down, clamp(s.togo, 1, 30),
+  const played = ot ? 1 : clamp(1 - g / 3600, 0, 1), ep = epOf(s.down, s.togo, s.yl, h);
+  const x = [s.diff, s.pre, s.diff * Math.exp(4 * played), ep, g, h, s.down, clamp(s.togo, 1, 30),
     s.yl, s.toPos, s.toDef, s.home, s.recv2, ot];
-  return 1 / (1 + Math.exp(-forest(LIVE.wp, x)));
+  let lo = forest(LIVE.wp, x);
+  if (LIVE.wp.form) {
+    const p = clamp(Phi(formula(LIVE.wp.form, s, ep, g, ot)), 1e-6, 1 - 1e-6);
+    lo = LIVE.wp.share * Math.log(p / (1 - p)) + (1 - LIVE.wp.share) * lo;
+  }
+  return 1 / (1 + Math.exp(-lo));
 }
+// plays that count toward a team's rates: passes and runs, without kneel-downs, spikes, and plays wiped out by a penalty
+const counted = (p) => (p.kind === "pass" || p.kind === "rush") && !/kneels|takes a knee|kneel down|spiked|no play/.test(p.low);
+// one team's success rate so far minus the other's, in tenths, each starting from 20 plays at 45 percent (winprob.success_gap)
+const successGap = (a, b) => 10 * ((a.k + 9) / (a.n + 20) - (b.k + 9) / (b.n + 20));
 
 // play kinds, as hike2vec/parse.py sorts them
 const T_NON = new Set(["2", "21", "65", "66", "74", "75", "70", "79", "0", "41", "43"]);
@@ -202,41 +222,27 @@ function liveModelPass(G) {
   const first = plays.find((p) => ok(p.s) && p.kind !== "other");
   const opener = first ? first.s.team : null;          // got the opening kickoff, so the other team gets the second half's
   const used = {};                                       // half -> team -> timeouts used so far
+  const so = { [home.id]: { n: 0, k: 0 }, [away.id]: { n: 0, k: 0 } };   // team -> plays so far, and how many added expected points
   const state = (team, q, clock, down, togo, yl, hs, as, toH, toA) => {
     const isH = team === home.id;
     if (CFB && q >= 5) { toH = 1; toA = 1; }
     return { diff: isH ? hs - as : as - hs, pre: isH ? m : -m, q, clock: wclk(q, clock), down, togo, yl, toPos: isH ? toH : toA, toDef: isH ? toA : toH,
-      home: G.neutral ? 0.5 : isH ? 1 : 0, recv2: halfOf(q) === 1 && team !== opener ? 1 : 0 };
+      home: G.neutral ? 0.5 : isH ? 1 : 0, recv2: halfOf(q) === 1 && team !== opener ? 1 : 0, sr: successGap(so[team], so[isH ? away.id : home.id]) };
   };
   const wpHome = (team, s) => { const w = wpOf(s); return team === home.id ? w : 1 - w; };
-  const pts = [];
-  plays.forEach((p, i) => {
+  // who has the ball, timeouts left, expected points, and points scored, play by play
+  plays.forEach((p) => {
     G.drives[p.drive].plays.push(p);
     const h = halfOf(p.q || 1), u = (used[h] = used[h] || { [home.id]: 0, [away.id]: 0 });
     const cap = h === 3 ? 2 : 3;
-    const tH = clamp(cap - u[home.id], 0, 3), tA = clamp(cap - u[away.id], 0, 3);
+    p.tH = clamp(cap - u[home.id], 0, 3); p.tA = clamp(cap - u[away.id], 0, 3);
     const caller = callerOf(p.text, home, away);
     if (caller) u[caller]++;
     p.off = p.s.team === home.id || p.s.team === away.id ? p.s.team : null;
     p.valid = ok(p.s) && p.kind !== "other" && isNum(p.q) && isNum(p.clock);
-    if (p.valid) {
-      const s = state(p.off, p.q, p.clock, p.s.down, p.s.togo, p.s.yl, p.hs0, p.as0, tH, tA);
-      p.ep0 = epOf(p.s.down, p.s.togo, p.s.yl, hsecOf(p.q, wclk(p.q, p.clock)));
-      pts.push({ i, t: G.tAt(p.q, p.clock), wp: wpHome(p.off, s), h: halfOf(p.q) });
-    }
-    // a score: the next kickoff, as a first down at the receiving team's 25 (after a safety, the team that scored
-    // gets the ball; in college overtime, the other team gets it at the 25)
-    const dh = p.hs1 - p.hs0, da = p.as1 - p.as0;
-    if ((dh || da) && isNum(p.q) && isNum(p.clock)) {
-      const scorer = dh > da ? home.id : away.id, other = scorer === home.id ? away.id : home.id;
-      const safety = Math.max(dh, da) === 2 && /safety/.test(p.low);
-      const recv = safety ? scorer : other;
-      // college overtime has no kickoff: the other team starts at the 25, or the next period does when it's tied
-      const s = state(recv, p.q, p.clock, 1, 10, CFB && p.q >= 5 ? 25 : 75, p.hs1, p.as1, tH, tA);
-      pts.push({ i: i + 0.5, t: G.tAt(p.q, p.clock), wp: wpHome(recv, s), score: scorer, h: halfOf(p.q) });
-    }
+    if (p.valid) p.ep0 = epOf(p.s.down, p.s.togo, p.s.yl, hsecOf(p.q, wclk(p.q, p.clock)));
     // points the offense scored on the play, as for EPA in hike2vec/epa.py: a touchdown counts 7, the try 0
-    let ph = dh - da;
+    let ph = (p.hs1 - p.hs0) - (p.as1 - p.as0);
     const isTry = (["61", "62", "15", "16"].includes(p.type) || /extra point|two-point|conversion attempt/.test(p.low)) && !/touchdown|yd rush|yard rush| pass from|yrd/.test(p.low);
     if (isTry && Math.abs(ph) <= 2) ph = 0;
     if (Math.abs(ph) >= 6) ph = 7 * Math.sign(ph);
@@ -255,6 +261,26 @@ function liveModelPass(G) {
     else if (ok(p.e)) { const v = epOf(p.e.down, p.e.togo, p.e.yl, hsecOf(p.q, wclk(p.q, p.clock))); ep1 = p.e.team === p.off ? v : -v; }
     p.epa = p.ptsOff !== 0 ? p.ptsOff - p.ep0 : ep1 === null ? null : ep1 - p.ep0;
   }
+  // win probability before every play, and after every score
+  const pts = [];
+  plays.forEach((p, i) => {
+    if (p.valid) {
+      const s = state(p.off, p.q, p.clock, p.s.down, p.s.togo, p.s.yl, p.hs0, p.as0, p.tH, p.tA);
+      pts.push({ i, t: G.tAt(p.q, p.clock), wp: wpHome(p.off, s), h: halfOf(p.q) });
+      if (counted(p) && isNum(p.epa)) { so[p.off].n++; so[p.off].k += p.epa > 0 ? 1 : 0; }
+    }
+    // a score: the next kickoff, as a first down at the receiving team's 25 (after a safety, the team that scored
+    // gets the ball; in college overtime, the other team gets it at the 25)
+    const dh = p.hs1 - p.hs0, da = p.as1 - p.as0;
+    if ((dh || da) && isNum(p.q) && isNum(p.clock)) {
+      const scorer = dh > da ? home.id : away.id, other = scorer === home.id ? away.id : home.id;
+      const safety = Math.max(dh, da) === 2 && /safety/.test(p.low);
+      const recv = safety ? scorer : other;
+      // college overtime has no kickoff: the other team starts at the 25, or the next period does when it's tied
+      const s = state(recv, p.q, p.clock, 1, 10, CFB && p.q >= 5 ? 25 : 75, p.hs1, p.as1, p.tH, p.tA);
+      pts.push({ i: i + 0.5, t: G.tAt(p.q, p.clock), wp: wpHome(recv, s), score: scorer, h: halfOf(p.q) });
+    }
+  });
   // now: from where the last play left the ball, with the current clock and timeouts
   const last = plays[plays.length - 1];
   if (G.state === "in" && last && ok(last.e) && last.hs1 === last.hs0 && last.as1 === last.as0 && isNum(G.clock) && G.q) {
@@ -325,8 +351,7 @@ function liveStats(G) {
   const tm = {}, pl = new Map();
   for (const id of [G.home.id, G.away.id]) tm[id] = { n: 0, epa: 0, succ: 0, db: 0, dbE: 0, ru: 0, ruE: 0, yds: 0, to: 0, expl: 0 };
   for (const p of G.plays) {
-    if (!p.off || !(p.kind === "pass" || p.kind === "rush")) continue;
-    if (/kneels|takes a knee|kneel down|spiked|no play/.test(p.low)) continue;
+    if (!p.off || !counted(p)) continue;
     const t = tm[p.off];
     const lost = /intercepted/.test(p.low) || (/fumble/.test(p.low) && (() => { const r = /recovered by ([A-Z][A-Z&]{1,5})\b/.exec(p.text); return r && alias(r[1]) !== alias(G.T[p.off].abbr); })());
     if (lost) t.to++;

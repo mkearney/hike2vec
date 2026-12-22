@@ -68,7 +68,7 @@ def _plays():
     ]
     P = pd.DataFrame(rows)
     for c in ("sack", "scramble", "kneel", "spike", "no_play"):
-        P[c] = P[c].fillna(False) if c in P else False
+        P[c] = P[c].fillna(False).astype(bool) if c in P else False
     for c in ("passer", "passer_id", "rusher", "rusher_id"):
         P[c] = P[c].astype("string") if c in P else pd.Series(pd.NA, index=P.index, dtype="string")
     P["event_id"], P["off"], P["i"] = "9", "1", np.arange(len(P))
@@ -119,7 +119,7 @@ def test_plays_end_to_end_with_the_fitted_model():
     n = len(P)
     q = np.r_[np.full(n - 3, 1), 2, 3, 4]                    # the flag drawn by P.Mahomes is the half's last snap
     P = P.assign(season=2026, q=q, half=np.where(q <= 2, 1, 2), clock=np.linspace(800, 100, n), hsec=900.0, down=1,
-                 togo=10, yl100=np.linspace(75, 40, n), ep=1.0, hs_c=0.0, as_c=0.0, home_id="1")
+                 togo=10, yl100=np.linspace(75, 40, n), ep=1.0, epa=np.nan, success=np.nan, hs_c=0.0, as_c=0.0, home_id="1")
     P.loc[n - 2, "off"] = "2"                                # the false start is the road team's
     G = G.assign(neutral=False, home_pts=24, away_pts=17)
     out = Q.plays(P, G, pre=pd.Series({"9": 3.0}), model=model)
@@ -142,9 +142,10 @@ def fitted():
     return model, ep_model
 
 
-def _game(rows, home_pts=24, away_pts=17):
+def _game(rows, home_pts=24, away_pts=17, works=True):
     """A made-up game from short row specs: KC (id 1) at home against DEN (id 2). Each row gives off, q, clock, down,
-    togo, yl100, kind, text, and the running score (hs, as) after it; P.Mahomes (id 15) is KC's passer."""
+    togo, yl100, kind, text, and the running score (hs, as) after it; P.Mahomes (id 15) is KC's passer. ``works``:
+    whether the plays add expected points."""
     P = pd.DataFrame(rows)
     n = len(P)
     P["event_id"], P["i"], P["season"], P["home_id"] = "9", np.arange(n), 2026, "1"
@@ -157,6 +158,7 @@ def _game(rows, home_pts=24, away_pts=17):
     P.loc[ok, "ep"] = epa.load_model().predict(epa._X(P.loc[ok, "down"], P.loc[ok, "togo"], P.loc[ok, "yl100"],
                                                       P.loc[ok, "hsec"]))
     P["pts_off"] = 0.0
+    P["epa"], P["success"] = (0.5, 1.0) if works else (-0.5, 0.0)
     for c in ("sack", "scramble", "kneel", "spike", "no_play"):
         P[c] = False
     mahomes = P["text"].str.startswith("P.Mahomes") & P["kind"].isin(["pass", "rush"])
@@ -210,6 +212,19 @@ def test_timeouts_after_the_whistle_and_overtime_coin_flips_dont_count(fitted):
     b = Q.plays(*_game(plays[:1] + [timeout] + plays[1:], 20, 14), pre=pre, model=model, ep_model=ep_model)
     assert a["wp_after"].iloc[0] == pytest.approx(b["wp_after"].iloc[0])
     assert b["after_kind"].iloc[1] == "period_end" and b["w"].iloc[1] == 0 and b["qbwpa"].iloc[1] == 0
+
+
+def test_a_play_isnt_credited_for_raising_the_models_opinion_of_the_team(fitted):
+    # the model reads plays that worked as a sign of a better team, so the next snap's chances depend on the plays
+    # before it. The first play's own credit is measured with that opinion held where it was before the snap.
+    model, ep_model = fitted
+    plays = [_row("1", 1, 800, 1, 10, 60, "pass", "P.Mahomes pass short right to T.Kelce for 5 yards.", 0, 0),
+             _row("1", 1, 760, 2, 5, 55, "pass", "P.Mahomes pass short left to X.Worthy for 8 yards.", 0, 0),
+             _row("1", 1, 720, 1, 10, 47, "pass", "P.Mahomes pass incomplete deep left to X.Worthy.", 0, 0)]
+    kw = dict(pre=pd.Series({"9": 0.0}), model=model, ep_model=ep_model)
+    good, bad = (Q.plays(*_game(plays, works=w), **kw).set_index("i") for w in (True, False))
+    assert good.loc[1, "wp"] > bad.loc[1, "wp"]
+    assert good.loc[0, "wp_after"] == pytest.approx(bad.loc[0, "wp_after"])
 
 
 def test_fourth_down_plays_are_measured_from_going_for_it(fitted):
