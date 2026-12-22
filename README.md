@@ -85,6 +85,18 @@ In the same kind of backtest, 2016 to 2025, the college model's log loss is 0.36
 forecast all game scores 0.507, and the model without the forecast scores 0.418. In overtime it's 0.664, against 0.693
 for a coin flip.
 
+## Players
+
+Every NFL player has a win probability added (WPA) for each season since 2013: how many wins his plays and snaps were
+worth, compared with an average player at his position. Every play moves his team's chance to win. The passer, runner,
+receiver, tacklers, and kickers named on it get a set share, and the rest is split by snaps among the line or the
+defense. Games are scored as if the teams started even, the opponent's strength is taken out, and small samples are
+pulled toward average (`hike2vec/wpa.py`).
+
+One season's rates explain 4.6 percent of how an offense does in a single game the next season. That sounds small,
+but one game is mostly luck. Starting from the real pregame forecast, as our first version did, explains 2.8 percent
+(`research/wpa.md`). College has no public snap counts, so WPA is NFL only.
+
 ## How it does
 
 Season-ahead backtest, 2012 to 2025, on games with a closing line. Each season is predicted by models trained only
@@ -152,8 +164,8 @@ the browser: schedules, play-by-play, box scores, rosters, depth charts, injury
 reports, standings, Total QBR, closing lines, NFL drafts, and recruiting classes. ESPN's prospect big board is a
 benchmark, never an input. Each recruit's ESPN page says where he signed. nflverse injury reports (2016 to 2025)
 show how often a quarterback listed Questionable actually started. nflverse also has the contract history, weekly
-rosters, and injury reports behind the NFL roster value. The [US Cities Database](https://github.com/kelvins/US-Cities-Database) gives coordinates for
-travel distance.
+rosters, and injury reports behind the NFL roster value, and the snap counts behind WPA. The
+[US Cities Database](https://github.com/kelvins/US-Cities-Database) gives coordinates for travel distance.
 
 Weather for past games comes from the [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/request/download.phtml)
 archive of hourly airport (ASOS) reports, and the forecasts made for those games from its
