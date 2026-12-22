@@ -72,7 +72,8 @@ without it.
 | 90 percent carry-over | | +0.0005 | 0.0000 |
 
 The NFL model also dropped its eight points and EPA ratings, this season's and last season's. The margin rating and
-the play grade cover them. Putting them back makes it 0.0004 worse. College keeps them, since dropping them there costs 0.0004.
+the play grade cover them. Putting them back makes it 0.0004 worse. College keeps them, since dropping them there
+costs 0.0004.
 
 ## Totals
 
@@ -113,6 +114,12 @@ The formula has four parts beyond the lead, the drive, and the forecast. Here's 
 `research/wp_calibration.md` found the old model too timid in the last minute, since trees can't easily learn when a
 leader can kneel out the clock. The formula counts the time a leader could kneel away as already gone.
 
+The average also helps with punts. Late in close games, the trees made a failed third down look too cheap and put the
+rest of the cost on the punt after it. In the Vikings and Patriots game on December 10, a third-down sack with two
+minutes left cost 2.7 points of win probability, and the punt after it cost 12.5. Now they cost 5.5 and 5.9. This season
+has 111 failed third downs like it, in the last eight minutes of a one-score game. The punt after them now costs 2.7
+points on average, down from 5.0.
+
 ## Checks
 
 Any search this wide finds things that aren't there. Three checks look for that.
@@ -146,11 +153,11 @@ The edge layer asks how much of our gap from the line shows up in results (`rese
 0.12 to 0.30 for college spreads and from 0.12 to 0.21 in the NFL. Replayed season by season, the college bets it flags
 won 54.5 percent of 3,282, against 50.3 percent of 620 before. The NFL's won 50.3 percent of 501.
 
-A jump like that was a warning sign once before, when a quarterback input knew who had finished the game. The hindsight
-check above rules that out for the new ratings. The number still flatters the model, since the carry-over, the drift, and
-the four parts were picked on these same seasons. On 2026's games the college slope is 0.24 (standard error 0.09), so the
-model does know something the line doesn't. But the bets it would have flagged went 297-271, or 52.3 percent. Breaking
-even takes 52.4.
+A jump like that was a warning sign once before, when a quarterback input knew who had finished the game. The
+hindsight check above rules that out for the new ratings. The number still flatters the model, since the carry-over,
+the drift, and the four parts were picked on these same seasons. On 2026's games the college slope is 0.24 (standard
+error 0.09), so the model does know something the line doesn't. But the bets it would have flagged went 297-271, or
+52.3 percent. Breaking even takes 52.4.
 
 ## Repeated plays
 
@@ -160,9 +167,9 @@ counts and sums. `epa.drop_repeats` now removes them before anything is fit. The
 
 ## What didn't help
 
-qbWPA, as a second rating of the starting quarterback, changes the NFL model by 0.0002 or less either way. In place of the
-rating the model has, it's 0.0013 to 0.0017 worse. Win probability swings with the moment, so it takes longer to say
-who's good.
+qbWPA, as a second rating of the starting quarterback, changes the NFL model by 0.0002 or less either way. In place of
+the rating the model has, it's 0.0013 to 0.0017 worse. Win probability swings with the moment, so it takes longer to
+say who's good.
 
 Yards after the catch and air yards can't be tested yet. The feed has them for 2025 and 2026 and almost nothing
 before. Penalties were tested as a rating of their own, and they don't repeat enough to help.
