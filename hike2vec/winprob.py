@@ -156,7 +156,9 @@ SR_N, SR_MEAN = 20, 0.45        # success rates start each game with 20 plays at
 
 def success_gap(p: pd.DataFrame) -> np.ndarray:
     """Before each play, the home offense's success rate so far in the game minus the away offense's, in tenths. A
-    play is a success when it adds expected points."""
+    play is a success when it adds expected points. Zero for plays that haven't been graded (no ``success``)."""
+    if "success" not in p:
+        return np.zeros(len(p))
     o = offense_plays(p)
     home = o["off"] == o["home_id"]
 
@@ -312,14 +314,18 @@ def mix(trees_log_odds, z, share: float = MIX) -> np.ndarray:
 
 
 class Mix:
-    """The trees and the formula together, called like a classifier on a matrix of INPUTS."""
+    """The trees and the formula together, called like a classifier on a matrix of INPUTS. A matrix of FEATURES alone
+    works too: that leaves out how well each offense has played so far, so only the state of the game counts. Win
+    probability added is measured that way (qbwpa.py). Otherwise a good play would also earn credit for raising the
+    model's opinion of the team."""
 
     def __init__(self, trees, form: dict, share: float = MIX):
         self.trees, self.form, self.share = trees, form, share
 
     def predict_proba(self, X) -> np.ndarray:
         X = np.asarray(X, float)
-        p = mix(self.trees.decision_function(X[:, :len(FEATURES)]), formula(dict(zip(INPUTS, X.T)), self.form), self.share)
+        F = {"sr": 0.0, **dict(zip(INPUTS, X.T))}
+        p = mix(self.trees.decision_function(X[:, :len(FEATURES)]), formula(F, self.form), self.share)
         return np.column_stack([1 - p, p])
 
 

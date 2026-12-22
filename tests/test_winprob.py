@@ -169,6 +169,16 @@ def test_success_rates_count_only_the_plays_so_far():
 
 
 # ------------------------------------------------------------------ college
+def test_success_rates_can_be_left_out(models):
+    # win probability added is measured on the state of the game alone: 14 inputs, or plays that haven't been graded
+    _, wp, _ = models
+    F = _rows(50, np.random.default_rng(2))
+    alone = wp.predict_proba(F[W.FEATURES].to_numpy())
+    assert alone == pytest.approx(wp.predict_proba(F.assign(sr=0.0)[W.INPUTS].to_numpy()))
+    assert np.abs(alone - wp.predict_proba(F[W.INPUTS].to_numpy())).max() > 0.001
+    assert W.success_gap(pd.DataFrame({"off": ["1", "2"], "home_id": ["1", "1"]})).tolist() == [0, 0]
+
+
 def test_college_timeout_callers_match_by_name():
     home, away = {"texas", "texaslonghorns", "tex", "longhorns"}, {"georgia", "georgiabulldogs", "uga", "bulldogs"}
     assert W.caller_side("texas", home, away) == "h"
