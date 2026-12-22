@@ -137,6 +137,9 @@ and new models, both fit through 2025, forecast this season's games through Dece
 All four college gains clear the noise. The NFL's games are too few to say, but three of its four numbers moved the
 right way. On college games with a line, the line scored 0.4945 and the model went from 0.5068 to 0.5004.
 
+College picked 1,191 winners in 1,588 games, up from 1,172. The NFL picked 152 in 221, down from 157 (two games were
+ties). It changed nine picks, all of them near coin flips, and got two right.
+
 ## Against the betting line
 
 The edge layer asks how much of our gap from the line shows up in results (`research/edge.md`). The slope went from
