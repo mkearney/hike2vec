@@ -68,7 +68,9 @@ def test_game_results_are_the_stored_backtest(lg):
         assert cards[cid]["perf"]["eval"]["n"] == f"{bt[key]['n']:,} games"
 
 
-def test_stale_results_name_the_newer_version(tmp_path):
+def test_stale_results_name_the_newer_version(tmp_path, monkeypatch):
+    for c in MC.CARDS:      # the change logs as of December 22, so a later entry doesn't rewrite this test
+        monkeypatch.setitem(c, "changes", [x for x in c["changes"] if x[1] < "2026-12-23"])
     a = tmp_path / "artifacts" / "nfl"
     a.mkdir(parents=True)
     (a / "backtest.json").write_text(json.dumps({"seasons": [2012, 2025], "subsets": {"all": {

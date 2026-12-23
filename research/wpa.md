@@ -1,9 +1,9 @@
 # Win probability added for every player
 
-Written 2026-12-22. `hike2vec/wpa.py` gives every NFL player one number: how many wins his plays and snaps were worth
-in a season, compared with an average player at his position. It replaced three numbers on the site: qbWPA, receiving
-WPA, and the steadied rate. The tests are in `research/wpa/`. `research/qbwpa.md` and `research/player_wpa.md` cover
-the earlier versions.
+Written 2026-12-22. The numbers were redone the next day, after a fix to how players are named (below).
+`hike2vec/wpa.py` gives every NFL player one number: how many wins his plays and snaps were worth in a season, compared
+with an average player at his position. It replaced three numbers on the site: qbWPA, receiving WPA, and the steadied
+rate. The tests are in `research/wpa/`. `research/qbwpa.md` and `research/player_wpa.md` cover the earlier versions.
 
 ## How it works
 
@@ -58,7 +58,7 @@ A season's WPA is that rate times the plays he was out there for. A career is th
 ## Does it work
 
 The test is next season. Take each player's rate from one season, add the rates up across everyone on the field the
-next season, and see how much of each unit's games they explain. There are 3,486 games from 2014 through 2026, each
+next season, and see how much of each unit's games they explain. There are 3,518 games from 2014 through 2026, each
 with two offenses. A single game is mostly noise, so the numbers are small. A higher one still means the credit went to
 the right players.
 
@@ -66,8 +66,8 @@ the right players.
 |---|---|
 | Games start from the real pregame forecast | 2.8 percent |
 | Nothing pulled toward average | 4.1 percent |
-| Pulled toward average, without the second regression | 4.4 percent |
-| No opponent adjustment | 4.7 percent |
+| Pulled toward average, without the second regression | 4.3 percent |
+| No opponent adjustment | 4.6 percent |
 | On the site | 4.6 percent |
 
 The even start matters most. It also wins when the target is expected points, which don't depend on the forecast at
@@ -77,14 +77,28 @@ The opponent adjustment does nothing for next season. It stays because it helps 
 random half of a season's games and results from the other half, it raises the share explained from 6.1 percent to 6.5.
 
 The sizes are about right too. A one-point difference in the summed rates should mean a one-point difference in
-results. By position, it means 0.96 for quarterbacks, 0.88 for runners and receivers, 0.94 for linemen, 1.02 for
-the front seven, and 0.74 for defensive backs, all within the error bars. That's how the numbers of average plays above
+results. By position, it means 0.95 for quarterbacks, 0.71 for runners and receivers, 1.23 for linemen, 1.00 for
+the front seven, and 0.73 for defensive backs, all within the error bars. That's how the numbers of average plays above
 were picked. With one setting for all of offense, linemen came out at 0.53, so they were getting too much credit.
 
 The shares came from the same kind of test. Regressing next season's results on each kind of play gave the
 quarterback .43 of a pass (standard error .10), .73 of a sack (.27), and the receiver .28 of a target (.10). A runner
 got .42 of a handoff (.21), and a tackle on a failed play .56 (.29). Any nearby set of shares does about as well, so
 the module uses simple fractions.
+
+## Names in the play text
+
+A player only gets credit when the play text names him, and until December 23 the parser missed a lot of names. There
+were five gaps. Many touchdowns use the scoring summary's words ("Travis Kelce 19 Yd pass from Patrick Mahomes"), so
+1,454 of the 11,635 touchdown passes since 2013 had no passer. An interception returned for a touchdown names only the
+defender. The word after a receiver's name ran into it ("intended for T.Gerhart INTERCEPTED by"), so 97 percent of
+interceptions had no receiver. Notes before the snap ("Direct snap to D.Henry.") hid the runner. And the box score
+calls a few players something else: M.Brown in the text is Hollywood Brown.
+
+`hike2vec/parse.py` now handles all five. Nine touchdown passes since 2013 are still missing a passer. Since 2014, 98
+percent of receivers' seasons match the box score within one target, up from 67 percent. The average quarterback season
+moved by 0.03 wins. The biggest drop was Jameis Winston's 2019, from +0.06 to -0.32 in the regular season. Seven of
+that year's interceptions went back for touchdowns, and none had counted. The next-season test above came out about the same.
 
 ## What it can't do
 
@@ -104,26 +118,28 @@ the site can't use it.
 
 ## Leaders
 
-This is from 13 finished seasons plus 2026 through December 6 (Week 13).
+This is from 13 finished seasons plus 2026 through December 21 (Week 15), playoffs included.
 
 | Position | Since 2013 | This season |
 |---|---|---|
-| Quarterback | Patrick Mahomes +14.6, Tom Brady +10.4, Josh Allen +8.4 | Brock Purdy +1.07, Kirk Cousins +1.03, Joe Burrow +0.77 |
-| Running back | Christian McCaffrey +1.7, Kyle Juszczyk +1.4, Kareem Hunt +0.9 | Chuba Hubbard +0.36, Christian McCaffrey +0.34, Jahmyr Gibbs +0.34 |
-| Receiver | Tyreek Hill +2.5, Davante Adams +1.8, A.J. Brown +1.7 | Tee Higgins +0.22, CeeDee Lamb +0.19, Jaxon Smith-Njigba +0.18 |
-| Tight end | Travis Kelce +4.1, Rob Gronkowski +2.1, George Kittle +1.5 | Sam LaPorta +0.20 |
-| Offensive line | Joe Thuney +1.8, Andrew Wylie +1.2, Trey Smith +1.1 | Connor Colby +0.15, Jake Brendel +0.14, Trent Williams +0.12 |
-| Defensive line | Aaron Donald +2.4, Danielle Hunter +2.0, Myles Garrett +1.7 | Jalen Redmond +0.19 |
-| Linebacker | T.J. Watt +2.8, Khalil Mack +1.5, Von Miller +1.4 | Carson Schwesinger +0.31, Dallas Turner +0.19 |
-| Defensive back | Harrison Smith +1.5, Malcolm Jenkins +1.2, Marcus Peters +1.1 | Jevon Holland +0.18, Josh Jobe +0.18 |
-| Kicker | Justin Tucker +0.9, Chris Boswell +0.9 | Tyler Bass +0.14 |
+| Quarterback | Patrick Mahomes +15.1, Tom Brady +10.9, Josh Allen +9.2 | Brock Purdy +1.29, Josh Allen +1.26, Joe Burrow +0.91 |
+| Running back | Christian McCaffrey +1.7, Kyle Juszczyk +1.2, Kareem Hunt +1.0 | Chuba Hubbard +0.45, Jahmyr Gibbs +0.39, Christian McCaffrey +0.38 |
+| Receiver | Tyreek Hill +2.5, Julian Edelman +1.8, A.J. Brown +1.7 | Tee Higgins +0.29, Rome Odunze +0.28, Jaxon Smith-Njigba +0.24 |
+| Tight end | Travis Kelce +3.9, Rob Gronkowski +2.1, George Kittle +1.5 | Sam LaPorta +0.23, Brock Bowers +0.21 |
+| Offensive line | Joe Thuney +1.7, Andrew Wylie +1.1, Trey Smith +1.0 | Connor Colby +0.17, Jake Brendel +0.16, Christian Mahogany +0.15 |
+| Defensive line | Aaron Donald +2.4, Danielle Hunter +2.1, Myles Garrett +1.7 | Jalen Redmond +0.29, David Bailey +0.23 |
+| Linebacker | T.J. Watt +2.9, Khalil Mack +1.5, Von Miller +1.4 | Carson Schwesinger +0.31, Dallas Turner +0.24, T.J. Watt +0.21 |
+| Defensive back | Harrison Smith +1.5, Malcolm Jenkins +1.2, Marcus Peters +1.1 | Byron Murphy +0.24, Dillon Thieneman +0.21 |
+| Kicker | Justin Tucker +0.9, Chris Boswell +0.9 | Evan McPherson +0.15, Matt Gay +0.14 |
 
-The best season is Mahomes in 2022 at +3.03 wins. The totals are much smaller than qbWPA's were. A pass used to count
-in full for both the passer and the receiver, zero wasn't average, and nothing was pulled toward average.
+The best season is Mahomes in 2022: +3.09 wins with the playoffs, and +2.37 without them. The totals are much smaller
+than qbWPA's were. A pass used to count in full for both the passer and the receiver, zero wasn't average, and nothing
+was pulled toward average.
 
 ## How to run it
 
 Pull the cached data first (`scripts/s3_data.sh pull nfl`). `python research/wpa/build.py /tmp/wpa` scores every
 season three ways in about four minutes, and `python research/wpa/report.py /tmp/wpa` prints the tests and
 writes the numbers on the model card. The pipeline keeps past seasons in `history/nfl/wpa.parquet` and only scores the
-current one. It redoes the past when the win probability model is refit or the rules in `wpa.py` change.
+current one. It redoes the past when the win probability model is refit, or when the rules in `wpa.py` or the play
+parser change.
