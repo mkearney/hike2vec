@@ -314,7 +314,7 @@ def test_past_seasons_come_from_history_until_the_rules_change(tmp_path, monkeyp
 
     def season_table(P, games, box, snaps, **kw):
         ran.append(snaps)
-        return pd.DataFrame([["7", "1", "A B", "QB", 17, 1000, 1.23456]], columns=wpa.COLS)
+        return pd.DataFrame([["7", "1", "A B", "QB", 17, 1000, 1.23456, 1, 60, 0.2]], columns=wpa.COLS)
     monkeypatch.setattr(wpa, "season_table", season_table)
     P = pd.DataFrame({"season": [2012, 2024, 2025, 2026], "kind": "pass", "passer_id": "7"})
     box = pd.DataFrame({"season": [2024]})
@@ -330,7 +330,7 @@ def test_past_seasons_come_from_history_until_the_rules_change(tmp_path, monkeyp
 
 def test_a_game_without_snap_counts_borrows_the_last_one(tmp_path, monkeypatch):
     from hike2vec import roster
-    counts = pd.DataFrame({"pfr_game_id": "202609130kan", "season": 2026, "team": ["KC", "KC", "DEN"], "player": ["A B", "C D", "E F"],
+    counts = pd.DataFrame({"pfr_game_id": "202609130kan", "season": 2026, "team": ["KC", "KC", "DEN"], "opponent": ["DEN", "DEN", "KC"], "player": ["A B", "C D", "E F"],
                            "pfr_player_id": ["a", "c", "e"], "position": ["QB", "G/T", "CB"], "offense_snaps": [60.0, 60, 0],
                            "offense_pct": [1.0, 1.0, 0], "defense_snaps": [0.0, 0, 55], "defense_pct": [0, 0, 1.0],
                            "st_snaps": [0.0, 4, 2], "st_pct": [0, 0.2, 0.1]})
@@ -342,6 +342,32 @@ def test_a_game_without_snap_counts_borrows_the_last_one(tmp_path, monkeypatch):
     s = wpa.snap_counts(2026, G)
     assert len(s) == 6 and s[s["event_id"] == "2"]["athlete_id"].tolist() == ["15", "pfr:c", "2"]
     assert s["grp"].tolist()[:3] == ["QB", "OL", "DB"] and s["snaps"].tolist()[:3] == [60, 64, 57]
+
+
+def test_a_game_with_the_teams_the_wrong_way_round_is_turned_back(tmp_path, monkeypatch):
+    from hike2vec import roster
+    d = pd.DataFrame([(f"2026{day}0kan", t, o, f"{t}{i}") for day in ("0913", "0920", "0927") for t, o in (("KC", "DEN"), ("DEN", "KC"))
+                      for i in range(3)], columns=["pfr_game_id", "team", "opponent", "pfr_player_id"])
+    last = d["pfr_game_id"] == "202609270kan"
+    d.loc[last, ["team", "opponent"]] = d.loc[last, ["opponent", "team"]].to_numpy()
+    d.assign(player=d["pfr_player_id"], position="QB", offense_snaps=60.0, offense_pct=1.0, defense_snaps=0.0, defense_pct=0.0, st_snaps=0.0,
+             st_pct=0.0).to_parquet(tmp_path / "s.parquet")
+    pd.DataFrame({"pfr_id": ["x"], "espn_id": ["1"]}).to_parquet(tmp_path / "p.parquet")
+    monkeypatch.setattr(roster, "_file", lambda tag, name, fresh: str(tmp_path / ("p.parquet" if tag == "players" else "s.parquet")))
+    G = pd.DataFrame({"event_id": ["1", "2", "3"], "season": 2026, "date": [f"2026-09-{x}T17:00Z" for x in (13, 20, 27)], "home_id": "12",
+                      "away_id": "7", "home_abbr": "KC", "away_abbr": "DEN"})
+    s = wpa.snap_counts(2026, G)
+    assert len(s) == 18 and (s["team_id"] == np.where(s["name"].str.startswith("KC"), "12", "7")).all()
+
+
+def test_the_postseasons_part_of_a_season(monkeypatch):
+    S, U = _season(40)
+    late = {f"g{i}" for i in range(36, 40)}
+    b, all_, none = wpa.rates(S, U, late), wpa.rates(S, U, set(S["event_id"])), wpa.rates(S, U)
+    assert b["r"].to_numpy() == pytest.approx(none["r"].to_numpy()) and none["post"].abs().max() == 0      # the season's rate doesn't move
+    assert all_["post"].to_numpy() == pytest.approx((all_["r"] * all_["n"]).to_numpy())     # every game in it: the whole season
+    early = wpa.rates(S, U, set(S["event_id"]) - late)
+    assert (b["post"] + early["post"]).to_numpy() == pytest.approx((b["r"] * b["n"]).to_numpy())           # and the parts add up
 
 
 def test_a_player_missing_from_the_id_table_is_found_in_the_box_score():

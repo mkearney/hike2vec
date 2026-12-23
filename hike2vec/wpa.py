@@ -34,7 +34,7 @@ from . import defenders, parse, qb, swings, winprob
 from .config import HIST, current_season
 
 FIRST_SEASON = 2013
-VERSION = 1                     # raise it when code here or in swings.py changes the numbers, so past seasons are redone
+VERSION = 2                     # raise it when code here or in swings.py changes the numbers, so past seasons are redone
 HIST_FILE = HIST / "wpa.parquet"
 
 # Share of a play's change that goes to each player named on it. The rest goes to his unit's pool.
@@ -304,6 +304,10 @@ def snap_counts(season: int, games: pd.DataFrame) -> pd.DataFrame:
     s["athlete_id"] = espn.fillna("pfr:" + s["pfr_player_id"].astype("string")).astype(str)
     pos = s["position"].astype("string").str.split("/").str[0].str.upper()
     s["grp"] = pos.map(GROUP).fillna("OTH").astype(str)
+    # three Super Bowls list each team's players under the other team: go by who they played for all season
+    usual = s.groupby("athlete_id")["team"].agg(lambda t: t.mode().iloc[0])
+    swapped = (s["athlete_id"].map(usual) == s["opponent"]).groupby([s["pfr_game_id"], s["team"]]).transform("mean") > 0.5
+    s["team"] = s["team"].where(~swapped, s["opponent"])
     team = lambda a: ABBR.get(a, a)      # noqa: E731
     s["key"] = s["pfr_game_id"].str[:8] + s["team"].map(team)
     G = games[games["season"] == season]
@@ -415,40 +419,55 @@ def player_games(P: pd.DataFrame, games: pd.DataFrame, box: pd.DataFrame, snaps:
     return pd.concat([S[cols], J.assign(sn=0.0)[cols]], ignore_index=True), U
 
 
-def rates(S: pd.DataFrame, U: pd.DataFrame) -> pd.DataFrame:
+def rates(S: pd.DataFrame, U: pd.DataFrame, post: set = frozenset()) -> pd.DataFrame:
     """Each player's season on each side: grp, n (average plays), raw (his credit above the average player at his
-    position, in percentage points per average play), and r (after ``PAD`` and ``together``), by side and athlete_id."""
+    position, in percentage points per average play), and r (after ``PAD`` and ``together``), by side and athlete_id.
+    ``post``: the part of n times r that comes from those games (event ids), his own plays in them plus what
+    ``together`` adds for each play."""
     # one position a season on offense and defense; on special teams each job has its own average
     S = S.assign(grp=S["grp"].where(S["side"] == "st", S.groupby(["side", "athlete_id"])["grp"].transform("first")))
-    b = S.groupby(["side", "athlete_id", "grp"])[["x", "n"]].sum().reset_index()
+    late = S["event_id"].astype(str).isin(post)
+    b = S.assign(late_x=S["x"].where(late, 0.0), late_n=S["n"].where(late, 0.0))
+    b = b.groupby(["side", "athlete_id", "grp"])[["x", "n", "late_x", "late_n"]].sum().reset_index()
     g = b.groupby(["side", "grp"])
-    b["over"] = b["x"] - g["x"].transform("sum") / g["n"].transform("sum") * b["n"]
+    avg = g["x"].transform("sum") / g["n"].transform("sum")
+    b["over"], b["late"] = b["x"] - avg * b["n"], b["late_x"] - avg * b["late_n"]
     b["grp"] = b["grp"].where(b["side"] != "st", "st")
-    b = b[b["n"] > 0].groupby(["side", "athlete_id"]).agg(grp=("grp", "first"), over=("over", "sum"), n=("n", "sum"))
+    b = b[b["n"] > 0].groupby(["side", "athlete_id"]).agg(grp=("grp", "first"), over=("over", "sum"), n=("n", "sum"),
+                                                          late=("late", "sum"), late_n=("late_n", "sum"))
     side = b.index.get_level_values(0).to_series(index=b.index)
     as_ = b["grp"].where(b["grp"].isin(list(PAD)), side.map({"off": "WR", "def": "DB"}))     # a kicker's trick play, say
     b["raw"] = b["over"] / b["n"]
-    b["r"] = b["over"] / (b["n"] + as_.map(PAD))
+    b["r"] = own = b["over"] / (b["n"] + as_.map(PAD))
     r = together(U, S, {s: b.loc[s, "r"] for s in ("off", "def")}, {s: as_.map(PULL).loc[s] for s in ("off", "def")})
     b.loc["off", "r"], b.loc["def", "r"] = r["off"].to_numpy(), r["def"].to_numpy()
+    b["post"] = b["late"] * b["n"] / (b["n"] + as_.map(PAD)) + b["late_n"] * (b["r"] - own)
     return b
 
 
-COLS = ["athlete_id", "team_id", "name", "grp", "g", "snaps", "wpa"]
+COLS = ["athlete_id", "team_id", "name", "grp", "g", "snaps", "wpa", "post_g", "post_snaps", "post_wpa"]
 
 
 def season_table(P: pd.DataFrame, games: pd.DataFrame, box: pd.DataFrame, snaps: pd.DataFrame, **kw) -> pd.DataFrame:
     """One season's WPA (``COLS``): each player's position group, games, snaps, and wins above an average player, by
-    team. A player traded during the season has one rate, times the plays he was out there for with each team."""
+    team. A player traded during the season has one rate, times the plays he was out there for with each team. The
+    totals cover every game, and ``post_g``, ``post_snaps``, and ``post_wpa`` are the postseason's part of them."""
     snaps = box_ids(snaps, box)
     S, U = player_games(P, games, box, snaps, **kw)
-    b = rates(S, U)
+    post = set(games.loc[games["stype"] == 3, "event_id"].astype(str))
+    b = rates(S, U, post)
     t = S.groupby(["side", "athlete_id", "team_id"])["n"].sum().reset_index()
     t["wpa"] = t["n"] * b["r"].reindex(pd.MultiIndex.from_frame(t[["side", "athlete_id"]])).to_numpy() / 100
     t = t.groupby(["athlete_id", "team_id"])["wpa"].sum().reset_index()
     who = snaps.groupby(["athlete_id", "team_id"]).agg(name=("name", "last"), grp=("grp", lambda g: g.mode().iloc[0]),
                                                        g=("event_id", "nunique"), snaps=("snaps", "sum")).reset_index()
     t = who.merge(t, on=["athlete_id", "team_id"], how="left").dropna(subset=["wpa"])
+    late = snaps[snaps["event_id"].astype(str).isin(post)].groupby(["athlete_id", "team_id"]).agg(
+        post_g=("event_id", "nunique"), post_snaps=("snaps", "sum")).reset_index()
+    t = t.merge(late, on=["athlete_id", "team_id"], how="left")
+    share = t["post_snaps"] / t.groupby("athlete_id")["post_snaps"].transform("sum")
+    t["post_wpa"] = t["athlete_id"].map(b["post"].groupby("athlete_id").sum()) * share / 100
+    t = t.fillna({"post_g": 0, "post_snaps": 0, "post_wpa": 0.0})
     return t.loc[~t["athlete_id"].str.startswith("pfr:"), COLS]
 
 
@@ -471,8 +490,9 @@ def table(P: pd.DataFrame, games: pd.DataFrame, box: pd.DataFrame) -> pd.DataFra
     have = set(old["season"]) - {now}
     new = [season_table(P[P["season"] == s], games, box[box["season"] == s], snap_counts(s, games), qbs=qbs).assign(season=s, rules=fp)
            for s in sorted(int(x) for x in P["season"].unique()) if FIRST_SEASON <= s <= now and s not in have]
-    out = pd.concat([d for d in (old, *new) if len(d)], ignore_index=True)[cols].astype({"season": int, "g": int, "snaps": int, "wpa": float})
-    out["wpa"] = out["wpa"].round(4)
+    out = pd.concat([d for d in (old, *new) if len(d)], ignore_index=True)[cols].astype(
+        {"season": int, "g": int, "snaps": int, "wpa": float, "post_g": int, "post_snaps": int, "post_wpa": float})
+    out[["wpa", "post_wpa"]] = out[["wpa", "post_wpa"]].round(4)
     done = out[out["season"] < now]
     if len(done) != len(old):
         done.sort_values(["season", "team_id", "athlete_id"]).to_parquet(HIST_FILE, index=False)

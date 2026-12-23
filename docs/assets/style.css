@@ -160,6 +160,7 @@ select, input[type=search], input[type=text] { font: inherit; color: var(--text)
 input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 /* iOS zooms the page in when a field under 16px gets focus, and the zoom stays on every page after */
 .seg { display: inline-flex; background: var(--surface-2); border-radius: 10px; padding: 3px; gap: 2px; flex-wrap: wrap; }
+.seg[hidden] { display: none; }
 .seg button { font: inherit; font-size: 13px; border: 0; background: transparent; color: var(--text-2); padding: 5px 11px; border-radius: 8px; cursor: pointer; font-weight: 500; }
 .seg button.on { background: var(--ctl-on); color: var(--text); box-shadow: var(--shadow); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1100,6 +1101,7 @@ h3.def { width: fit-content; text-underline-offset: 4px; }
   .controls > select { flex: 0 1 auto; max-width: 48%; }
   .seg { border-radius: 9px; }
   .seg button { font-size: 12.5px; padding: 4px 9px; border-radius: 7px; }
+  :is(#pphase, #pmode) button { padding: 4px 7px; }   /* both on one row */
   .filters { flex-wrap: wrap; }
   .filters input[type=search] { flex: 1 1 100%; width: 100%; }
   .fsel { display: flex; gap: 6px; flex: 1 1 100%; min-width: 0; overflow-x: auto; scrollbar-width: none; }

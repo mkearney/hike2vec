@@ -378,10 +378,12 @@ def rate(pts, g, prior):
 
 
 def build(plays: pd.DataFrame, box: pd.DataFrame, extra: pd.DataFrame | None = None,
-          offense: pd.DataFrame | None = None) -> pd.DataFrame:
+          offense: pd.DataFrame | None = None, post: set | None = None) -> pd.DataFrame:
     """Season table for every defender since FIRST_SEASON: games, credits, EPA credited ("def_epa"), and the shrunk
     value per game ("def_val"). The prior is what a below-average regular makes (25th percentile of regulars).
-    `offense` (season, team, epa_o: the adjusted ratings' season finals) puts each play against its opponent."""
+    `offense` (season, team, epa_o: the adjusted ratings' season finals) puts each play against its opponent.
+    `post` (event ids) splits off the postseason: those games get their own rows, with ``post`` True, and their value
+    starts from the player's regular-season one instead of the prior."""
     p = plays[plays["season"] >= FIRST_SEASON]
     b = box[box["season"] >= FIRST_SEASON].copy()
     b["athlete_id"] = b["athlete_id"].astype(str)
@@ -391,21 +393,35 @@ def build(plays: pd.DataFrame, box: pd.DataFrame, extra: pd.DataFrame | None = N
     C = credits(p, b, extra, offense)
     if not len(C):
         return pd.DataFrame()
-    V = season_values(C, b, pd_value(p))
+    pdv = pd_value(p)
+    late = lambda d: d["event_id"].astype(str).isin(post or set())  # noqa: E731
+    V = season_values(C[~late(C)], b[~late(b)], pdv)
     tot = V.groupby(["season", "athlete_id"])[["pts", "g"]].transform("sum")
     reg = V[tot["g"] >= 8]
     prior = float((reg["pts"] / reg["g"]).quantile(0.25)) if len(reg) else 0.0
-    V["def_epa"] = V["pts"]
     V["def_val"] = rate(V["pts"], V["g"], prior)
+    V["post"] = False
+    if post and late(C).any():
+        t = V.groupby(["season", "athlete_id"])[["pts", "g"]].sum()
+        P = season_values(C[late(C)], b[late(b)], pdv)
+        start = rate(t["pts"], t["g"], prior).reindex(pd.MultiIndex.from_frame(P[["season", "athlete_id"]])).fillna(prior)
+        V = pd.concat([V, P.assign(def_val=rate(P["pts"], P["g"], start.to_numpy()), post=True)], ignore_index=True)
+    V["def_epa"] = V["pts"]
     V.attrs["prior"] = prior
     return V
 
 
-def impact(val: pd.Series, pos: pd.Series, g: pd.Series) -> pd.Series:
-    """Points per game above a replacement-level defender at the same position group (the 25th percentile of
-    regulars' values in that group; everyone else is compared with all regulars)."""
+def replacement(val: pd.Series, pos: pd.Series, g: pd.Series) -> dict:
+    """A replacement-level defender's value by position group: the 25th percentile of the group's regulars, and of
+    all regulars (under None) for everyone else."""
     grp = pos.map(GROUP)
     reg = g >= 6
-    base = float(val[reg].quantile(0.25)) if reg.any() else 0.0
-    repl = {k: float(val[reg & (grp == k)].quantile(0.25)) for k in ("DL", "LB", "DB") if (reg & (grp == k)).sum() >= 20}
-    return val - grp.map(repl).fillna(base)
+    return {None: float(val[reg].quantile(0.25)) if reg.any() else 0.0,
+            **{k: float(val[reg & (grp == k)].quantile(0.25)) for k in ("DL", "LB", "DB") if (reg & (grp == k)).sum() >= 20}}
+
+
+def impact(val: pd.Series, pos: pd.Series, g: pd.Series, repl: dict | None = None) -> pd.Series:
+    """Points per game above a replacement-level defender at the same position group (``replacement``; these players'
+    own unless given)."""
+    repl = repl or replacement(val, pos, g)
+    return val - pos.map(GROUP).map(repl).fillna(repl[None])
