@@ -56,10 +56,14 @@ function playKind(type, low) {
   if (type === "8") return "penalty";
   return / pass |sacked/.test(low) ? "pass" : "other";
 }
-const NAME = "[A-Z][A-Za-z]{0,3}\\.\\s?[A-Z][A-Za-z'\\-]+(?:\\.?\\s?(?:[A-Z][A-Za-z'\\-]+|II|III|IV))*";
+// "A.St. Brown", "W.Gallman Jr.", "A.Randle El", but not the next word in "M.Wilson INTERCEPTED" or "A.Brown. Coverage by"
+const NAME = "[A-Z][A-Za-z]{0,3}\\.\\s?(?:St\\.\\s?)?[A-Z][A-Za-z'\\-]+(?:\\s(?:[A-Z][a-z][A-Za-z'\\-]*\\.?|II|III|IV))*";
 const RE_LEAD = /^(?:\s*\([^)]*\)\s*)+/;
 const RE_ACTOR = new RegExp(`^(${NAME})\\s+(pass|sacked|scrambles|up the middle|left|right|rush|for|to|kneels|spiked|FUMBLES|Aborted|steps|ran|runs|middle|end)`);
 const RE_TARGET = new RegExp(`pass (?:incomplete )?(?:(?:short|deep) )?(?:(?:left|middle|right) )?(?:intended for |to )(${NAME})`);
+// notes in front of some plays: "M.Jerrell reported in as eligible.", "Direct snap to D.Henry.", "T.Hill at quarterback."
+const RE_NOTE = new RegExp(`(?:[A-Z][\\w.,'\\- ]+? reported in as eligible[^.]*\\.|[Dd]irect [Ss]nap(?: to (?:${NAME}|[^.]+))?\\.|[A-Z][\\w.'\\- ]+? (?:in|at) (?:at )?(?:QB|quarterback)\\.)\\s*`, "g");
+const RE_TRY = /^\s*(?:\([^)]*\)\s*)*TWO-POINT/, RE_PICK_SIX = / \d+ (?:Yds?|Yards?|Yrds?) Interception Return\b/;
 const RE_TO = /Timeout #\d+ by ([A-Z]{2,4})/;
 // college: "Timeout Texas, clock 02:00", matched to a team by name (winprob.caller_side)
 const RE_TO_C = /^\s*Timeout\s+(?:#\d+\s+by\s+)?(.+?)\s*(?:,|\bclock\b|$)/i;
@@ -319,35 +323,54 @@ function collegeActors(body, kind) {
   return {};
 }
 
+// The same for an NFL play (hike2vec/parse.py parse_game). After a review, the call that stood is the one that counts.
+// Some scoring plays spell names out: "Travis Kelce 19 Yd pass from Patrick Mahomes (Harrison Butker Kick)".
+function nflActors(text, kind) {
+  const i = text.indexOf("REVERSED."), ruled = i < 0 ? "" : text.slice(i + 9);
+  const body = cleanText(cleanText(ruled.trim() && !RE_TRY.test(ruled) ? ruled : text).replace(RE_NOTE, ""));
+  if (C_TD_PASS.test(body) || C_TD_RUSH.test(body)) return collegeActors(body, kind);
+  const a = RE_ACTOR.exec(body), t = kind === "pass" ? RE_TARGET.exec(body) : null;
+  return { [kind === "pass" ? "passer" : "rusher"]: a && a[1], target: t && t[1] };
+}
+// "P.Mahomes" -> {ini: "p", last: "mahomes"}, "Patrick Mahomes" -> {first: "patrick", last: "mahomes"}
+const nameParts = (x) => {
+  const m = /^(?:([A-Z][A-Za-z]{0,3})\.(?![A-Z]\.)|(\S+) )(.+)$/.exec(x) || ["", "", "", x];
+  return { ini: normName(m[1]), first: normName(m[2]), last: normName(m[3].replace(/\s+(?:Jr|Sr|II|III|IV|V)\.?$/, "")) };
+};
+
 // team numbers and player EPA from the plays, as on the rest of the site: passes (with sacks and scrambles) and
 // runs, without kneel-downs, spikes, and plays wiped out by a penalty
 function liveStats(G) {
-  const tm = {}, pl = new Map();
+  const tm = {}, pl = new Map(), last = {};      // last: each team's latest passer, who threw the pick on a pick six
   for (const id of [G.home.id, G.away.id]) tm[id] = { n: 0, epa: 0, succ: 0, db: 0, dbE: 0, ru: 0, ruE: 0, yds: 0, to: 0, expl: 0 };
   for (const p of G.plays) {
     if (!p.off || !(p.kind === "pass" || p.kind === "rush")) continue;
     if (/kneels|takes a knee|kneel down|spiked|no play/.test(p.low)) continue;
     const t = tm[p.off];
-    const lost = /intercepted/.test(p.low) || (/fumble/.test(p.low) && (() => { const r = /recovered by ([A-Z][A-Z&]{1,5})\b/.exec(p.text); return r && alias(r[1]) !== alias(G.T[p.off].abbr); })());
+    const lost = /intercepted|interception return/.test(p.low) || (/fumble/.test(p.low) && (() => { const r = /recovered by ([A-Z][A-Z&]{1,5})\b/.exec(p.text); return r && alias(r[1]) !== alias(G.T[p.off].abbr); })());
     if (lost) t.to++;
     if (isNum(p.yds)) { t.yds += +p.yds; if (+p.yds >= (p.kind === "pass" ? 20 : 10)) t.expl++; }
     if (!isNum(p.epa)) continue;
     t.n++; t.epa += p.epa; t.succ += p.epa > 0 ? 1 : 0;
     if (p.kind === "pass") { t.db++; t.dbE += p.epa; } else { t.ru++; t.ruE += p.epa; }
-    const body = cleanText(p.text);
     const add = (nm, role) => {
       if (!nm) return;
+      nm = nm.replace(/\.$/, "");
       const key = `${p.off}|${nm}`;
-      const r = pl.get(key) || { name: shortName(nm), team: p.off, epa: 0, db: 0, ru: 0, tg: 0 };
+      const r = pl.get(key) || { who: nameParts(nm), name: shortName(nm), team: p.off, epa: 0, db: 0, ru: 0, tg: 0 };
       r.epa += p.epa; r[role]++; pl.set(key, r);
     };
-    if (CFB) {
-      const c = collegeActors(body, p.kind);
-      add(c.passer, "db"); add(c.rusher, "ru"); add(c.target, "tg");
-    } else {
-      const a = RE_ACTOR.exec(body), g = p.kind === "pass" ? RE_TARGET.exec(body) : null;
-      if (a) add(a[1], p.kind === "pass" ? "db" : "ru");
-      if (g) add(g[1], "tg");
+    const c = CFB ? collegeActors(cleanText(p.text), p.kind) : nflActors(p.text, p.kind);
+    if (!CFB && !c.passer && RE_PICK_SIX.test(p.text)) c.passer = last[p.off];
+    if (c.passer) last[p.off] = c.passer;
+    add(c.passer, "db"); add(c.rusher, "ru"); add(c.target, "tg");
+  }
+  // a name spelled out on a scoring play ("Patrick Mahomes") joins the short one on the team's other plays ("P.Mahomes")
+  if (!CFB) {
+    const short = [...pl.values()].filter((r) => r.who.ini).sort((a, b) => b.who.ini.length - a.who.ini.length);
+    for (const [key, r] of pl) {
+      const to = r.who.first && short.find((x) => x.team === r.team && x.who.last === r.who.last && r.who.first.startsWith(x.who.ini));
+      if (to) { for (const k of ["epa", "db", "ru", "tg"]) to[k] += r[k]; pl.delete(key); }
     }
   }
   return { tm, players: [...pl.values()] };

@@ -24,8 +24,9 @@ from .http import read_gz
 from .playtext import add_details
 
 # Raise when a parsing fix changes tables already on disk. 2: home-team punt spots (fix_punt_spots). 3: wall-clock
-# time, penalties, air yards and yards after catch.
-PARSE_VERSION = 3
+# time, penalties, air yards and yards after catch. 4: NFL names on scoring plays, direct snaps, reversed calls,
+# interceptions (the receiver), and games that spell every name out, plus fix_pick_sixes and fix_nicknames.
+PARSE_VERSION = 4
 
 PASS_T = {"24", "3", "67", "7", "26", "36", "80", "51"}
 RUSH_T = {"5", "68"}
@@ -35,14 +36,23 @@ NONPLAY_T = {"2", "21", "65", "66", "74", "75", "70", "79", "0", "41", "43"}
 
 NAME = r"[A-Z][A-Za-z]{0,3}\.\s?[A-Z][A-Za-z'\-]+(?:\.?\s?(?:[A-Z][A-Za-z'\-]+|II|III|IV))*"
 LEAD = re.compile(r"^(?:\s*\([^)]*\)\s*)+")
-RE_ACTOR = re.compile(rf"^({NAME})\s+(pass|sacked|scrambles|up the middle|left|right|rush|for|to|kneels|spiked|"
+RE_ACTOR = re.compile(rf"^({NAME})\.?\s+(pass|sacked|scrambles|up the middle|left|right|rush|for|to|kneels|spiked|"
                       rf"FUMBLES|Aborted|steps|ran|runs|middle|end)")
+RE_ACTOR_LATE = re.compile(rf"(?:^|[\s)}}\]])({NAME})\.?\s+"
+                           r"(pass|sacked|scrambles|up the middle|(?:left|right) (?:end|tackle|guard)|kneels|spiked)\b")
+RE_TRY = re.compile(r"\s*(?:\([^)]*\)\s*)*TWO-POINT")
 RE_TARGET = re.compile(rf"pass (?:incomplete )?(?:(?:short|deep) )?(?:(?:left|middle|right) )?(?:intended for |to )({NAME})")
 RE_DEPTH = re.compile(r"pass (?:incomplete |complete )?(short|deep)")
 RE_DIR = re.compile(r"(left end|left tackle|left guard|up the middle|right guard|right tackle|right end)")
-RE_TD_PASS = re.compile(r"^([A-Z][\w'.\- ]+?) [Pp]ass [Ff]rom ([A-Z][\w'.\- ]+?) for ")
-RE_TD_RUSH = re.compile(r"^([A-Z][\w'.\- ]+?) \d+ Yd (?:Rush|Run)")
-NOISE = re.compile(r"(?:[A-Z][\w.'\- ]+? reported in as eligible[^.]*\.|Direct snap to [^.]+\.|"
+RE_SHORT = re.compile(rf"(?:^|[\s)]){NAME}\s+(?:pass|sacked|scrambles|up the middle|left|right|kneels|punts|kicks)\b")
+# Scoring plays spell names out, in a few forms that changed over the years: "Jared Cook Pass From Aaron Rodgers for 1
+# Yd", "Travis Kelce 19 Yd pass from Patrick Mahomes (Harrison Butker Kick)", "Todd Gurley II 7 Yard Rush G.Zuerlein
+# extra point is GOOD", "Josh Norman 46 Yrd Interception Return G.Gano extra point is GOOD"
+YDS = r"(?:Yds?|Yards?|Yrds?)"
+RE_TD_PASS = re.compile(rf"^([A-Z][\w'.\- ]+?)(?: \d+ {YDS})? [Pp]ass [Ff]rom ([A-Z][\w'.\- ]+?)(?= for |\s*\(|\s*$)")
+RE_TD_RUSH = re.compile(rf"^([A-Z][\w'.\- ]+?) \d+ {YDS} (?:Rush|Run)\b")
+RE_PICK_SIX = re.compile(rf"^([A-Z][\w'.\- ]+?) \d+ {YDS} Interception Return\b")
+NOISE = re.compile(rf"(?:[A-Z][\w.'\- ]+? reported in as eligible[^.]*\.|[Dd]irect [Ss]nap(?: to (?:{NAME}|[^.]+))?\.|"
                    r"[A-Z][\w.'\- ]+? (?:in|at) (?:at )?(?:QB|quarterback)\.)\s*")
 SUFFIX = re.compile(r"\b(jr|sr|ii|iii|iv|v)\b\.?", re.I)
 # college play text names players in full ("Rocco Becht pass complete to Dominic Overby for 6 yds"), with initials on
@@ -58,6 +68,7 @@ C_JERSEY = re.compile(r"#\d+\s*")
 C_TD_PASS = re.compile(r"^(.+?) \d+ (?:Yd|Yard|Yds) [Pp]ass [Ff]rom (.+?)(?= \(|,|\.?\s*$)")
 C_TD_RUSH = re.compile(r"^(.+?) \d+ (?:Yd|Yard|Yds) (?:Run|Rush)\b")
 C_INITIAL = re.compile(r"^[A-Z][A-Za-z]?\.\s?[A-Z]")
+RE_NAME = re.compile(r"[A-Z][A-Za-z]{0,3}\.\s?[A-Z][A-Za-z'\-]+")      # a short name, up to the first word of the last name
 NAME_INITIAL = re.compile(r"^[A-Z][A-Za-z]{0,3}\.\s?[A-Z]")    # "A.St. Brown", "Aa.Rodgers": a box-score short name
 C_LASTFIRST = re.compile(r"^([A-Z][\w'\-]+(?: (?:Jr\.|Sr\.|II|III|IV|[A-Z][\w'\-]+))*), ([A-Z][\w'.\-]+(?: [A-Z][\w'.\-]+)*)$")
 
@@ -107,6 +118,13 @@ def _cname(x: str | None) -> str | None:
     return x
 
 
+def nfl_actor(body: str) -> re.Match | None:
+    """The passer or runner in gamebook text and what he did (groups 1 and 2). Usually that's how the text starts:
+    "J.Allen pass short left to K.Shakir". Some plays put a note first: "#7 T.Hill at quarterback. T.Hill right end"."""
+    head = body.split("TWO-POINT", 1)[0]
+    return RE_ACTOR.match(head) or RE_ACTOR_LATE.search(head)
+
+
 def college_actors(body: str, kind: str) -> tuple[str | None, str | None, str | None]:
     """(passer, rusher, target) from a college play's text."""
     body = C_FORMATION.sub("", C_JERSEY.sub("", body)).strip()
@@ -152,16 +170,15 @@ class Roster:
         return hit[0] if hit else None
 
     def find(self, abbr: str | None):
-        if not abbr:
-            return None
-        ini, last = text_key(abbr)
-        c = self.by_last.get(last, [])
-        hit = [aid for f, aid in c if f.startswith(ini)]
-        if len(set(hit)) == 1:
-            return hit[0]
-        if len(c) == 1 and not hit:
-            return None
-        return hit[0] if hit else None
+        """The player a short name fits. The pattern can't always tell where a name ends ("T.Gerhart INTERCEPTED by",
+        "A.Brown. Coverage by"), so words come off the end until the rest is a name on the roster."""
+        while abbr and "." in abbr:
+            ini, last = text_key(abbr)
+            hit = [aid for f, aid in self.by_last.get(last, []) if f.startswith(ini)]
+            if hit:
+                return hit[0]
+            abbr = re.sub(r"[.\s]+[^.\s]*[.\s]*$", "", abbr)
+        return None
 
 
 def _box_players(js: dict) -> pd.DataFrame:
@@ -237,6 +254,9 @@ def parse_game(js: dict, rosters: dict[str, Roster]) -> tuple[dict, pd.DataFrame
             rosters[r.team_id].add(r.name, r.athlete_id)
     rows = []
     prev_h = prev_a = 0
+    # A dozen NFL games (2011 to 2013) read like college text: "Peyton Manning pass complete to Demaryius Thomas". Four
+    # others tell every play both ways, and those keep the names from the short version so no play counts twice.
+    spelled_out = not COLLEGE and not any(RE_SHORT.search(p.get("text") or "") for p in js.get("plays", []))
     for i, p in enumerate(js.get("plays", [])):
         typ = str(p.get("type"))
         s, e = p.get("s") or [None] * 4, p.get("e") or [None] * 4
@@ -246,7 +266,8 @@ def parse_game(js: dict, rosters: dict[str, Roster]) -> tuple[dict, pd.DataFrame
         dh, da = hs - prev_h, as_ - prev_a
         prev_h, prev_a = hs, as_
         text = p.get("text") or ""
-        body = text.split("REVERSED.", 1)[-1] if "REVERSED." in text else text
+        ruled = text.split("REVERSED.", 1)[-1]
+        body = text if not ruled.strip() or RE_TRY.match(ruled) else ruled      # a review of the try leaves the touchdown
         body = LEAD.sub("", NOISE.sub("", LEAD.sub("", body)))
         low = text.lower()
         if typ in NONPLAY_T:
@@ -272,7 +293,8 @@ def parse_game(js: dict, rosters: dict[str, Roster]) -> tuple[dict, pd.DataFrame
             passer, rusher, tgt = college_actors(body, kind)
             look = lambda nm: (R.find if C_INITIAL.match(nm) else R.find_full)(nm) if R and nm else None  # noqa: E731
         else:
-            actor = RE_ACTOR.match(body)
+            body = body.strip()
+            actor = nfl_actor(body)
             actor = actor.group(1) if actor else None
             tgt = RE_TARGET.search(body)
             tgt = tgt.group(1) if tgt else None
@@ -290,6 +312,8 @@ def parse_game(js: dict, rosters: dict[str, Roster]) -> tuple[dict, pd.DataFrame
                 m = RE_TD_RUSH.match(body)
                 if m:
                     full = {"rusher": m.group(1)}
+                elif spelled_out or " for a td" in low:
+                    full = dict(zip(("passer", "rusher", "target"), college_actors(body, kind)))
             if full:
                 passer, rusher, tgt = full.get("passer"), full.get("rusher"), full.get("target")
             look = lambda nm: (R.find_full if full else R.find)(nm) if R and nm else None  # noqa: E731
@@ -303,7 +327,7 @@ def parse_game(js: dict, rosters: dict[str, Roster]) -> tuple[dict, pd.DataFrame
             "yds": p.get("yds"), "hs": hs, "as": as_, "dh": dh, "da": da, "scoring": bool(p.get("score")),
             "turnover": bool(p.get("to")), "penalty": bool(p.get("pen")) or "penalty" in low,
             "no_play": "no play" in low, "sack": typ in ("7", "80") or "sacked" in low,
-            "scramble": "scrambles" in low, "interception": "intercepted" in low,
+            "scramble": "scrambles" in low, "interception": "intercepted" in low or "interception return" in low,
             "fumble_lost": typ in ("29", "39", "80") or ("fumbles" in low and "recovered by" in low and typ not in ("9",)),
             "td": "touchdown" in low or " for a td" in low, "kneel": "kneels" in low or "takes a knee" in low or "kneel down" in low, "spike": "spiked" in low,
             "shotgun": "shotgun" in low, "no_huddle": "no huddle" in low,
@@ -316,7 +340,7 @@ def parse_game(js: dict, rosters: dict[str, Roster]) -> tuple[dict, pd.DataFrame
         })
     plays = pd.DataFrame(rows)
     if len(plays):
-        plays = fix_punt_spots(plays, h["id"])
+        plays = fix_nicknames(fix_pick_sixes(fix_punt_spots(plays, h["id"])), box)
         plays["wallclock"] = pd.to_datetime(plays["wallclock"], utc=True, errors="coerce")
 
         def find(team: str | None, name: str | None) -> str | None:
@@ -354,6 +378,53 @@ def fix_punt_spots(plays: pd.DataFrame, home_id: str) -> pd.DataFrame:
     if mirrored.sum() > straight.sum():
         plays = plays.copy()
         plays.loc[punt, "yl100"] = 100 - yl[punt]
+    return plays
+
+
+def fix_pick_sixes(plays: pd.DataFrame) -> pd.DataFrame:
+    """Name the passer on an interception returned for a touchdown.
+
+    Since 2014 these plays carry the scoring summary's text ("Josh Norman 46 Yrd Interception Return"), which names only
+    the defender. The passer is whoever dropped back for that offense most recently, or next when it was the team's
+    first dropback of the game.
+    """
+    six = plays["text"].fillna("").str.match(RE_PICK_SIX) & plays["passer_id"].isna() & (plays["kind"] == "pass")
+    if not six.any():
+        return plays
+    plays = plays.copy()
+    drop = (plays["kind"] == "pass") & plays["passer_id"].notna() & ~plays["no_play"]
+    for c in ("passer", "passer_id"):
+        by = plays[c].astype(object).where(drop).groupby(plays["off"])
+        plays.loc[six, c] = by.ffill().fillna(by.bfill())[six]
+    return plays
+
+
+def fix_nicknames(plays: pd.DataFrame, box: pd.DataFrame) -> pd.DataFrame:
+    """Name the runners and receivers the play text and the box score call by different names.
+
+    The box score has Hollywood Brown and Robbie Chosen, and the text has M.Brown and R.Anderson. A name that fits nobody
+    goes to the one teammate with that last name who has more runs or targets in the box score than in the plays. Without
+    one, it goes to the only teammate with that first initial who has none in the plays, if the counts agree.
+    """
+    if COLLEGE or not len(box):
+        return plays
+    for role, count in (("rusher", "rush_att"), ("target", "targets")):
+        use = plays["kind"].isin(["pass", "rush"]) & ~plays["no_play"]
+        lost = plays[use & plays[role].notna() & plays[f"{role}_id"].isna()]
+        if count not in box or not len(lost):
+            continue
+        b = box.assign(n=pd.to_numeric(box[count], errors="coerce"), first=box["name"].map(lambda x: name_key(x)[0]),
+                       last=box["name"].map(lambda x: name_key(x)[1]),
+                       named=box["athlete_id"].map(plays.loc[use, f"{role}_id"].value_counts()).fillna(0))
+        b = b[b["n"] > b["named"]]
+        key = lost[role].map(lambda x: text_key(m.group()) if (m := RE_NAME.match(x)) else name_key(x))
+        for (off, ini, last), idx in lost.groupby(["off", key.str[0].str[:1], key.str[1]]).groups.items():
+            mine = b[b["team_id"] == off]
+            hit = mine[mine["last"] == last]
+            if len(hit) != 1:
+                hit = mine[(mine["named"] == 0) & (mine["first"].str[:1] == ini) & ((mine["n"] - len(idx)).abs() <= 1)]
+            if len(hit) == 1:
+                plays.loc[idx, f"{role}_id"] = hit["athlete_id"].iloc[0]
     return plays
 
 

@@ -52,7 +52,17 @@ QBR_SCALE = 75.0
 # Doubtful counts as out. ESPN keeps no injury history, so these are fixed numbers.
 P_START_QUESTIONABLE = 0.61
 P_RETURN_QUESTIONABLE = 0.41
-MIN_QB_DROPBACKS = 10    # runs count for players with at least this many dropbacks (not a running back's trick pass)
+# A quarterback has at least this many dropbacks, and at least this many a game in the games with one. A running back or
+# receiver who throws the odd trick pass averages about one.
+MIN_QB_DROPBACKS, MIN_QB_PER_GAME = 10, 2.0
+
+
+def quarterbacks(d: pd.DataFrame) -> set:
+    """The passers who count as quarterbacks, from one row per dropback (passer_id, event_id) or one row per passer and
+    game with the number of dropbacks in ``db``."""
+    k = ["passer_id", "event_id"]
+    g = (d.groupby(k)["db"].sum() if "db" in d else d.groupby(k).size()).groupby("passer_id").agg(["sum", "mean"])
+    return set(g[(g["sum"] >= MIN_QB_DROPBACKS) & (g["mean"] >= MIN_QB_PER_GAME)].index)
 
 
 def draft_priors() -> dict[str, float]:
@@ -97,8 +107,7 @@ def qb_games(plays: pd.DataFrame, games: pd.DataFrame, box: pd.DataFrame | None 
     q["epa_rel"] = q["epa"] - q["db"] * q["season"].map(lg)
     # designed runs by quarterbacks (scrambles are already dropbacks; college text doesn't flag them, so there they
     # count as runs)
-    career = d.groupby("passer_id").size()
-    qbs = set(career[career >= MIN_QB_DROPBACKS].index)
+    qbs = quarterbacks(d)
     r = o[(o["kind"] == "rush") & o["rusher_id"].isin(qbs if RUNS else set())]
     if "scramble" in r:
         r = r[~r["scramble"].fillna(False).astype(bool)]
@@ -185,14 +194,13 @@ def starters(qg: pd.DataFrame, by: str = "first") -> pd.DataFrame:
     kickoff. ``by="most"``: the one with the most dropbacks, which is only known afterward. When a starter is hurt
     or benched early, the backup ends up with more, and a model told the backup "started" has been told how the
     game went. So a game's own inputs use "first", and the team's history going into later games uses "most" (the
-    quarterback the team finished with is the better guess for next week). For "first", a player with fewer than
-    MIN_QB_DROPBACKS career dropbacks (a trick play) doesn't count."""
+    quarterback the team finished with is the better guess for next week). For "first", a trick play doesn't count
+    (``quarterbacks``)."""
     q = qg[qg["db"] > 0]
     most = q.sort_values("db", ascending=False)
     if by == "most" or "first_i" not in q:
         return most.drop_duplicates(["event_id", "off"])
-    career = q.groupby("passer_id")["db"].sum()
-    first = q[q["passer_id"].map(career) >= MIN_QB_DROPBACKS].sort_values("first_i")
+    first = q[q["passer_id"].isin(quarterbacks(q))].sort_values("first_i")
     return pd.concat([first, most]).drop_duplicates(["event_id", "off"])
 
 

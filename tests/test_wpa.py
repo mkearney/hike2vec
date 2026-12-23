@@ -29,6 +29,8 @@ from hike2vec import swings, wpa
     ("(Shotgun) Penalty on IND, Delay of Game, declined.", (None, None, None)),
     ("(12:04) (Shotgun) L.Jackson right end to BLT 40 for 8 yards. PENALTY on CIN-B.Hill, Defensive Holding, 5 yards, "
      "enforced at BLT 32 - No Play.", ("run", "defense", "L.Jackson")),
+    ("(3:04) #7 T.Hill at quarterback. (Shotgun) T.Hill right end to KC 40 for 8 yards. PENALTY on KC-N.Bolton, Defensive "
+     "Holding, 5 yards, enforced at KC 48 - No Play.", ("run", "defense", "T.Hill")),       # a note before the play
     ("(Shotgun) J.Allen pass short left to S.Diggs for 9 yards.", (None, None, None)),      # no flag at all
 ])
 def test_penalty_reads_the_flag_and_the_play_it_wiped_out(text, want):
@@ -316,7 +318,7 @@ def test_past_seasons_come_from_history_until_the_rules_change(tmp_path, monkeyp
         ran.append(snaps)
         return pd.DataFrame([["7", "1", "A B", "QB", 17, 1000, 1.23456, 1, 60, 0.2]], columns=wpa.COLS)
     monkeypatch.setattr(wpa, "season_table", season_table)
-    P = pd.DataFrame({"season": [2012, 2024, 2025, 2026], "kind": "pass", "passer_id": "7"})
+    P = pd.DataFrame({"season": [2012, 2024, 2025, 2026], "event_id": list("abcd"), "kind": "pass", "passer_id": "7"})
     box = pd.DataFrame({"season": [2024]})
     t = wpa.table(P, None, box)
     assert ran == [2024, 2025, 2026] and sorted(t["season"]) == ran and t["wpa"].tolist() == [1.2346] * 3

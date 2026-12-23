@@ -26,6 +26,8 @@ def test_name_matching():
     assert R.find("M.Harrison") == "3"
     assert R.find("Aa.Rodgers") == "4"
     assert R.find_full("Aaron Jones") == "5"
+    # words that run on past the name
+    assert [R.find(t) for t in ("A.St. Brown INTERCEPTED", "M.Harrison. Coverage", "A.Jones.Green Bay", "X.Nobody Here")] == ["1", "3", "5", None]
 
 
 def test_actor_and_target_regex():
@@ -33,6 +35,83 @@ def test_actor_and_target_regex():
     assert parse.RE_ACTOR.match(body).group(1) == "P.Mahomes"
     assert parse.RE_TARGET.search(body).group(1) == "T.Kelce"
     assert parse.RE_DEPTH.search(body).group(1) == "short"
+
+
+def test_notes_before_the_play_are_skipped():
+    f = lambda t: (m := parse.nfl_actor(t)) and (m.group(1), m.group(2))      # noqa: E731
+    assert f("T.Kelce to KC 34 for 9 yards") == ("T.Kelce", "to")
+    assert f("W.Gallman Jr. left tackle to NYG 13 for no gain (M.Golden).") == ("W.Gallman Jr", "left")
+    assert f("#7 T.Hill at quarterback. (Shotgun) T.Hill right end to SF 42 for 10 yards.") == ("T.Hill", "right end")
+    assert f("PIT 76-Adams eligible. L.Bell right tackle to PIT 24 for 5 yards.") == ("L.Bell", "right tackle")
+    assert f("TWO-POINT CONVERSION ATTEMPT. A.Luck pass to D.Heyward-Bey is incomplete. ATTEMPT FAILS.") is None
+
+
+def _nfl_game(texts, types):
+    """One game parsed from play texts, all with the visitors ("A") on offense."""
+    team = lambda i, ha: {"id": i, "homeAway": ha, "abbr": i, "score": "0", "linescores": []}      # noqa: E731
+    names = [("A", "1", "Patrick Mahomes"), ("A", "2", "Travis Kelce"), ("A", "3", "Todd Gurley II"), ("A", "4", "Chad Henne"),
+             ("H", "9", "T.J. Watt")]
+    box = [{"team": t, "cat": "passing", "keys": [], "athletes": [{"id": i, "name": n, "stats": []}]} for t, i, n in names]
+    plays = [{"type": k, "text": t, "q": 1, "clk": "10:00", "s": [1, 10, 50, "A"], "e": [1, 10, 50, "A"]} for t, k in zip(texts, types)]
+    return parse.parse_game({"id": "g", "teams": [team("H", "home"), team("A", "away")], "box_players": box, "plays": plays}, {})[1]
+
+
+def test_scoring_plays_name_their_players():
+    """Scoring plays carry the scoring summary's text, which spells names out in a few forms that changed by season."""
+    texts = {"Travis Kelce 19 Yd pass from Patrick Mahomes (Harrison Butker Kick)": "67",
+             "Travis Kelce Pass From Patrick Mahomes for 1 Yd H.Butker extra point is GOOD, Center-J.Winchester.": "67",
+             "Travis Kelce Pass From Patrick Mahomes for 2 Yrds TWO-POINT CONVERSION ATTEMPT. P.Mahomes pass to T.Kelce is "
+             "complete. ATTEMPT SUCCEEDS. The Replay Official reviewed the runner broke the plane ruling, and the play was "
+             "REVERSED. TWO-POINT CONVERSION ATTEMPT. P.Mahomes pass to T.Kelce is complete. ATTEMPT FAILS.": "67",
+             "Todd Gurley II 7 Yard Rush G.Zuerlein extra point is GOOD, Center-J.McQuaide, Holder-J.Hekker.": "68",
+             "Todd Gurley II 1 Yd Run (Harrison Butker Kick)": "68",
+             "(1:12) (Shotgun) P.Mahomes pass short left to T.Kelce for 6 yards, TOUCHDOWN.": "67"}
+    p = _nfl_game(list(texts), list(texts.values()))
+    run = [t == "68" for t in texts.values()]
+    assert [x if pd.notna(x) else None for x in p["passer_id"]] == [None if r else "1" for r in run]
+    assert [x if pd.notna(x) else None for x in p["rusher_id"]] == ["3" if r else None for r in run]
+    assert [x if pd.notna(x) else None for x in p["target_id"]] == [None if r else "2" for r in run]
+
+
+def test_reversed_plays_and_direct_snaps_name_their_players():
+    p = _nfl_game(["P.Mahomes pass short right to T.Kelce to KC 40 for 9 yards. The Replay Official reviewed the pass completion "
+                   "ruling, and the play was REVERSED. (Shotgun) P.Mahomes pass incomplete short right to T.Kelce.",
+                   " P.Mahomes pass incomplete deep left to T.Kelce.",
+                   "(Shotgun) Direct snap to T.Gurley.  T.Gurley left tackle to KC 44 for 4 yards (T.Watt)."], ["3", "3", "5"])
+    assert list(p["passer_id"][:2]) == ["1", "1"] and list(p["target_id"][:2]) == ["2", "2"] and p["rusher_id"][2] == "3"
+
+
+def test_games_that_spell_every_name_out():
+    full = ["Patrick Mahomes pass complete to Travis Kelce for 12 yds to the KC 45", "Todd Gurley run for 3 yds to the KC 48"]
+    p = _nfl_game(full, ["24", "5"])
+    assert (p["passer_id"][0], p["target_id"][0], p["rusher_id"][1]) == ("1", "2", "3")
+    # a game that tells every play both ways keeps the names from the short version, so no play counts twice
+    p = _nfl_game(["(9:12) P.Mahomes pass short left to T.Kelce to KC 45 for 12 yards (T.Watt)."] + full, ["24", "24", "5"])
+    assert list(p["passer_id"].notna()) == [True, False, False] and p["rusher_id"].isna().all()
+
+
+def test_an_interception_names_the_receiver():
+    p = _nfl_game(["(Shotgun) P.Mahomes pass short left intended for T.Kelce INTERCEPTED by T.Watt at PIT 21. T.Watt to PIT 35 for "
+                   "14 yards (P.Mahomes)."], ["26"])
+    assert (p["passer_id"][0], p["target_id"][0]) == ("1", "2")
+
+
+def test_nicknames_are_matched_through_the_box_score():
+    plays = pd.DataFrame({"off": "A", "kind": "pass", "no_play": False, "rusher": None, "rusher_id": None,
+                          "target": ["M.Brown", "R.Anderson", "R.Anderson", "T.Kelce", "D.Smith"], "target_id": [None, None, None, "2", None]})
+    box = pd.DataFrame([("A", "2", "Travis Kelce", 1), ("A", "5", "Hollywood Brown", 1), ("A", "6", "Robbie Chosen", 2),
+                        ("A", "7", "Rashee Rice", 0), ("A", "8", "Dalton Kincaid", 7)], columns=["team_id", "athlete_id", "name", "targets"])
+    got = parse.fix_nicknames(plays, box)["target_id"]
+    # the same last name, then the same initial and as many targets; seven targets don't fit a name seen once
+    assert [x if pd.notna(x) else None for x in got] == ["5", "6", "6", "2", None]
+
+
+def test_a_pick_six_is_charged_to_the_passer():
+    six = "T.J. Watt 46 Yrd Interception Return C.Boswell extra point is GOOD, Center-C.Kuntz, Holder-C.Waitman."
+    p = _nfl_game([six, "C.Henne pass incomplete short left to T.Kelce.", "P.Mahomes sacked at KC 20 for -5 yards (T.Watt).", six],
+                  ["36", "3", "7", "36"])
+    assert list(p["passer_id"]) == ["4", "4", "1", "1"]        # the next passer when nobody has dropped back yet
+    assert list(p["interception"]) == [True, False, False, True]
 
 
 def _game(rows):
@@ -133,6 +212,14 @@ def test_starter_is_the_first_dropback_not_the_most():
     most = qb.starters(qg, "most").set_index("event_id")["passer_id"]
     assert first["1"] == "S" and most["1"] == "B"      # known at kickoff vs known afterward
     assert first["2"] == "B"                            # one career pass isn't a quarterback
+
+
+def test_trick_passers_arent_quarterbacks():
+    """A center charged with a dozen botched snaps over a career was once taken for the starting quarterback."""
+    d = pd.DataFrame([("Q", str(g)) for g in range(2) for _ in range(6)] + [("C", str(g)) for g in range(12)],
+                     columns=["passer_id", "event_id"])
+    assert qb.quarterbacks(d) == {"Q"}
+    assert qb.quarterbacks(d.groupby(["passer_id", "event_id"]).size().rename("db").reset_index()) == {"Q"}
 
 
 def test_linear_model_is_antisymmetric():
@@ -541,6 +628,26 @@ def test_live_page_skips_zero_score_timeout_rows():
     taken = [("pass", 0, 0), ("pass", 7, 0), ("other", 0, 0), ("rush", 0, 0), ("pass", 3, 0)]
     assert run(taken, {"rhs": 3, "ras": 0}) == [(0, 0), (0, 0), (0, 0), (0, 0), (3, 0)]
     assert run(taken[:3], {"rhs": 0, "ras": 0}) == [(0, 0), (0, 0), (0, 0)]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_live_page_names_the_same_players():
+    """The game page reads names from the play text too (live.js nflActors, liveStats), so it makes the same fixes as parse.py."""
+    src = (Path(__file__).resolve().parents[1] / "docs/assets/js/live.js").read_text()
+    src = re.sub(r"^(?:import|export) .*$", "", src, flags=re.M)
+    texts = [("pass", "P.Mahomes pass short left intended for T.Kelce INTERCEPTED by T.Watt at PIT 21."),
+             ("pass", "Travis Kelce 19 Yd pass from Patrick Mahomes (Harrison Butker Kick)"),
+             ("pass", "P.Mahomes pass incomplete short right to T.Kelce. Coverage by 21-Haden."),
+             ("pass", "P.Mahomes pass short right to R.Rice for 9 yards. The play was REVERSED. (Shotgun) P.Mahomes pass incomplete to T.Kelce."),
+             ("rush", "J.Moore, H.Nourzad and K.Tonga reported in as eligible.  I.Pacheco left end for 60 yards, TOUCHDOWN."),
+             ("rush", "(Shotgun) Direct snap to I.Pacheco.  I.Pacheco up the middle to KC 39 for 2 yards (T.Watt)."),
+             ("pass", "T.J. Watt 46 Yrd Interception Return C.Boswell extra point is GOOD, Center-C.Kuntz.")]
+    plays = [{"off": "A", "kind": k, "text": t, "low": t.lower(), "epa": 1, "yds": 0} for k, t in texts]
+    js = (f"const isNum = (v) => v !== null && v !== undefined, clamp = 0, CFB = false, TEAMS = {{}};\n{src}\n"
+          f"const S = liveStats({{home: {{id: 'H'}}, away: {{id: 'A'}}, T: {{}}, plays: {json.dumps(plays)}}});"
+          "console.log(JSON.stringify([S.tm.A.to, S.players.map((p) => [p.name, p.db, p.ru, p.tg, p.epa])]));")
+    out = json.loads(subprocess.run(["node", "-e", js], check=True, capture_output=True, text=True).stdout)
+    assert out == [2, [["P. Mahomes", 5, 0, 0, 5], ["T. Kelce", 0, 0, 4, 4], ["I. Pacheco", 0, 2, 0, 2]]]
 
 
 def test_closing_lines_replace_opening_consensus():
