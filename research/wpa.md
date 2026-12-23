@@ -72,10 +72,10 @@ the right players.
 | On the site | 4.5 percent |
 
 The even start matters most. It also wins when the target is expected points, which don't depend on the forecast at
-all (5.1 percent against 3.3 for 2014 to 2020, and 5.3 against 3.8 since 2021).
+all (5.6 percent against 3.5 for 2014 to 2020, and 5.4 against 3.5 since 2021).
 
 The opponent adjustment does nothing for next season. It stays because it helps within a season. With rates from one
-random half of a season's games and results from the other half, it raises the share explained from 6.1 percent to 6.5.
+random half of a season's games and results from the other half, it raises the share explained from 6.8 percent to 7.4.
 
 The sizes are about right too. A one-point difference in the summed rates should mean a one-point difference in
 results. By position, it means 0.91 for quarterbacks, 0.74 for runners and receivers, 1.23 for linemen, 1.03 for
@@ -109,11 +109,11 @@ Total QBR, which splits credit using film, agrees. With half of his runs, a quar
 than there: 0.22 points of QBR for each extra run in 100 snaps (0.08). With three quarters, it's 0.06.
 
 He gets three quarters because that's his share of a sack. Either way he kept the ball, and the rest is the line's. All
-of it fits about as well. Next season's results can't tell these apart (4.59 percent explained with half, 4.57 with
-three quarters, and 4.55 with all of it).
+of it fits about as well. Next season's results can't tell these apart. With half, three quarters, or all of it, the
+numbers explain 4.5 percent.
 
-Quarterback seasons moved by 0.04 wins on average. Jalen Hurts' 2022 gained the most, 0.32 wins with the playoffs.
-Matt Ryan's 2015 lost the most, 0.14.
+Quarterback seasons moved by 0.04 wins on average. Jalen Hurts' 2022 gained the most, 0.30 wins with the playoffs.
+Matt Ryan's 2015 lost the most, 0.15.
 
 He still gets nothing for handoffs. They do go a little better with a quarterback who runs: 0.0023 EPA for each extra
 designed run in 100 snaps (0.0011). But that's from teams that changed quarterbacks, and without Taysom Hill's Saints,
@@ -190,6 +190,6 @@ was pulled toward average.
 
 Pull the cached data first (`scripts/s3_data.sh pull nfl`). `python research/wpa/build.py /tmp/wpa` scores every
 season three ways in about four minutes, and `python research/wpa/report.py /tmp/wpa` prints the tests and
-writes the numbers on the model card. `python research/wpa/shares.py` tests the quarterback's shares. The pipeline keeps past seasons in `history/nfl/wpa.parquet` and only scores the
-current one. It redoes the past when the win probability model is refit, or when the rules in `wpa.py` or the play
-parser change.
+writes the numbers on the model card. `python research/wpa/shares.py` tests the quarterback's shares. The pipeline
+keeps past seasons in `history/nfl/wpa.parquet` and only scores the current one. It redoes the past when the win
+probability model is refit, or when the rules in `wpa.py` or the play parser change.
