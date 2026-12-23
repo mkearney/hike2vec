@@ -823,7 +823,9 @@ CARDS = [
      "limits": "Passers and receivers share credit, and offensive linemen get box-score lines only.",
      "deps": ["ep"],
      "trained": ("data", "refit with every update"),
-     "changes": [NEW_NFL, NEW_CFB]},
+     "changes": [NEW_NFL, NEW_CFB,
+                 ("minor", "2026-12-23", NFL, "The regular season and postseason are separate. A postseason Value starts "
+                  "from the player's regular-season one instead of a backup's.")]},
 
     {"id": "wpa", "group": "players", "leagues": NFL, "name": "Win probability added (WPA)",
      "purpose": "How many wins every player's plays and snaps were worth, compared with an average player at his position.",
@@ -842,7 +844,9 @@ CARDS = [
      "changes": [("new", "2026-12-21", NFL, "First release, as qbWPA for quarterbacks and receiving WPA."),
                  ("major", "2026-12-22", NFL, "One WPA for every player. It replaces qbWPA, receiving WPA, and the "
                   "steadied rate. Games start even, credit is shared, and small samples are pulled toward average, so "
-                  "totals are smaller than before.")]},
+                  "totals are smaller than before."),
+                 ("patch", "2026-12-23", NFL, "The regular season and postseason are separate. The Super Bowls of the "
+                  "2014, 2015, and 2018 seasons no longer list each team's players under the other.")]},
 
     {"id": "defender_epa", "group": "players", "leagues": ALL, "name": "Defender EPA",
      "purpose": "Which defenders make the most valuable plays, in EPA per game and points per game above replacement.",
@@ -861,7 +865,9 @@ CARDS = [
      "trained": ("data", "refit with every update"),
      "changes": [("new", "2026-12-01", ALL, "First release."),
                  ("patch", "2026-12-04", ALL, "Teammates who share an initial and last name, like Quinnen and Quincy "
-                  "Williams, get their own plays. They used to get none.")]},
+                  "Williams, get their own plays. They used to get none."),
+                 ("minor", "2026-12-23", NFL, "The regular season and postseason are separate. A postseason Value starts "
+                  "from the player's regular-season one.")]},
 
     # ------------------------------------------------------------- playoffs
     {"id": "playoffs", "group": "post", "leagues": NFL, "name": "Playoff odds",

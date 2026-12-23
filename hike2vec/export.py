@@ -724,8 +724,8 @@ POS_GROUP = {"QB": "QB", "RB": "RB", "FB": "RB", "WR": "WR", "TE": "TE", "K": "K
 
 
 def _wpa(st, box: pd.DataFrame) -> pd.DataFrame | None:
-    """Every player's win probability added (wpa.table): season, athlete_id, team_id, name, grp, g, snaps, wpa. NFL
-    only; None in college or when it can't be computed. Past seasons come from history/nfl/wpa.parquet, so a run grades only this season."""
+    """Every player's win probability added (wpa.table): season, athlete_id, team_id, name, grp, g, snaps, wpa, and the
+    postseason's part of the last three. NFL only; None in college or when it can't be computed. Past seasons come from history/nfl/wpa.parquet, so a run grades only this season."""
     if COLLEGE:
         return None
     from . import wpa
@@ -750,10 +750,21 @@ def _add_unlisted(d: pd.DataFrame, W: pd.DataFrame, keys: list[str]) -> pd.DataF
     return pd.concat([d, w], ignore_index=True) if len(w) else d
 
 
-def _career_total(rows: list[dict], def_prior: float) -> dict:
+def _part(W: pd.DataFrame | None, post: bool) -> pd.DataFrame | None:
+    """The regular season's games, snaps, and WPA from ``_wpa``'s table, or the postseason's."""
+    if W is None:
+        return None
+    cols = ("g", "snaps", "wpa")
+    W = W.assign(**{c: W[f"post_{c}"] if post else W[c] - W[f"post_{c}"] for c in cols})
+    return W[W["g"] > 0]
+
+
+def _career_total(rows: list[dict], def_prior: float, start: dict | None = None) -> dict:
     """The player's career line from the season rows: games, and for each role the plays, Value, and Impact over every
     play (shrunk once, so a long career outweighs the prior); defense's Value over every game, and its Impact against
-    the games-weighted replacement level of its seasons. WPA is the sum."""
+    the games-weighted replacement level of its seasons. WPA is the sum. ``start``: his regular-season career line,
+    which a postseason one is shrunk toward."""
+    start = start or {}
     g = sum(r["g"] for r in rows)
     tot = {"g": g}
     if any("wpa" in r for r in rows):
@@ -763,12 +774,12 @@ def _career_total(rows: list[dict], def_prior: float) -> dict:
         if rs:
             n = sum(r[f"{role}_n"] for r in rs)
             rel = sum(r["_rel_" + role] for r in rs)
-            val, imp = players.value_impact(n, rel, g, role)
+            val, imp = players.value_impact(n, rel, g, role, start.get(f"{role}_val"))
             tot.update({f"{role}_n": n, f"{role}_val": _r(val, 3), f"{role}_imp": _r(imp, 2)})
     rs = [r for r in rows if r.get("def_g") and "_def_imp" in r]
     if rs:
         dg = sum(r["def_g"] for r in rs)
-        val = defenders.rate(sum(r["_def_epa"] for r in rs), dg, def_prior)
+        val = defenders.rate(sum(r["_def_epa"] for r in rs), dg, start.get("def_val", def_prior))
         base = sum(r["def_g"] * (r["_def_val"] - r["_def_imp"]) for r in rs) / dg
         tot.update({"def_g": dg, "def_epa": _r(sum(r["_def_epa"] for r in rs), 1), "def_val": _r(val, 2), "def_imp": _r(val - base, 2)})
     return tot
@@ -781,11 +792,27 @@ def _players(st, key, TM) -> pd.DataFrame:
     box = load("players", range(FIRST_SEASON, S + 1))
     if COLLEGE:
         box = box[box["team_id"].isin(set(st["G"]["home_id"]) | set(st["G"]["away_id"]))]
-    rep = players.role_epa(st["P"])
-    tab = players.season_table(box, rep, S)
-    W = _wpa(st, box)
-    if W is not None:
-        tab = _add_unlisted(tab, W[W["season"] == S], ["athlete_id"])
+    # the NFL's stats come in two parts, regular season and postseason; in college every game is in the first
+    late = set() if COLLEGE else set(st["G"].loc[st["G"]["stype"] == 3, "event_id"].astype(str))
+    parts = (False, True) if late else (False,)
+    is_late = box["event_id"].astype(str).isin(late)
+    boxes = {k: box[is_late == k] for k in parts}
+    early = set(st["P"]["event_id"].astype(str)) - late if late else None
+    reps = {k: players.role_epa(st["P"], late if k else early) for k in parts}
+    first = players.season_values(reps[False])      # what a postseason Value is shrunk toward
+    Wall = _wpa(st, box)
+    W = {k: _part(Wall, k) for k in parts}
+    tabs = {k: players.season_table(boxes[k], reps[k], S, first if k else None) for k in parts}
+    if Wall is not None:
+        tabs = {k: _add_unlisted(t, W[k][W[k]["season"] == S], ["athlete_id"]) for k, t in tabs.items()}
+    tab = tabs[False]
+    if late:        # the team he played for last, and a row for anyone whose only games were in the postseason
+        t = tabs[True].drop_duplicates("athlete_id").set_index("athlete_id")
+        tab["team_id"] = tab["athlete_id"].map(t["team_id"]).fillna(tab["team_id"])
+        t = t[~t.index.isin(tab["athlete_id"])].reset_index()
+        if len(t):
+            t = t[[c for c in ("athlete_id", "name", "team_id", "grp") if c in t]].assign(g=0, db_n=0.0, rush_n=0.0, tgt_n=0.0)
+            tab = pd.concat([tab, t], ignore_index=True)
     TEAMS = list(key)
     rost = pd.DataFrame(st["rosters"] if st.get("rosters") else espn.rosters(TEAMS))   # fetched once, in the pipeline
     info = rost.drop_duplicates("id").set_index("id") if len(rost) else pd.DataFrame()
@@ -798,27 +825,32 @@ def _players(st, key, TM) -> pd.DataFrame:
         tab["pos"] = tab["pos"].fillna(tab["grp"].map({g: g for g in ("QB", "RB", "WR", "TE", "OL", "DL", "LB", "DB", "K", "P", "LS")}))
     tab["pos"] = tab["pos"].fillna(pd.Series(fb, index=tab.index))
     tab["team"] = tab["team_id"].map(key)
+    pos_of = tab.set_index("athlete_id")["pos"].to_dict()
     # defenders: EPA credited from the play text (defenders.py), this season, every team the player played for
-    dv = defenders.build(st["P"], box, offense=st.get("finals"))
-    cur = dv[dv["season"] == S].groupby("athlete_id")[["def_epa", "g"]].sum() if len(dv) else pd.DataFrame(columns=["def_epa", "g"])
+    dv = defenders.build(st["P"], box, offense=st.get("finals"), post=late)
+    def_prior = dv.attrs.get("prior", 0.0) if len(dv) else 0.0
     off_pos = {"QB", "RB", "FB", "WR", "TE", "K", "PK", "P", "LS", "OT", "G", "C", "OL", "T", "OG"}   # their tackles are on kicks
-    is_def = ~tab["pos"].isin(off_pos)
-    tab["def_g"] = tab["athlete_id"].map(cur["g"]).where(is_def)
-    tab["def_epa"] = tab["athlete_id"].map(cur["def_epa"]).where(is_def)
-    tab["def_val"] = defenders.rate(tab["def_epa"], tab["def_g"], dv.attrs.get("prior", 0.0)) if len(dv) else np.nan
-    tab["def_imp"] = defenders.impact(tab["def_val"], tab["pos"], tab["def_g"].fillna(0)) if len(dv) else np.nan
+    start, repl = def_prior, None
+    tabs[False] = tab
+    for k in parts:
+        t = tabs[k]
+        cur = dv[(dv["season"] == S) & (dv["post"] == k)].groupby("athlete_id")[["def_epa", "g"]].sum() if len(dv) else pd.DataFrame(columns=["def_epa", "g"])
+        pos = t["athlete_id"].map(pos_of)
+        is_def = ~pos.isin(off_pos)
+        t["def_g"] = t["athlete_id"].map(cur["g"]).where(is_def)
+        t["def_epa"] = t["athlete_id"].map(cur["def_epa"]).where(is_def)
+        if k:       # the postseason starts from his regular season, and is measured against its replacement level
+            start = t["athlete_id"].map(tab.set_index("athlete_id")["def_val"]).fillna(def_prior)
+        t["def_val"] = defenders.rate(t["def_epa"], t["def_g"], start) if len(dv) else np.nan
+        repl = repl or (defenders.replacement(t["def_val"], pos, t["def_g"].fillna(0)) if len(dv) else None)
+        t["def_imp"] = defenders.impact(t["def_val"], pos, t["def_g"], repl) if len(dv) else np.nan
     if not COLLEGE:
         tab = contracts.attach(tab, S)
-    wteam = W.set_index(["athlete_id", "season", "team_id"])["wpa"].to_dict() if W is not None else {}
-    wnow = W[W["season"] == S].groupby("athlete_id")["wpa"].sum().to_dict() if W is not None else {}
-    out = []
-    for r in tab.itertuples():
-        if r.team is None or (pd.isna(r.db_n) and pd.isna(r.tackles)):
-            continue
-        if COLLEGE and not (r.db_n > 0 or r.rush_n > 0 or r.tgt_n > 0 or (r.tackles or 0) >= 5 or (r.sacks or 0) > 0
-                            or (r.ints or 0) > 0 or (r.fga or 0) > 0 or (r.punts or 0) > 0):
-            continue    # thousands of college players with a tackle or two
-        d = {"id": r.athlete_id, "name": r.name, "team": r.team, "pos": r.pos, "g": int(r.g)}
+    wnow = {k: w[w["season"] == S].groupby("athlete_id")["wpa"].sum().to_dict() if w is not None else {} for k, w in W.items()}
+
+    def stats(r, k) -> dict:
+        """One season's stats, from a row of ``tabs[k]``."""
+        d = {"g": int(r.g)}
         for c in ("pass_cmp", "pass_att", "pass_yds", "pass_td", "pass_int", "sacked", "rush_att", "rush_yds", "rush_td",
                   "rec", "targets", "rec_yds", "rec_td", "fum_lost", "tackles", "sacks", "tfl", "ints", "pd", "qb_hits",
                   "def_td", "fgm", "fga", "xpm", "xpa", "punts", "punt_yds"):
@@ -832,81 +864,105 @@ def _players(st, key, TM) -> pd.DataFrame:
                 d[f"{role}_epa"] = _r(getattr(r, f"{role}_epa"), 2)
                 d[f"{role}_val"] = _r(getattr(r, f"{role}_val"), 3)
                 d[f"{role}_imp"] = _r(getattr(r, f"{role}_imp"), 2)
-        if r.athlete_id in wnow:       # wins above an average player, with every team this season
-            d["wpa"], d["snaps"] = _r(wnow[r.athlete_id], 3), int(r.snaps)
+        if r.athlete_id in wnow[k]:       # wins above an average player, with every team this season
+            d["wpa"], d["snaps"] = _r(wnow[k][r.athlete_id], 3), int(r.snaps)
         if r.def_g and not pd.isna(r.def_g) and r.def_g > 0:
             d["def_g"] = int(r.def_g)
             d["def_epa"] = _r(r.def_epa, 1)
             d["def_val"] = _r(r.def_val, 2)
             d["def_imp"] = _r(r.def_imp, 2)
+        return d
+    post = {r.athlete_id: stats(r, True) for r in tabs[True].itertuples()} if late else {}
+    out = []
+    for r in tab.itertuples():
+        if r.team is None or (pd.isna(r.db_n) and pd.isna(r.tackles)):
+            continue
+        if COLLEGE and not (r.db_n > 0 or r.rush_n > 0 or r.tgt_n > 0 or (r.tackles or 0) >= 5 or (r.sacks or 0) > 0
+                            or (r.ints or 0) > 0 or (r.fga or 0) > 0 or (r.punts or 0) > 0):
+            continue    # thousands of college players with a tackle or two
+        d = {"id": r.athlete_id, "name": r.name, "team": r.team, "pos": r.pos, **stats(r, False)}
         if not COLLEGE and not pd.isna(getattr(r, "apy", np.nan)):
             d["apy"] = _r(r.apy, 2)
             d["yrs"] = int(r.yrs)
             if not pd.isna(r.score):
                 d["k_score"] = int(round(r.score))
                 d["pay_rk"], d["imp_rk"], d["grp_n"] = int(r.pay_rk), int(r.imp_rk), int(r.grp_n)
+        if r.athlete_id in post:
+            d["post"] = post[r.athlete_id]
         out.append(d)
     write("players.json", {"season": S, "players": out})
     # careers: one file per team for the players on its roster now. Each season row carries Value and Impact (and
-    # WPA in the NFL) next to the box score, and each player a career line ("total")
-    car = players.career_table(box, rep)
-    if W is not None:
-        car = _add_unlisted(car, W, ["athlete_id", "season", "team_id"])
-    pos_of = tab.set_index("athlete_id")["pos"].to_dict()
+    # WPA in the NFL) next to the box score, and each player a career line ("total"). The postseason has its own rows
+    # and line ("post" and "post_total")
     if len(info):
         pos_of.update(info["pos"].dropna().to_dict())
-    def_prior = dv.attrs.get("prior", 0.0) if len(dv) else 0.0
     if len(dv):
         # Impact by season, against that season's replacement level at the player's position now
-        dv = dv.assign(def_imp=pd.concat([defenders.impact(d["def_val"], d["athlete_id"].map(pos_of), d["g"])
-                                          for _, d in dv.groupby("season")]))
-        car = car.merge(dv[["athlete_id", "season", "team_id", "def_epa", "def_val", "def_imp", "g"]].rename(columns={"g": "def_g"}),
-                        on=["athlete_id", "season", "team_id"], how="left")
-    car["team"] = car["team_id"].map(key)
+        dpos = dv["athlete_id"].map(pos_of)
+        repl = {s: defenders.replacement(d["def_val"], dpos[d.index], d["g"]) for s, d in dv[~dv["post"]].groupby("season")}
+        dv = dv.assign(def_imp=pd.concat([defenders.impact(d["def_val"], dpos[d.index], d["g"], repl[s]) for s, d in dv.groupby("season")]))
+    cars, by_athlete, wteam = {}, {}, {}
+    for k in parts:
+        car = players.career_table(boxes[k], reps[k])
+        if W[k] is not None:
+            car = _add_unlisted(car, W[k], ["athlete_id", "season", "team_id"])
+        if len(dv):
+            car = car.merge(dv.loc[dv["post"] == k, ["athlete_id", "season", "team_id", "def_epa", "def_val", "def_imp", "g"]].rename(
+                columns={"g": "def_g"}), on=["athlete_id", "season", "team_id"], how="left")
+        car["team"] = car["team_id"].map(key)
+        cars[k], by_athlete[k] = car, {a: d.sort_values("season") for a, d in car.groupby("athlete_id")}
+        wteam[k] = W[k].set_index(["athlete_id", "season", "team_id"])["wpa"].to_dict() if W[k] is not None else {}
     nm = box.drop_duplicates("athlete_id", keep="last").set_index("athlete_id")["name"].to_dict()
-    if W is not None:
-        nm = {**dict(zip(W["athlete_id"], W["name"])), **nm}
-    by_athlete = {a: d.sort_values("season") for a, d in car.groupby("athlete_id")}
-    known = set(car["athlete_id"]) | set(tab["athlete_id"])
+    if Wall is not None:
+        nm = {**dict(zip(Wall["athlete_id"], Wall["name"])), **nm}
+    first = first.to_dict()
+
+    def career(aid, k) -> list[dict]:
+        """A player's season rows, one for each team he played for."""
+        rr = []
+        for x in by_athlete[k].get(aid, cars[k].iloc[:0]).itertuples():
+            row = {"season": int(x.season), "team": x.team, "g": int(x.g)}
+            for col in ("pass_cmp", "pass_att", "pass_yds", "pass_td", "pass_int", "sacked", "rush_att", "rush_yds", "rush_td",
+                        "rec", "targets", "rec_yds", "rec_td", "tackles", "sacks", "tfl", "ints", "pd", "fgm", "fga"):
+                v = getattr(x, col)
+                if v is not None and not pd.isna(v) and v != 0:
+                    row[col] = _r(v, 1)
+            for role in ("db", "rush", "tgt"):
+                n = getattr(x, f"{role}_n", None)
+                if n is not None and not pd.isna(n) and n > 0:
+                    rel = getattr(x, f"{role}_epa_rel")
+                    val, imp = players.value_impact(n, rel, x.g, role, first.get((role, x.season, aid)) if k else None)
+                    row.update({f"{role}_n": int(n), f"{role}_val": _r(val, 3), f"{role}_imp": _r(imp, 2),
+                                f"_rel_{role}": float(rel)})
+            w = wteam[k].get((aid, int(x.season), x.team_id))
+            if w is not None:
+                row["wpa"], row["snaps"] = _r(w, 3), int(x.snaps)
+            dg = getattr(x, "def_g", None)
+            if dg is not None and not pd.isna(dg) and dg > 0 and pos_of.get(aid) not in off_pos:
+                row.update({"def_g": int(dg), "def_epa": _r(x.def_epa, 1), "def_val": _r(x.def_val, 2),
+                            "_def_epa": float(x.def_epa), "_def_val": float(x.def_val)})
+                if not pd.isna(x.def_imp):
+                    row["def_imp"], row["_def_imp"] = _r(x.def_imp, 2), float(x.def_imp)
+            rr.append(row)
+        return rr
+    known = set(tab["athlete_id"]).union(*(c["athlete_id"] for c in cars.values()))
+    show = lambda rows: [{k: v for k, v in r.items() if not k.startswith("_")} for r in rows]  # noqa: E731
     for t in TEAMS:
         ids = set(rost[rost["team_id"] == t]["id"]) if len(rost) else set(tab[tab["team_id"] == t]["athlete_id"])
         ids &= known
         res = {}
         for aid in ids:
-            c = by_athlete.get(aid, car.iloc[:0])
-            rr = []
-            for x in c.itertuples():
-                row = {"season": int(x.season), "team": x.team, "g": int(x.g)}
-                for col in ("pass_cmp", "pass_att", "pass_yds", "pass_td", "pass_int", "sacked", "rush_att", "rush_yds", "rush_td",
-                            "rec", "targets", "rec_yds", "rec_td", "tackles", "sacks", "tfl", "ints", "pd", "fgm", "fga"):
-                    v = getattr(x, col)
-                    if v is not None and not pd.isna(v) and v != 0:
-                        row[col] = _r(v, 1)
-                for role in ("db", "rush", "tgt"):
-                    n = getattr(x, f"{role}_n", None)
-                    if n is not None and not pd.isna(n) and n > 0:
-                        rel = getattr(x, f"{role}_epa_rel")
-                        val, imp = players.value_impact(n, rel, x.g, role)
-                        row.update({f"{role}_n": int(n), f"{role}_val": _r(val, 3), f"{role}_imp": _r(imp, 2),
-                                    f"_rel_{role}": float(rel)})
-                w = wteam.get((aid, int(x.season), x.team_id))
-                if w is not None:
-                    row["wpa"], row["snaps"] = _r(w, 3), int(x.snaps)
-                dg = getattr(x, "def_g", None)
-                if dg is not None and not pd.isna(dg) and dg > 0 and pos_of.get(aid) not in off_pos:
-                    row.update({"def_g": int(dg), "def_epa": _r(x.def_epa, 1), "def_val": _r(x.def_val, 2),
-                                "_def_epa": float(x.def_epa), "_def_val": float(x.def_val)})
-                    if not pd.isna(x.def_imp):
-                        row["def_imp"], row["_def_imp"] = _r(x.def_imp, 2), float(x.def_imp)
-                rr.append(row)
+            rr = career(aid, False)
             total = _career_total(rr, def_prior) if rr else None
             i = info.loc[aid].to_dict() if len(info) and aid in info.index else {}
             res[aid] = {"name": i.get("name") or nm.get(aid), "pos": i.get("pos"), "jersey": i.get("jersey"), "age": i.get("age"),
                         "exp": i.get("exp"), "height": i.get("height"), "weight": i.get("weight"), "college": i.get("college"),
-                        "headshot": i.get("headshot"), "status": i.get("status"),
-                        "career": [{k: v for k, v in r.items() if not k.startswith("_")} for r in rr], "total": total}
+                        "headshot": i.get("headshot"), "status": i.get("status"), "career": show(rr), "total": total}
+            pr = career(aid, True) if late else []
+            if pr:
+                res[aid].update({"post": show(pr), "post_total": _career_total(pr, def_prior, total)})
         write(f"players/{slug(key[t])}.json", {"team": key[t], "players": res})
-    return pd.DataFrame(out)
+    return pd.DataFrame(out).drop(columns="post", errors="ignore")      # team pages show the regular season
 
 
 def _teams(st, key, TM, rows, results, upcoming, PH, pl, sty):
