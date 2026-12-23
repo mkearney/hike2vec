@@ -257,7 +257,7 @@ def parse_game(js: dict, rosters: dict[str, Roster]) -> tuple[dict, pd.DataFrame
     # A dozen NFL games (2011 to 2013) read like college text: "Peyton Manning pass complete to Demaryius Thomas". Four
     # others tell every play both ways, and those keep the names from the short version so no play counts twice.
     spelled_out = not COLLEGE and not any(RE_SHORT.search(p.get("text") or "") for p in js.get("plays", []))
-    for i, p in enumerate(js.get("plays", [])):
+    for i, p in enumerate(fix_order(js.get("plays", []))):
         typ = str(p.get("type"))
         s, e = p.get("s") or [None] * 4, p.get("e") or [None] * 4
         hs, as_ = p.get("hs"), p.get("as")
@@ -351,6 +351,26 @@ def parse_game(js: dict, rosters: dict[str, Roster]) -> tuple[dict, pd.DataFrame
             return (R.find if re.match(NAME_INITIAL, nm) else R.find_full)(nm)
         plays = add_details(plays, {h["id"]: h, a["id"]: a}, find)
     return game, plays, box
+
+
+def fix_order(plays: list[dict]) -> list[dict]:
+    """Put a score that's listed too early back in place.
+
+    ESPN splits a few drives a season in two and lists the touchdown or field goal ahead of the second half. The score
+    jumps on that row, falls back for the plays that led to it (most have more time on the clock), and jumps again at the
+    kickoff. The row moves to just before the score comes back.
+    """
+    plays = list(plays)
+    for i in range(len(plays) - 3, -1, -1):
+        p = plays[i]
+        if not p.get("score") or p.get("hs") is None or p.get("as") is None:
+            continue
+        back = next((j for j in range(i + 1, min(i + 40, len(plays)))
+                     if (plays[j].get("hs") or 0) >= p["hs"] and (plays[j].get("as") or 0) >= p["as"]), i)
+        early = [x.get("q") == p.get("q") and _clock(x.get("clk")) > _clock(p.get("clk")) for x in plays[i + 1:back]]
+        if 2 * sum(early) > len(early):
+            plays.insert(back - 1, plays.pop(i))
+    return plays
 
 
 def fix_punt_spots(plays: pd.DataFrame, home_id: str) -> pd.DataFrame:

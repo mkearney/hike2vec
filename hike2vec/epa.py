@@ -42,21 +42,40 @@ def _X(down, togo, yl, hsec) -> np.ndarray:
                             np.log1p(togo)])
 
 
-def _to_scoring_rows(pts: np.ndarray, p: pd.DataFrame, is_try: np.ndarray) -> np.ndarray:
-    """Move points that land on a row ESPN doesn't mark as a scoring play to a scoring play with none, up to two
-    rows away in the same half. In older games the running score often changes a row early or late (on the play
-    before a touchdown, or on the try after it), which credits the wrong play."""
-    pts = pts.copy()
-    sc = p["scoring"].fillna(False).to_numpy(bool)
-    ev, hf = p["event_id"].to_numpy(), p["half"].to_numpy()
-    n = len(pts)
-    for i in np.flatnonzero((pts != 0) & ~sc & ~(is_try & (np.abs(pts) <= 2))):
-        for k in (1, -1, 2, -2):
-            j = i + k
-            if 0 <= j < n and ev[j] == ev[i] and hf[j] == hf[i] and sc[j] and pts[j] == 0:
-                pts[j], pts[i] = pts[i], 0.0
-                break
-    return pts
+def _steady(v: np.ndarray, w: np.ndarray) -> np.ndarray:
+    """One side's score after every row of a game. The feed's readings can jump ahead, drop to zero, or fall behind, for a
+    row or a long stretch. A real score never goes down, so this keeps the readings that never do and that carry the
+    most weight ``w`` together (the later ones win a tie), and carries each one forward."""
+    best, back = {}, np.full(len(v), -1)
+    for i, x in enumerate(v):
+        got, at = max((b for u, b in best.items() if u <= x), default=(0.0, -1))
+        back[i], best[x] = at, (got + w[i], i)
+    i, out = max(best.values())[1], np.full(len(v), np.nan)
+    while i >= 0:
+        out[i], i = v[i], back[i]
+    return pd.Series(out).ffill().fillna(0.0).to_numpy()
+
+
+def _to_scoring_rows(d: np.ndarray, p: pd.DataFrame, is_try: np.ndarray) -> np.ndarray:
+    """``d`` is what each side (home, away) scored on every row. The feed can post points well before the scoring play, or
+    late, on the try or the kickoff. So points on a row ESPN doesn't mark as a scoring play move to the nearest one they
+    fit in the same half: one with no points yet (or only its extra point), a field goal for three and a touchdown for
+    more, and a passing or rushing touchdown only for the offense. Three points also fit a touchdown with four, which
+    follows a field goal that didn't count."""
+    d = d.copy()
+    sc = p["scoring"].fillna(False).to_numpy(bool) & ~is_try
+    fg = p["text"].fillna("").str.contains("field goal", case=False).to_numpy()
+    td, home = p["type"].isin(["67", "68"]).to_numpy(), p["is_home"].to_numpy() == 1
+    half = (~p[["event_id", "half"]].duplicated()).cumsum().to_numpy()
+    for i, side in zip(*np.nonzero((d >= 3) & ~sc[:, None])):
+        n = d[i, side]
+        a, b = np.searchsorted(half, [half[i], half[i] + 1])
+        fits = (d[a:b].max(axis=1) <= 2) & (fg[a:b] == (n < 6)) & (~td[a:b] | (home[a:b] == (side == 0)))
+        near = a + np.flatnonzero(sc[a:b] & (fits | ((n == 3) & (d[a:b, side] == 4))))
+        if len(near):
+            j = min(near, key=lambda j: (abs(j - i), j < i))
+            d[j, side], d[i, side] = d[j, side] + n, 0.0
+    return d
 
 
 def prepare(plays: pd.DataFrame, games: pd.DataFrame) -> pd.DataFrame:
@@ -67,33 +86,33 @@ def prepare(plays: pd.DataFrame, games: pd.DataFrame) -> pd.DataFrame:
     p["half"] = _half(p["q"].fillna(1))
     p["hsec"] = half_secs(p["q"].fillna(1), p["clock"].fillna(0))
     p["is_home"] = (p["off"] == p["home_id"]).astype(float)
-    # ESPN's running score has blips in older games (a field goal shown for one play, then gone). Scores never go
-    # down, so each side's score is cleaned to its suffix minimum, then its running maximum. The suffix minimum can't
-    # survive a blip the other way: one timeout row showing 0-0 late in a game would wipe out every score before it
-    # (10 games in 2026). So a 0-0 on a row that isn't a play, between two real scores, is treated as missing first.
-    ev_s = p["event_id"]
-    hs, as_ = p["hs"].astype(float), p["as"].astype(float)
-    zero = (hs == 0) & (as_ == 0)
-    before_h, before_a = hs.mask(zero).groupby(ev_s).ffill(), as_.mask(zero).groupby(ev_s).ffill()
-    after_h, after_a = hs.mask(zero).groupby(ev_s).bfill(), as_.mask(zero).groupby(ev_s).bfill()
-    blip = (zero & p["kind"].eq("other") & (before_h.fillna(0) + before_a.fillna(0) > 0)
-            & (after_h >= before_h) & (after_a >= before_a))
-    for side, s in (("hs", hs), ("as", as_)):
-        s = s.mask(blip).groupby(ev_s).ffill()
-        s = s[::-1].groupby(ev_s[::-1]).cummin()[::-1]
-        p[side + "_c"] = s.groupby(ev_s).cummax()
-    d_h = p.groupby("event_id")["hs_c"].diff().fillna(p["hs_c"]).to_numpy(float)
-    d_a = p.groupby("event_id")["as_c"].diff().fillna(p["as_c"]).to_numpy(float)
-    pts_home = d_h - d_a
-    # touchdowns count 7 whether or not ESPN folds the extra point into the same row; the try itself counts 0
     low = p["text"].fillna("").str.lower()
-    is_try = (p["type"].isin(["61", "62", "15", "16"]) | low.str.contains("extra point|two-point|conversion attempt")
-              ) & ~low.str.contains("touchdown|yd rush|yard rush| pass from|yrd")
-    pts_home = np.where(is_try.to_numpy() & (np.abs(pts_home) <= 2), 0.0, pts_home)
+    is_try = ((p["type"].isin(["61", "62", "15", "16"]) | low.str.contains("extra point|two-point|conversion attempt"))
+              & ~low.str.contains(r"touchdown| pass from|yrd|\d (?:yds?|yards?) ")).to_numpy()
+    # what each side scored on every row, from ESPN's running score. Its readings on scoring plays are the most reliable, and
+    # the ones on timeouts are the least, except at the end of the game.
+    first = ~p["event_id"].duplicated().to_numpy()
+    start = np.append(np.flatnonzero(first), len(p))
+    w = np.where(p["kind"] == "other", 0.5, 1.0)
+    w[start[1:] - 1] = 1.0
     if "scoring" in p:
-        pts_home = _to_scoring_rows(pts_home, p, is_try.to_numpy())
+        w[p["scoring"].fillna(False).to_numpy(bool)] = 3.0
+    d = np.zeros((len(p), 2))
+    for k, side in enumerate(("hs", "as")):
+        s = p[side].astype(float).groupby(p["event_id"]).ffill().fillna(0.0).to_numpy(copy=True)
+        fell = np.flatnonzero((np.diff(s, prepend=0.0) < 0) & ~first)
+        for g in np.unique(np.searchsorted(start, fell, side="right")):
+            a, b = start[g - 1], start[g]
+            s[a:b] = _steady(s[a:b], w[a:b])
+        d[:, k] = np.where(first, s, np.diff(s, prepend=0.0))
+    if "scoring" in p:
+        d = _to_scoring_rows(d, p, is_try)
+    p["dh"], p["da"] = d[:, 0], d[:, 1]
+    p["hs_c"], p["as_c"] = p.groupby("event_id")["dh"].cumsum(), p.groupby("event_id")["da"].cumsum()
+    # touchdowns count 7 whether or not ESPN folds the extra point into the same row; the try itself counts 0
+    pts_home = d[:, 0] - d[:, 1]
+    pts_home = np.where(is_try & (np.abs(pts_home) <= 2), 0.0, pts_home)
     pts_home = np.where(np.abs(pts_home) >= 6, 7.0 * np.sign(pts_home), pts_home)
-    p["dh"], p["da"] = d_h, d_a
     # next score in the same half, from the home team's view, then flipped to each play's offense
     nxt = np.zeros(len(p))
     ev = p["event_id"].to_numpy()

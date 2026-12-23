@@ -1,7 +1,7 @@
 # Win probability added for every player
 
-Written 2026-12-22. The numbers were redone the next day, after two fixes: how players are named, and how much a
-quarterback gets for his own runs (both below).
+Written 2026-12-22. The numbers were redone the next day, after three fixes: how players are named, which play a score
+lands on, and how much a quarterback gets for his own runs (all below).
 `hike2vec/wpa.py` gives every NFL player one number: how many wins his plays and snaps were worth in a season, compared
 with an average player at his position. It replaced three numbers on the site: qbWPA, receiving WPA, and the steadied
 rate. The tests are in `research/wpa/`. `research/qbwpa.md` and `research/player_wpa.md` cover the earlier versions.
@@ -65,11 +65,11 @@ the right players.
 
 | Version | Share of next season explained |
 |---|---|
-| Games start from the real pregame forecast | 2.8 percent |
+| Games start from the real pregame forecast | 2.9 percent |
 | Nothing pulled toward average | 4.1 percent |
-| Pulled toward average, without the second regression | 4.3 percent |
-| No opponent adjustment | 4.6 percent |
-| On the site | 4.6 percent |
+| Pulled toward average, without the second regression | 4.2 percent |
+| No opponent adjustment | 4.5 percent |
+| On the site | 4.5 percent |
 
 The even start matters most. It also wins when the target is expected points, which don't depend on the forecast at
 all (5.1 percent against 3.3 for 2014 to 2020, and 5.3 against 3.8 since 2021).
@@ -78,8 +78,8 @@ The opponent adjustment does nothing for next season. It stays because it helps 
 random half of a season's games and results from the other half, it raises the share explained from 6.1 percent to 6.5.
 
 The sizes are about right too. A one-point difference in the summed rates should mean a one-point difference in
-results. By position, it means 0.90 for quarterbacks, 0.73 for runners and receivers, 1.28 for linemen, 1.00 for
-the front seven, and 0.73 for defensive backs, all within the error bars. That's how the numbers of average plays above
+results. By position, it means 0.91 for quarterbacks, 0.74 for runners and receivers, 1.23 for linemen, 1.03 for
+the front seven, and 0.65 for defensive backs, all within the error bars. That's how the numbers of average plays above
 were picked. With one setting for all of offense, linemen came out at 0.53, so they were getting too much credit.
 
 The shares came from the same kind of test. Regressing next season's results on each kind of play gave the
@@ -100,13 +100,13 @@ probability and then in expected points, with standard errors.
 
 | Play | By win probability | By expected points | Old share | New share |
 |---|---|---|---|---|
-| Pass | .49 (.10) | .49 (.09) | 1/2 | 1/2 |
-| Sack | .88 (.32) | .93 (.29) | 3/4 | 3/4 |
-| His scrambles and runs | 1.21 (.36) | 1.50 (.40) | 1/2 | 3/4 |
+| Pass | .47 (.10) | .49 (.09) | 1/2 | 1/2 |
+| Sack | .83 (.31) | .93 (.28) | 3/4 | 3/4 |
+| His scrambles and runs | 1.26 (.35) | 1.60 (.40) | 1/2 | 3/4 |
 
 Passes and sacks came out close to where they were. His own runs are worth more than half, and maybe all of it. ESPN's
 Total QBR, which splits credit using film, agrees. With half of his runs, a quarterback who ran more came out lower here
-than there: 0.20 points of QBR for each extra run in 100 snaps (0.08). With three quarters, it's 0.03.
+than there: 0.22 points of QBR for each extra run in 100 snaps (0.08). With three quarters, it's 0.06.
 
 He gets three quarters because that's his share of a sack. Either way he kept the ball, and the rest is the line's. All
 of it fits about as well. Next season's results can't tell these apart (4.59 percent explained with half, 4.57 with
@@ -115,8 +115,8 @@ three quarters, and 4.55 with all of it).
 Quarterback seasons moved by 0.04 wins on average. Jalen Hurts' 2022 gained the most, 0.32 wins with the playoffs.
 Matt Ryan's 2015 lost the most, 0.14.
 
-He still gets nothing for handoffs. They do go a little better with a quarterback who runs: 0.0025 EPA for each extra
-designed run in 100 snaps (0.0010). But that's from teams that changed quarterbacks, and without Taysom Hill's Saints,
+He still gets nothing for handoffs. They do go a little better with a quarterback who runs: 0.0023 EPA for each extra
+designed run in 100 snaps (0.0011). But that's from teams that changed quarterbacks, and without Taysom Hill's Saints,
 it's gone.
 
 ## Names in the play text
@@ -133,11 +133,28 @@ percent of receivers' seasons match the box score within one target, up from 67 
 moved by 0.03 wins. The biggest drop was Jameis Winston's 2019, which lost 0.4 wins. Seven of that year's
 interceptions went back for touchdowns, and none had counted. The next-season test above came out about the same.
 
+## Scores on the wrong play
+
+What a play is worth depends on the score before and after it, and the feed's running score is often a little off. Of the
+17,700 or so touchdowns since 2013, about 300 had their points on another play, nearly half of them in 2013. Most were
+posted a play or two early. The play before the touchdown got the credit, and the touchdown itself counted as a small
+loss. Sixteen games also had the wrong score for ten or more plays, because one low reading wiped out the points before
+it. And about 50 scores were listed ahead of the plays that led to them.
+
+`hike2vec/epa.py` now keeps the readings that never go down and trusts the ones on scoring plays most. Points left on
+any other play move to the scoring play they fit. `fix_order` in `hike2vec/parse.py` puts the early rows back in order.
+Every touchdown by an offense since 2013 is now on its own play. The live game page does the same cleanup in
+`docs/assets/js/live.js`.
+
+The average quarterback season moved by 0.015 wins, and by 0.06 in 2013. Matthew Stafford's 2013 lost the most, 0.4
+wins. The scores feed the expected points and win probability models too, so both were refit. That moved seasons by
+about 0.02 more.
+
 ## What it can't do
 
 It can't always tell a player from his team. A player's rate correlates with his credit per
 play the next season at 0.35 on offense and 0.25 on defense (300 or more average plays in both seasons). For players
-who changed teams, it's 0.12 on defense and 0.02 on offense. Some of an offensive player's number belongs to the offense
+who changed teams, it's 0.12 on defense and 0.03 on offense. Some of an offensive player's number belongs to the offense
 he's in, and no split of the credit fixes that with the data that's public.
 
 Linemen show it most. Snap counts say who played in a game, not on which play, and starting lines play nearly every
@@ -155,17 +172,17 @@ This is from 13 finished seasons plus 2026 through December 21 (Week 15), playof
 
 | Position | Since 2013 | This season |
 |---|---|---|
-| Quarterback | Patrick Mahomes +16.2, Tom Brady +10.6, Josh Allen +10.5 | Josh Allen +1.43, Brock Purdy +1.33, Joe Burrow +0.91 |
-| Running back | Christian McCaffrey +1.7, Kyle Juszczyk +1.2, Kareem Hunt +1.0 | Chuba Hubbard +0.45, Jahmyr Gibbs +0.40, Christian McCaffrey +0.38 |
-| Receiver | Tyreek Hill +2.5, Julian Edelman +1.8, A.J. Brown +1.7 | Tee Higgins +0.29, Rome Odunze +0.28, Jaxon Smith-Njigba +0.24 |
-| Tight end | Travis Kelce +3.8, Rob Gronkowski +2.1, George Kittle +1.5 | Sam LaPorta +0.24, Brock Bowers +0.22 |
+| Quarterback | Patrick Mahomes +15.9, Josh Allen +10.6, Tom Brady +10.5 | Josh Allen +1.41, Brock Purdy +1.33, Caleb Williams +0.92 |
+| Running back | Christian McCaffrey +1.6, Kyle Juszczyk +1.2, Kareem Hunt +1.0 | Chuba Hubbard +0.43, Jahmyr Gibbs +0.40, Christian McCaffrey +0.37 |
+| Receiver | Tyreek Hill +2.4, Julian Edelman +1.7, A.J. Brown +1.6 | Tee Higgins +0.28, Rome Odunze +0.28, Jaxon Smith-Njigba +0.25 |
+| Tight end | Travis Kelce +3.8, Rob Gronkowski +2.2, George Kittle +1.5 | Sam LaPorta +0.24, Brock Bowers +0.20 |
 | Offensive line | Joe Thuney +1.6, Andrew Wylie +1.0, Trey Smith +0.9 | Connor Colby +0.16, Jake Brendel +0.16, Christian Mahogany +0.15 |
-| Defensive line | Aaron Donald +2.4, Danielle Hunter +2.1, Myles Garrett +1.7 | Jalen Redmond +0.29, David Bailey +0.23 |
-| Linebacker | T.J. Watt +2.9, Khalil Mack +1.5, Von Miller +1.4 | Carson Schwesinger +0.31, Dallas Turner +0.24, T.J. Watt +0.21 |
-| Defensive back | Harrison Smith +1.5, Malcolm Jenkins +1.2, Marcus Peters +1.1 | Byron Murphy +0.24, Dillon Thieneman +0.21 |
-| Kicker | Justin Tucker +0.9, Chris Boswell +0.9 | Evan McPherson +0.15, Matt Gay +0.14 |
+| Defensive line | Aaron Donald +2.4, Danielle Hunter +2.0, Myles Garrett +1.6 | Jalen Redmond +0.29, David Bailey +0.24 |
+| Linebacker | T.J. Watt +2.9, Khalil Mack +1.6, Von Miller +1.4 | Carson Schwesinger +0.27, Dallas Turner +0.25, T.J. Watt +0.21 |
+| Defensive back | Harrison Smith +1.5, Malcolm Jenkins +1.2, Marcus Peters +1.1 | Byron Murphy +0.23, Dillon Thieneman +0.21 |
+| Kicker | Justin Tucker +1.0, Chris Boswell +0.9 | Evan McPherson +0.14, Will Reichard +0.14 |
 
-The best season is Mahomes in 2022: +3.31 wins with the playoffs, and +2.57 without them. The totals are much smaller
+The best season is Mahomes in 2022: +3.27 wins with the playoffs, and +2.53 without them. The totals are much smaller
 than qbWPA's were. A pass used to count in full for both the passer and the receiver, zero wasn't average, and nothing
 was pulled toward average.
 

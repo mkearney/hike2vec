@@ -118,35 +118,45 @@ function fixPuntSpots(plays, homeId) {
   if (mirrored > straight) for (const p of punts) p.s.yl = 100 - p.s.yl;
 }
 
-// The running score after each play, as rhs_c and ras_c. The feed's score has blips, so each side's score is its suffix
-// minimum (a score shown and then taken back didn't count), then its running maximum. A blip the other way breaks the
-// suffix minimum: a timeout row that reads 0-0 in the middle of a game would wipe out every score before it. So, as in
-// hike2vec/epa.py, a 0-0 on a row that isn't a play is skipped when it comes after a real score and the next reading
-// is at least as high. When the row is the feed's last, the score in the game's header is the next reading.
-// now: {rhs, ras}, that header score.
+// The try after a touchdown on a row of its own (some touchdown rows tell the try too).
+const isTry = (p) => (["61", "62", "15", "16"].includes(p.type) || /extra point|two-point|conversion attempt/.test(p.low))
+  && !/touchdown| pass from|yrd|\d (?:yds?|yards?) /.test(p.low);
+
+// The running score after each play, as rhs_c and ras_c, cleaned the way hike2vec/epa.py does it (_steady, then
+// _to_scoring_rows). The feed's score can jump ahead, drop to zero, or fall behind. A real score never goes down, so each
+// side keeps the readings that never do and that carry the most weight together (scoring plays count most, timeouts
+// least, and later ones win a tie). Points on a row that isn't a scoring play then move to the nearest one they fit.
+// now: {rhs, ras, home}, the score in the game's header, which counts as the last reading, and the home team's id.
 function cleanScores(plays, now) {
-  const n = plays.length, num = (v) => (isNum(v) ? +v : null);
-  const zero = plays.map((p) => num(p.rhs) === 0 && num(p.ras) === 0);
-  const blip = new Array(n).fill(false);
-  const after = { rhs: num(now.rhs), ras: num(now.ras) };    // the next nonzero reading, walking back from the end
-  const nextOf = new Array(n);
-  for (let i = n - 1; i >= 0; i--) {
-    nextOf[i] = { ...after };
-    if (!zero[i]) for (const k of ["rhs", "ras"]) if (num(plays[i][k]) !== null) after[k] = num(plays[i][k]);
-  }
-  const before = { rhs: 0, ras: 0 };                          // the last nonzero reading
-  for (let i = 0; i < n; i++) {
-    const p = plays[i], a = nextOf[i];
-    if (zero[i]) {
-      blip[i] = p.kind === "other" && before.rhs + before.ras > 0 && a.rhs !== null && a.ras !== null && a.rhs >= before.rhs && a.ras >= before.ras;
-    } else for (const k of ["rhs", "ras"]) if (num(p[k]) !== null) before[k] = num(p[k]);
-  }
-  for (const k of ["rhs", "ras"]) {
-    let lo = Infinity;
-    for (let i = n - 1; i >= 0; i--) { const v = blip[i] ? null : num(plays[i][k]); if (v !== null) lo = Math.min(lo, v); plays[i][k + "_c"] = lo === Infinity ? null : lo; }
-    let hi = 0;
-    for (const p of plays) { hi = Math.max(hi, p[k + "_c"] ?? 0); p[k + "_c"] = hi; }
-  }
+  const n = plays.length, num = (v) => (isNum(v) ? +v : null), half = (p) => (p.q <= 2 ? 1 : p.q <= 4 ? 2 : 3);
+  const weight = (p) => (!p ? 1 : p.scoring ? 3 : p.kind === "other" ? 0.5 : 1);   // no play: the header
+  const pts = ["rhs", "ras"].map((k) => {
+    const v = [...plays.map((p) => num(p[k])), num(now[k])], best = new Map(), back = [], out = [];
+    v.forEach((x, i) => {
+      if (x === null) return;
+      let got = 0, at = -1;
+      for (const [u, b] of best) if (u <= x && (b.w > got || (b.w === got && b.i > at))) { got = b.w; at = b.i; }
+      back[i] = at;
+      best.set(x, { w: got + weight(plays[i]), i });
+    });
+    let i = [...best.values()].reduce((m, b) => (b.w > m.w || (b.w === m.w && b.i > m.i) ? b : m), { w: 0, i: -1 }).i;
+    for (; i >= 0; i = back[i]) out[i] = v[i];
+    let s = 0;
+    return plays.map((p, j) => { const was = s; s = out[j] ?? s; return s - was; });
+  });
+  const scored = plays.map((p) => p.scoring && !isTry(p));
+  plays.forEach((p, i) => pts.forEach((d, side) => {
+    if (d[i] < 3 || scored[i]) return;
+    const fits = (x, j) => Math.max(pts[0][j], pts[1][j]) <= 2 && /field goal/.test(x.low) === d[i] < 6
+      && (!["67", "68"].includes(x.type) || (x.s.team === now.home) === (side === 0));
+    let to = -1;
+    plays.forEach((x, j) => {
+      if (scored[j] && half(x) === half(p) && (fits(x, j) || (d[i] === 3 && d[j] === 4)) && (to < 0 || Math.abs(j - i) <= Math.abs(to - i))) to = j;
+    });
+    if (to >= 0) { d[to] += d[i]; d[i] = 0; }
+  }));
+  let h = 0, a = 0;
+  plays.forEach((p, i) => { p.rhs_c = h += pts[0][i]; p.ras_c = a += pts[1][i]; });
 }
 
 // The feed's summary of one game -> everything the page shows. pg: the pregame forecast from games.json, if any.
@@ -191,7 +201,7 @@ function readGame(js, pg) {
     }
   }
   fixPuntSpots(G.plays, home.id);
-  cleanScores(G.plays, { rhs: home.score, ras: away.score });
+  cleanScores(G.plays, { rhs: home.score, ras: away.score, home: home.id });
   let hs = 0, as = 0;
   G.plays.forEach((p) => { p.hs0 = hs; p.as0 = as; hs = p.rhs_c; as = p.ras_c; p.hs1 = hs; p.as1 = as; });
   if (state === "post") { G.final = { hs: home.score, as: away.score }; }
@@ -241,8 +251,7 @@ function liveModelPass(G) {
     }
     // points the offense scored on the play, as for EPA in hike2vec/epa.py: a touchdown counts 7, the try 0
     let ph = dh - da;
-    const isTry = (["61", "62", "15", "16"].includes(p.type) || /extra point|two-point|conversion attempt/.test(p.low)) && !/touchdown|yd rush|yard rush| pass from|yrd/.test(p.low);
-    if (isTry && Math.abs(ph) <= 2) ph = 0;
+    if (isTry(p) && Math.abs(ph) <= 2) ph = 0;
     if (Math.abs(ph) >= 6) ph = 7 * Math.sign(ph);
     p.ptsOff = p.off ? (p.off === home.id ? ph : -ph) : 0;
   });

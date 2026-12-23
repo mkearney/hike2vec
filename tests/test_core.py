@@ -159,6 +159,54 @@ def test_points_move_to_the_scoring_play():
     assert list(p["pts_off"]) == [0, 0, 7, 0]
 
 
+# The feed's running score going wrong, as (type, offense, scoring play, home, away, text) for each row.
+MESSY = {
+    # a touchdown posted two plays early, on both sides of a low reading
+    "early": [("5", "H", 0, 0, 0, ""), ("5", "H", 0, 7, 0, ""), ("5", "H", 0, 0, 0, ""), ("67", "H", 1, 6, 0, "Pass for 8 yards, TOUCHDOWN."),
+              ("61", "H", 1, 7, 0, "Extra point is GOOD"), ("5", "A", 0, 7, 0, ""), ("5", "A", 0, 7, 0, "")],
+    # the score falls back for most of a drive, and a kickoff after the touchdown still has the old one
+    "low": [("67", "A", 1, 0, 7, "Pass for 9 yards, TOUCHDOWN."), ("5", "H", 0, 0, 7, ""), ("5", "H", 0, 0, 0, ""), ("5", "H", 0, 0, 0, ""),
+            ("68", "H", 1, 7, 7, "Run for 1 yard, TOUCHDOWN."), ("53", "H", 0, 0, 7, "Kickoff"), ("5", "A", 0, 7, 7, ""), ("5", "A", 0, 7, 7, "")],
+    # a field goal and the next touchdown both posted at once: three points to the field goal and seven to the touchdown,
+    # which is the offense's, so the other team's touchdown between them doesn't get them
+    "both": [("5", "H", 0, 3, 0, ""), ("59", "H", 1, 3, 0, "38 Yd Field Goal"), ("5", "A", 0, 10, 0, ""), ("67", "A", 1, 10, 7, "5 Yd pass"),
+             ("5", "H", 0, 10, 7, ""), ("68", "H", 1, 10, 7, "4 Yd Run"), ("5", "A", 0, 10, 7, "")],
+    # a touchdown whose text tells the failed try is still a touchdown
+    "try": [("68", "H", 1, 6, 0, "Tyler Huntley 1 Yd Run (Two-Point Pass Conversion Failed)"), ("5", "A", 0, 6, 0, ""), ("20", "H", 1, 6, 2, "SAFETY")],
+    # three points for a field goal that a penalty wiped out, then four more for the touchdown
+    "nullified": [("8", "H", 0, 3, 0, "20 yard field goal is GOOD, NULLIFIED by Penalty"), ("68", "H", 1, 7, 0, "1 Yd Run"), ("5", "A", 0, 7, 0, "")],
+    # a pass intercepted in the end zone on the last play, posted as a safety until the game's last row
+    "end": [("67", "A", 1, 0, 7, "9 Yd pass"), ("5", "H", 0, 0, 7, ""), ("26", "A", 0, 0, 9, "INTERCEPTED, Touchback."), ("66", "A", 0, 0, 7, "END GAME")],
+}
+CLEAN = {"early": [(0, 0), (0, 0), (0, 0), (6, 0), (7, 0), (7, 0), (7, 0)], "low": [(0, 7)] * 4 + [(7, 7)] * 4,
+         "both": [(0, 0), (3, 0), (3, 0), (3, 7), (3, 7), (10, 7), (10, 7)], "try": [(6, 0), (6, 0), (6, 2)], "nullified": [(0, 0), (7, 0), (7, 0)], "end": [(0, 7)] * 4}
+
+
+def _messy_rows(case):
+    kind = {"61": "special", "53": "special", "59": "special", "66": "other", "20": "other"}
+    return [{"type": t, "kind": kind.get(t, "rush"), "off": off, "scoring": bool(sc), "hs": h, "as": a, "text": x} for t, off, sc, h, a, x in MESSY[case]]
+
+
+@pytest.mark.parametrize("case", MESSY)
+def test_scores_never_go_down_and_land_on_the_scoring_play(case):
+    p = _game([dict(r, q=1, clock=800) for r in _messy_rows(case)])
+    assert list(zip(p["hs_c"], p["as_c"])) == CLEAN[case]
+    if case == "both":
+        assert list(p["pts_off"]) == [0, 3, 0, 7, 0, 7, 0]
+
+
+def test_a_score_listed_too_early_goes_back_in_order():
+    # a drive split in two: the touchdown is listed ahead of the plays that led to it, which have more time on the clock
+    def row(clk, a, score=False, q=4):
+        return {"q": q, "clk": clk, "hs": 20, "as": a, "score": score}
+    game = [row("3:15", 10), row("1:37", 17, True), row("3:05", 10), row("2:41", 10), row("2:00", 10), row("1:37", 17), row("1:30", 17)]
+    assert [p["clk"] for p in parse.fix_order(game)] == ["3:15", "3:05", "2:41", "2:00", "1:37", "1:37", "1:30"]
+    assert parse.fix_order(game)[4]["score"]
+    # a low reading right after a touchdown doesn't move it: those plays came later
+    after = [row("3:15", 10), row("3:05", 17, True), row("3:05", 10), row("2:41", 10), row("2:00", 17)]
+    assert parse.fix_order(after) == after
+
+
 def test_epa_flips_on_change_of_possession():
     class Flat:  # EP = 1 everywhere
         def predict(self, X):
@@ -607,18 +655,25 @@ def test_live_page_flips_home_punt_spots_back():
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")
 def test_live_page_skips_zero_score_timeout_rows():
     """A timeout row reading 0-0 mid-game (SF at LAC, Dec 17, 2026) wiped out every score before it on the game page,
-    so touchdowns counted 0 points: negative EPA and swings credited to the wrong team. live.js cleanScores skips such
-    a row, as epa.prepare does, but a score taken back still comes off."""
+    so touchdowns counted 0 points: negative EPA and swings credited to the wrong team. live.js cleanScores cleans the
+    score the way epa.prepare does, and a score taken back still comes off."""
     src = (Path(__file__).resolve().parents[1] / "docs/assets/js/live.js").read_text()
-    m = re.search(r"\nfunction cleanScores\(.*?\n}\n", src, re.S)
-    assert m, "cleanScores not found in live.js"
+    m = re.search(r"\nconst isTry = .*?\nfunction cleanScores\(.*?\n}\n", src, re.S)
+    assert m, "isTry and cleanScores not found in live.js"
 
-    def run(rows, now):
-        ps = [{"kind": k, "rhs": h, "ras": a} for k, h, a in rows]
+    def clean(ps, now):
         js = (f"const isNum = (v) => v !== null && v !== undefined && !Number.isNaN(v);\n{m.group(0)}\n"
               f"const ps = {json.dumps(ps)}; cleanScores(ps, {json.dumps(now)});"
               "console.log(JSON.stringify(ps.map((p) => [p.rhs_c, p.ras_c])));")
         return [tuple(x) for x in json.loads(subprocess.run(["node", "-e", js], check=True, capture_output=True, text=True).stdout)]
+
+    def run(rows, now):
+        return clean([{"kind": k, "rhs": h, "ras": a} for k, h, a in rows], now)
+
+    for case, want in CLEAN.items():         # the same messy games as epa.prepare
+        ps = [{"type": r["type"], "kind": r["kind"], "low": r["text"].lower(), "q": 1, "scoring": r["scoring"], "s": {"team": r["off"]},
+               "rhs": r["hs"], "ras": r["as"]} for r in _messy_rows(case)]
+        assert clean(ps, {"rhs": want[-1][0], "ras": want[-1][1], "home": "H"}) == want, case
 
     blip = [("pass", 0, 0), ("pass", 0, 7), ("pass", 7, 7), ("other", 0, 0), ("special", 7, 7), ("rush", 7, 14)]
     assert run(blip, {"rhs": 7, "ras": 14}) == [(0, 0), (0, 7), (7, 7), (7, 7), (7, 7), (7, 14)]

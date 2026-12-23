@@ -721,7 +721,9 @@ CARDS = [
      "changes": [NEW_NFL, NEW_CFB,
                  ("patch", "2026-12-08", ALL, "Touchdowns count on the play that scored them. A 0-0 score shown on a "
                   "timeout late in a game no longer wipes out the points before it (10 NFL games in 2026). Points the "
-                  "running score shows a play early or late move to the scoring play.")]},
+                  "running score shows a play early or late move to the scoring play."),
+                 ("patch", "2026-12-23", ALL, "A touchdown's points now find their play from anywhere in the half, and one "
+                  "low reading of the score no longer wipes out the points before it.")]},
 
     {"id": "adjusted", "group": "ratings", "leagues": ALL, "name": "Adjusted ratings",
      "purpose": "Each team's opponent-adjusted offense and defense: points, EPA per play, pass and run EPA, and success rate.",
@@ -857,6 +859,8 @@ CARDS = [
                   "2014, 2015, and 2018 seasons no longer list each team's players under the other."),
                  ("patch", "2026-12-23", NFL, "Every play goes to the players on it. About 1,450 touchdown passes since "
                   "2013 and every pick six were missing the passer, and most interceptions were missing the receiver."),
+                 ("patch", "2026-12-23", NFL, "Every touchdown's points are on its own play. About 300 touchdowns since "
+                  "2013 had the score posted on another play, nearly half of them in 2013."),
                  ("minor", "2026-12-23", NFL, "A quarterback gets three quarters of his own scrambles and runs, the same "
                   "as a sack. He used to get half, and tests on past seasons showed that was too low.")]},
 
