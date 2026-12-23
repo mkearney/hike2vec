@@ -237,16 +237,19 @@ def test_strengths_find_the_good_offense_and_its_schedule():
 
 
 def test_named_shares_never_add_up_to_more_than_the_play():
-    Q = pd.DataFrame({"event_id": "9", "i": [0, 1, 2], "unit": True, "no_play": [False, False, True], "kind": ["pass", "rush", "penalty"],
-                      "job": ["sack", None, None], "qb_id": ["15", None, None], "rusher_id": [None, "22", None], "target_id": None,
-                      "sack": [True, False, False], "pen_status": [None, None, "accepted"], "pen_team": [None, None, "2"],
-                      "pen_player_id": [None, None, "77"], "off": "1", "def": "2"})
+    Q = pd.DataFrame({"event_id": "9", "i": range(5), "unit": True, "no_play": [False, False, True, False, False],
+                      "kind": ["pass", "rush", "penalty", "pass", "rush"], "job": ["sack", None, None, "scramble", "qb_run"],
+                      "qb_id": ["15", None, None, "15", "15"], "rusher_id": [None, "22", None, None, "15"], "target_id": None,
+                      "sack": [True, False, False, False, False], "pen_status": [None, None, "accepted", None, None],
+                      "pen_team": [None, None, "2", None, None], "pen_player_id": [None, None, "77", None, None], "off": "1", "def": "2"})
     credits = pd.DataFrame({"event_id": "9", "i": [0, 0, 1, 1], "athlete_id": ["90", "90", "50", "51"], "share": [1.0, 1.0, 0.5, 0.5],
                             "role": ["sack", "ff", "tkl", "tkl"], "made": [True, True, True, False]})
     from unittest import mock
     with mock.patch.object(wpa.defenders, "credits", return_value=credits):
         C = wpa.named(Q, None, None).set_index(["i", "side", "athlete_id", "job"])["share"]
     assert C[(0, "off", "15", "sack")] == wpa.SHARES["sack"] and C[(1, "off", "22", "rush")] == wpa.SHARES["rush"]
+    # he keeps the ball on a sack, a scramble, and a run, so his share is the same, and a run isn't also a handoff
+    assert C[3].to_dict() == {("off", "15", "scramble"): wpa.SHARES["sack"]} and C[4].to_dict() == {("off", "15", "qb_run"): wpa.SHARES["sack"]}
     assert C[0].loc["def"].sum() == pytest.approx(1.0)              # a strip sack: 1 + 1/2, scaled to the whole play
     assert C[(1, "def", "50", "d_stop")] == wpa.SHARES["d_stop"] / 2 and (1, "def", "51", "d_stop") not in C.index
     assert C[(2, "def", "77", "flag")] == wpa.SHARES["flag"]

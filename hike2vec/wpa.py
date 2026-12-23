@@ -39,7 +39,7 @@ HIST_FILE = HIST / "wpa.parquet"
 
 # Share of a play's change that goes to each player named on it. The rest goes to his unit's pool.
 SHARES = {
-    "pass": 0.5, "sack": 0.75, "scramble": 0.5, "qb_run": 0.5,   # the quarterback's
+    "pass": 0.5, "sack": 0.75, "scramble": 0.75, "qb_run": 0.75,   # the quarterback's: more of it when he keeps the ball
     "qb_flag": 0.5,             # a foul that wiped out his dropback or run: one the defense committed, or his own
     "rush": 0.5, "target": 0.25,
     "flag": 0.25,               # the player flagged on a play that didn't count, on either side

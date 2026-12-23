@@ -839,9 +839,9 @@ CARDS = [
      "purpose": "How many wins every player's plays and snaps were worth, compared with an average player at his position.",
      "method": ("The change in win probability on each play, with every game scored as if the teams were even at kickoff, "
                 "and measured against what the opponent usually allows. Players named on a play get a set share: a "
-                "passer half, his receiver a quarter, a runner half, a sacker all of it. The rest is split by snaps "
-                "among the offensive line, or the whole defense. Small samples are pulled toward average, and a ridge "
-                "regression on who played together sorts out teammates."),
+                "passer half, his receiver a quarter, a runner half, a quarterback who keeps the ball three quarters, "
+                "a sacker all of it. The rest is split by snaps among the offensive line, or the whole defense. Small "
+                "samples are pulled toward average, and a ridge regression on who played together sorts out teammates."),
      "inputs": "Every NFL play since 2013, the in-game win probability model, and game-by-game snap counts.",
      "perf": perf_wpa,
      "eval": eval_wpa,
@@ -856,7 +856,9 @@ CARDS = [
                  ("patch", "2026-12-23", NFL, "The regular season and postseason are separate. The Super Bowls of the "
                   "2014, 2015, and 2018 seasons no longer list each team's players under the other."),
                  ("patch", "2026-12-23", NFL, "Every play goes to the players on it. About 1,450 touchdown passes since "
-                  "2013 and every pick six were missing the passer, and most interceptions were missing the receiver.")]},
+                  "2013 and every pick six were missing the passer, and most interceptions were missing the receiver."),
+                 ("minor", "2026-12-23", NFL, "A quarterback gets three quarters of his own scrambles and runs, the same "
+                  "as a sack. He used to get half, and tests on past seasons showed that was too low.")]},
 
     {"id": "defender_epa", "group": "players", "leagues": ALL, "name": "Defender EPA",
      "purpose": "Which defenders make the most valuable plays, in EPA per game and points per game above replacement.",
