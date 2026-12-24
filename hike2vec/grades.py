@@ -26,9 +26,9 @@ BIG_PASS, BIG_RUN, CHANCE_YL = 20, 12, 40
 # For each part: the home team's usual edge, how many points of margin one unit is worth, and how many plays (or
 # possessions) each team needs before the part counts. A part's points per unit make its spread across games match the
 # margin's. All from finished games, 2008 to 2025.
-PARTS = ({"rush": (0.1846, 21.2, 5), "first": (0.0324, 122.8, 5), "big": (0.0154, 294.6, 15), "chance": (0.0547, 85.4, 4)}
+PARTS = ({"rush": (0.1847, 21.1, 5), "first": (0.0341, 121.1, 5), "big": (0.0154, 293.9, 15), "chance": (0.0571, 80.5, 4)}
          if COLLEGE else
-         {"rush": (0.0218, 15.9, 5), "first": (0.0110, 99.3, 5), "big": (0.0044, 259.7, 15), "chance": (0.0275, 63.7, 4)})
+         {"rush": (0.0221, 15.9, 5), "first": (0.0098, 98.6, 5), "big": (0.0045, 259.8, 15), "chance": (0.0288, 62.0, 4)})
 MIN_PLAYS = 20          # a team with fewer listed plays than this has a broken play-by-play
 
 

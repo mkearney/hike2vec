@@ -25,8 +25,9 @@ from .playtext import add_details
 
 # Raise when a parsing fix changes tables already on disk. 2: home-team punt spots (fix_punt_spots). 3: wall-clock
 # time, penalties, air yards and yards after catch. 4: NFL names on scoring plays, direct snaps, reversed calls,
-# interceptions (the receiver), and games that spell every name out, plus fix_pick_sixes and fix_nicknames.
-PARSE_VERSION = 4
+# interceptions (the receiver), and games that spell every name out, plus fix_pick_sixes and fix_nicknames. 5: field
+# position from the yard line (spot), goal-to-go distances listed as 0, and no down on a kickoff.
+PARSE_VERSION = 5
 
 PASS_T = {"24", "3", "67", "7", "26", "36", "80", "51"}
 RUSH_T = {"5", "68"}
@@ -34,12 +35,25 @@ FUMBLE_T = {"9", "29", "39"}
 SPECIAL_T = {"52", "53", "12", "32", "34", "59", "60", "17", "18", "37", "38", "30", "57", "61", "62", "40"}
 NONPLAY_T = {"2", "21", "65", "66", "74", "75", "70", "79", "0", "41", "43"}
 
+# plays that leave the ball where it was, or kick it away (spot)
+STILL_T = {"3", "52", "17", "37", "59", "60", "18", "38", "40"}
+RE_STILL = re.compile(r"pass incomplete|punts |punt is blocked|blocked punt|field goal(?! formation)")
+# A distance of 0 means goal to go from here in. 96 percent of the next plays list 0 too, and penalties can push goal to
+# go back past the 10. From farther out it's an empty row.
+GOAL_TO_GO = 30
+KICKOFF_T = {"53", "12", "32"}
+RE_KICKOFF = re.compile(r"^(?:#\d+ )?[A-Z][\w'., \-]{1,40}? kick-?off\b")   # one listed as a penalty: "Burkhardt,Reese kickoff 34 yards"
+
 NAME = r"[A-Z][A-Za-z]{0,3}\.\s?[A-Z][A-Za-z'\-]+(?:\.?\s?(?:[A-Z][A-Za-z'\-]+|II|III|IV))*"
 LEAD = re.compile(r"^(?:\s*\([^)]*\)\s*)+")
 RE_ACTOR = re.compile(rf"^({NAME})\.?\s+(pass|sacked|scrambles|up the middle|left|right|rush|for|to|kneels|spiked|"
                       rf"FUMBLES|Aborted|steps|ran|runs|middle|end)")
 RE_ACTOR_LATE = re.compile(rf"(?:^|[\s)}}\]])({NAME})\.?\s+"
                            r"(pass|sacked|scrambles|up the middle|(?:left|right) (?:end|tackle|guard)|kneels|spiked)\b")
+# a first name spelled out, or left off, in gamebook text: "Alex Smith pass incomplete short right" (Aldon Smith was a
+# teammate), "Ryan sacked at ATL 25"
+RE_ACTOR_WORDS = re.compile(r"^([A-Z][A-Za-z'\-]+(?: [A-Z][A-Za-z'.\-]+){0,2})\s+(pass(?= (?:incomplete )?(?:short|deep)\b)|"
+                            r"sacked(?= at)|scrambles|up the middle|(?:left|right) (?:end|tackle|guard)|kneels|spiked)\b")
 RE_TRY = re.compile(r"\s*(?:\([^)]*\)\s*)*TWO-POINT")
 RE_TARGET = re.compile(rf"pass (?:incomplete )?(?:(?:short|deep) )?(?:(?:left|middle|right) )?(?:intended for |to )({NAME})")
 RE_DEPTH = re.compile(r"pass (?:incomplete |complete )?(short|deep)")
@@ -70,7 +84,7 @@ C_TD_RUSH = re.compile(r"^(.+?) \d+ (?:Yd|Yard|Yds) (?:Run|Rush)\b")
 C_INITIAL = re.compile(r"^[A-Z][A-Za-z]?\.\s?[A-Z]")
 RE_NAME = re.compile(r"[A-Z][A-Za-z]{0,3}\.\s?[A-Z][A-Za-z'\-]+")      # a short name, up to the first word of the last name
 NAME_INITIAL = re.compile(r"^[A-Z][A-Za-z]{0,3}\.\s?[A-Z]")    # "A.St. Brown", "Aa.Rodgers": a box-score short name
-C_LASTFIRST = re.compile(r"^([A-Z][\w'\-]+(?: (?:Jr\.|Sr\.|II|III|IV|[A-Z][\w'\-]+))*), ([A-Z][\w'.\-]+(?: [A-Z][\w'.\-]+)*)$")
+C_LASTFIRST = re.compile(r"^([A-Z][\w'\-]+(?: (?:Jr\.|Sr\.|II|III|IV|[A-Z][\w'\-]+))*), ?([A-Z][\w'.\-]+(?: [A-Z][\w'.\-]+)*)$")
 
 
 def _clock(s) -> float:
@@ -122,7 +136,7 @@ def nfl_actor(body: str) -> re.Match | None:
     """The passer or runner in gamebook text and what he did (groups 1 and 2). Usually that's how the text starts:
     "J.Allen pass short left to K.Shakir". Some plays put a note first: "#7 T.Hill at quarterback. T.Hill right end"."""
     head = body.split("TWO-POINT", 1)[0]
-    return RE_ACTOR.match(head) or RE_ACTOR_LATE.search(head)
+    return RE_ACTOR.match(head) or RE_ACTOR_LATE.search(head) or RE_ACTOR_WORDS.match(head)
 
 
 def college_actors(body: str, kind: str) -> tuple[str | None, str | None, str | None]:
@@ -149,6 +163,40 @@ def college_actors(body: str, kind: str) -> tuple[str | None, str | None, str | 
     return passer, rusher, tgt
 
 
+def spot(s: list, home_id: str, still: bool) -> float | None:
+    """Yards to the end zone, from one end of a compact play: [down, distance, yards to the end zone, team, yard line].
+
+    ESPN gives field position twice: the distance to the end zone, and a yard line counted from the home team's goal
+    line. In the NFL the distance is wrong on many plays where the ball doesn't move or gets kicked away: 7 to 8 of
+    every 10 incompletions from 2021 to 2023, field goals before 2014, and many punts. The yard line is right on those
+    (`still`). On other plays the yard line is sometimes where the play ended, so the distance is used. Checked against
+    nflverse on 325,000 plays in eight seasons, the distance alone is wrong on 7.6 percent of plays, and this on 0.04.
+    College has the opposite problem: its yard line is often 0, so it only fills in for a blank distance.
+    """
+    dist = s[2]
+    line = s[4] if len(s) > 4 else None      # summaries saved before format 3 have none
+    if line is None or s[3] in (None, "None"):
+        return dist
+    line = 100 - line if str(s[3]) == home_id else line
+    blank = dist is None or not 1 <= dist <= 99
+    return line if 1 <= line <= 99 and (blank or (still and not COLLEGE)) else dist
+
+
+def situation(s: list, yl: float | None, kickoff: bool) -> tuple[float | None, float | None]:
+    """The down and distance a play starts with.
+
+    A kickoff has neither. College lists its kickoffs as first and ten, which taught expected points that a first down
+    at your own 35 is worth a point less than it is, and told the win probability model the wrong team had the ball.
+    College also lists goal to go as "and 0" on most plays before 2022, so the distance becomes the yards to the goal.
+    """
+    down, togo = s[0], s[1]
+    if kickoff:
+        return None, None
+    if togo is not None and togo <= 0 and yl is not None and 1 <= yl <= GOAL_TO_GO:
+        togo = yl
+    return down, togo
+
+
 class Roster:
     """Name -> ESPN athlete id for one team, built from box scores (game first, then the whole season)."""
 
@@ -166,6 +214,8 @@ class Roster:
             return None
         f, last = name_key(display)
         c = self.by_last.get(last, [])
+        if " " not in display.strip():                  # a last name alone: only if one teammate has it
+            return c[0][1] if len({aid for _, aid in c}) == 1 else None
         hit = [aid for ff, aid in c if ff == f] or [aid for ff, aid in c if ff[:1] == f[:1]]
         return hit[0] if hit else None
 
@@ -285,6 +335,8 @@ def parse_game(js: dict, rosters: dict[str, Roster]) -> tuple[dict, pd.DataFrame
             kind = "penalty"
         else:
             kind = "pass" if (" pass " in low or "sacked" in low) else "other"
+        yl = spot(s, h["id"], typ in STILL_T or bool(RE_STILL.search(low)))
+        down, togo = situation(s, yl, typ in KICKOFF_T or (kind not in ("pass", "rush") and bool(RE_KICKOFF.search(text))))
         off = str(s[3]) if s[3] not in (None, "None") else (p.get("dt") or None)
         off = off if off in (h["id"], a["id"]) else None
         de = (a["id"] if off == h["id"] else h["id"]) if off else None
@@ -316,13 +368,13 @@ def parse_game(js: dict, rosters: dict[str, Roster]) -> tuple[dict, pd.DataFrame
                     full = dict(zip(("passer", "rusher", "target"), college_actors(body, kind)))
             if full:
                 passer, rusher, tgt = full.get("passer"), full.get("rusher"), full.get("target")
-            look = lambda nm: (R.find_full if full else R.find)(nm) if R and nm else None  # noqa: E731
+            look = lambda nm: (R.find_full if full or "." not in nm else R.find)(nm) if R and nm else None  # noqa: E731
         dep = RE_DEPTH.search(body)
         dirm = RE_DIR.search(body) if kind == "rush" else None
         rows.append({
             "event_id": gid, "i": i, "drive": p.get("d"), "type": typ, "kind": kind, "q": p.get("q"),
             "clock": _clock(p.get("clk")), "off": off, "def": de,
-            "down": s[0], "togo": s[1], "yl100": s[2], "e_down": e[0], "e_togo": e[1], "e_yl100": e[2],
+            "down": down, "togo": togo, "yl100": yl, "e_down": e[0], "e_togo": e[1], "e_yl100": spot(e, h["id"], True),
             "e_team": str(e[3]) if e[3] not in (None, "None") else None,
             "yds": p.get("yds"), "hs": hs, "as": as_, "dh": dh, "da": da, "scoring": bool(p.get("score")),
             "turnover": bool(p.get("to")), "penalty": bool(p.get("pen")) or "penalty" in low,

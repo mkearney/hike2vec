@@ -44,6 +44,22 @@ def test_notes_before_the_play_are_skipped():
     assert f("#7 T.Hill at quarterback. (Shotgun) T.Hill right end to SF 42 for 10 yards.") == ("T.Hill", "right end")
     assert f("PIT 76-Adams eligible. L.Bell right tackle to PIT 24 for 5 yards.") == ("L.Bell", "right tackle")
     assert f("TWO-POINT CONVERSION ATTEMPT. A.Luck pass to D.Heyward-Bey is incomplete. ATTEMPT FAILS.") is None
+    # a first name spelled out or left off, in a game that otherwise uses initials
+    assert f("Alex Smith pass incomplete short right to K.Hunter.") == ("Alex Smith", "pass")
+    assert f("Ryan sacked at ATL 25 for -10 yards (L.Woodley).") == ("Ryan", "sacked")
+    assert f("Timeout #2 by SF at 01:52.") is None
+
+
+def test_names_with_no_initial_find_their_player():
+    R = parse.Roster()
+    for name, aid in (("Matt Ryan", "1"), ("Alex Smith", "2"), ("Aldon Smith", "3"), ("Roddy White", "4")):
+        R.add(name, aid)
+    assert R.find_full("Alex Smith") == "2" and R.find_full("Ryan") == "1"
+    assert R.find_full("Smith") is None and R.find_full("Jones") is None          # two teammates, and nobody
+    p = _nfl_game(["Patrick Mahomes pass short left to T.Kelce for 9 yards.", "Mahomes sacked at KC 25 for -10 yards.",
+                   "T.Gurley left tackle for 2 yards."], ["24", "7", "5"])
+    assert p["passer_id"].tolist()[:2] == ["1", "1"] and p["target_id"][0] == "2" and p["rusher_id"][2] == "3"
+    assert parse._cname("Palmer,Dennis") == parse._cname("Palmer, Dennis") == "Dennis Palmer"
 
 
 def _nfl_game(texts, types):
@@ -255,13 +271,24 @@ def test_qb_games_counts_designed_runs_and_box_score_qbr():
     plays += [dict(base, kind="rush", epa=1.0, rusher_id="Q", rusher="J.Allen"),          # designed run: counts
               dict(base, kind="rush", epa=-1.0, rusher_id="R", rusher="J.Cook"),          # a running back: doesn't
               dict(base, kind="pass", epa=-0.5, passer_id="R", passer="J.Cook")]          # a one-off trick pass
-    games = pd.DataFrame({"event_id": ["1"], "date": ["2026-09-07T17:00Z"]})
+    games = pd.DataFrame({"event_id": ["1"], "season": [2026], "date": ["2026-09-07T17:00Z"]})
     box = pd.DataFrame({"event_id": ["1"], "athlete_id": ["Q"], "season": [2026], "qbr": [70.0], "pass_att": [12.0],
                         "sacked": [0.0], "rush_att": [1.0]})
     q = qb.qb_games(pd.DataFrame(plays), games, box).set_index("passer_id")
     assert q.loc["Q", "db"] == 12 and q.loc["Q", "runs"] == 1 and q.loc["R", "runs"] == 0
     assert np.isclose(q.loc["Q", "run_rel"], 1.0)                 # vs the league's average run (0.0 here)
     assert q.loc["Q", "qbr_n"] == 13 and np.isclose(q.loc["Q", "qbr_rel"], 0.0)   # the only QBR is the average
+
+
+def test_quarterbacks_are_measured_against_the_league_so_far():
+    games = pd.DataFrame({"event_id": ["a", "b", "c", "d"], "season": [2024, 2025, 2025, 2025],
+                          "date": ["2024-09-08T17:00Z", "2025-09-07T17:00Z", "2025-09-08T00:20Z", "2025-09-14T17:00Z"]})
+    v, n = pd.Series({"a": 100.0, "b": 0.0, "c": 200.0, "d": 900.0}), pd.Series({"a": 1000.0, "b": 1000.0, "c": 1000.0, "d": 1000.0})
+    avg = qb.league_average(v, n, games)
+    k = qb.LEAGUE_N
+    assert np.isclose(avg["a"], 0.1)                                              # the first season has only itself
+    assert np.isclose(avg["b"], (0.1 * k + 200) / (k + 2000)) and avg["b"] == avg["c"]    # one day's games share an average
+    assert np.isclose(avg["d"], (0.1 * k + 1100) / (k + 3000))
 
 
 def test_starter_is_the_first_dropback_not_the_most():
@@ -300,7 +327,10 @@ def test_linear_model_is_antisymmetric():
     assert m.coef[m.names().index("d_play")] > 2.5
     swap = t.rename(columns={c: ("b" + c[1:] if c.startswith("a_") else "a" + c[1:]) for c in t.columns if c[:2] in ("a_", "b_")})
     assert np.allclose(m.predict(t), -m.predict(swap))
-    assert lin_X(t).shape[1] == len(lin_names()) == 9 and lin_X(t, ("pts", "epa")).shape[1] == 17      # the NFL's, college's
+    college = lin_X(t, ("p_epa", "g*p_epa"))
+    assert lin_X(t).shape[1] == len(lin_names()) == 9 and lin_names(("p_epa", "g*p_epa"))[:2] == ["d_p_epa_net", "g*d_p_epa_net"]
+    net = (t["a_p_epa_o"] - t["a_p_epa_d"]) - (t["b_p_epa_o"] - t["b_p_epa_d"])
+    assert np.allclose(college[:, 0], net) and np.allclose(college[:, 1], net * ((t["a_gp"] + t["b_gp"]) / 24).clip(0, 1))
 
 
 def test_seeding_and_head_to_head():
@@ -710,13 +740,14 @@ def test_live_page_names_the_same_players():
              ("pass", "P.Mahomes pass short right to R.Rice for 9 yards. The play was REVERSED. (Shotgun) P.Mahomes pass incomplete to T.Kelce."),
              ("rush", "J.Moore, H.Nourzad and K.Tonga reported in as eligible.  I.Pacheco left end for 60 yards, TOUCHDOWN."),
              ("rush", "(Shotgun) Direct snap to I.Pacheco.  I.Pacheco up the middle to KC 39 for 2 yards (T.Watt)."),
+             ("pass", "Patrick Mahomes pass incomplete short left to T.Kelce."),
              ("pass", "T.J. Watt 46 Yrd Interception Return C.Boswell extra point is GOOD, Center-C.Kuntz.")]
     plays = [{"off": "A", "kind": k, "text": t, "low": t.lower(), "epa": 1, "yds": 0} for k, t in texts]
     js = (f"const isNum = (v) => v !== null && v !== undefined, clamp = 0, CFB = false, TEAMS = {{}};\n{src}\n"
           f"const S = liveStats({{home: {{id: 'H'}}, away: {{id: 'A'}}, T: {{}}, plays: {json.dumps(plays)}}});"
           "console.log(JSON.stringify([S.tm.A.to, S.players.map((p) => [p.name, p.db, p.ru, p.tg, p.epa])]));")
     out = json.loads(subprocess.run(["node", "-e", js], check=True, capture_output=True, text=True).stdout)
-    assert out == [2, [["P. Mahomes", 5, 0, 0, 5], ["T. Kelce", 0, 0, 4, 4], ["I. Pacheco", 0, 2, 0, 2]]]
+    assert out == [2, [["P. Mahomes", 6, 0, 0, 6], ["T. Kelce", 0, 0, 5, 5], ["I. Pacheco", 0, 2, 0, 2]]]
 
 
 def test_closing_lines_replace_opening_consensus():
@@ -736,6 +767,28 @@ def test_closing_lines_replace_opening_consensus():
     # a game the pickcenter never priced still gets its close; one with no usable close stays out
     out = LN.apply_close(lines, pd.DataFrame({"event_id": ["1", "4", "5"], "home_line": [-2.5, 7.0, np.nan]}))
     assert len(out) == 4 and out.set_index("event_id").loc["4", "home_line"] == 7.0
+    # the closing total comes along, and a close without one leaves the pickcenter's
+    out = LN.apply_close(lines.assign(total_line=[44.0, 41.0, 50.0]),
+                         pd.DataFrame({"event_id": ["1", "2", "4"], "home_line": [-2.5, -6.0, 7.0], "total_line": [47.5, np.nan, 39.0]}))
+    assert out["total_line"].tolist() == [47.5, 41.0, 50.0, 39.0]
+
+
+def test_nfl_closes_for_2012_and_2013_come_from_the_schedule(monkeypatch, tmp_path):
+    from hike2vec import lines as LN
+    from hike2vec import roster
+    games = tmp_path / "games.csv"
+    games.write_text("season,espn,spread_line,total_line\n2012,11,3.5,44\n2013,12,-7,51.5\n2013,,1,40\n2014,13,6,47\n")
+    monkeypatch.setattr(roster, "_file", lambda tag, name, fresh: str(games))
+    out = LN.nflverse_close().set_index("event_id")        # its spread is the home team's edge, ours is the betting line
+    assert out["home_line"].to_dict() == {"11": -3.5, "12": 7.0} and out["total_line"].to_dict() == {"11": 44.0, "12": 51.5}
+
+
+def test_moved_nfl_games_are_neutral():
+    from hike2vec import geo, pipeline
+    assert geo.moved("16", 2010, "Detroit") and geo.moved("25", 2020, "Glendale") and geo.moved("27", 2009, "London")
+    assert not geo.moved("8", 2010, "Detroit") and not geo.moved("25", 2020, "Santa Clara") and not geo.moved("25", 2010, "San Francisco")
+    g = pd.DataFrame({"home_id": ["16", "16", "8"], "season": 2010, "city": ["Detroit", "Minneapolis", "Detroit"], "neutral": [False, False, True]})
+    assert pipeline._neutral(g).tolist() == [True, False, True]
 
 
 def test_forecast_parts_file():

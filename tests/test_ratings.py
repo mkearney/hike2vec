@@ -124,3 +124,41 @@ def test_fcs_teams_shrink_toward_their_own_average():
     a, _, _, _ = ratings._ridge(fbs, teams, "pts", None, 2.5)
     b, _, _, _ = ratings._ridge(fbs.drop(columns=["fcs", "opp_fcs"]), teams, "pts", None, 2.5)
     assert all(abs(a[t] - b[t]) < 1e-9 for t in teams)
+
+
+def fcs_games(rows):
+    """rows: (week, team, opp, team is FCS, opp is FCS, points, EPA per play or None, plays)"""
+    return pd.DataFrame([{"event_id": str(i), "season": 2025, "wk": w, "team": t, "opp": o, "fcs": f, "opp_fcs": g, "home": 0,
+                          "pts": p, "epa": e, "pass": e, "rush": e, "sr": e, "n": n, "n_pass": n} for i, (w, t, o, f, g, p, e, n) in enumerate(rows)])
+
+
+def test_an_fcs_team_without_plays_or_games_is_rated_an_average_fcs_team():
+    rows = []
+    for w in range(1, 7):       # B1 to B3 are FBS, F1 to F4 FCS. F4's games have no play-by-play
+        for f in ("F1", "F2", "F3"):
+            rows += [(w, "B1", f, False, True, 45, 0.3, 70), (w, f, "B1", True, False, 7, -0.3, 60)]
+        rows += [(w, "B2", "B3", False, False, 28, 0.0, 65), (w, "B3", "B2", False, False, 28, 0.0, 65),
+                 (w, "F4", "F1", True, True, 21, None, np.nan), (w, "F1", "F4", True, True, 21, None, np.nan)]
+    tg, teams = fcs_games(rows), ["B1", "B2", "B3", "F1", "F2", "F3", "F4", "F5"]
+    r = ratings.solve(tg, teams, low={"F1", "F2", "F3", "F4", "F5"}).set_index("team")
+    others = r.loc[["F1", "F2", "F3"], "epa_o"].mean()
+    assert others < -0.2
+    assert abs(r.loc["F4", "epa_o"] - others) < 0.05 and abs(r.loc["F5", "epa_o"] - others) < 0.05      # F5 hasn't played
+    assert abs(r.loc["F5", "pts_o"] - r.loc[["F1", "F2", "F3"], "pts_o"].mean()) < 6
+
+
+def test_a_team_with_no_last_season_gets_its_levels_average():
+    cols = [f"{x}_{k}" for x in ratings.STATS for k in "od"]
+    finals = pd.DataFrame([{"season": 2020, "team": t, "gp": 9, **dict.fromkeys(cols, v)} for t, v in (("B1", 1.0), ("B2", 3.0), ("F1", -10.0), ("F2", -20.0))])
+    lv = lambda *t: {x: {"level": "FBS" if x[0] == "B" else "FCS"} for x in t}  # noqa: E731
+    out = ratings.fill_finals(finals, {2020: lv("B1", "B2", "F1", "F2"), 2021: lv("B1", "B2", "B3", "F1", "F3")}).set_index("team")
+    assert (out.loc["B3", cols] == 2.0).all() and (out.loc["F3", cols] == -15.0).all() and out.loc["F3", "gp"] == 0
+    assert len(out) == 6 and (out.loc["F2", cols] == -20.0).all()
+
+
+def test_a_broken_play_list_has_no_epa():
+    g = games([(2025, 1, "A", "B", 28, 0)])
+    plays = pd.DataFrame({"event_id": "0", "off": ["A"] * 4 + ["B"] * 60, "kind": "pass", "epa": [4.0] * 4 + [0.1] * 60, "success": 1.0,
+                          "kneel": False, "spike": False, "no_play": False})
+    tg = ratings.team_games(g, plays).set_index("team")
+    assert np.isnan(tg.loc["A", "epa"]) and abs(tg.loc["B", "epa"] - 0.1) < 1e-9        # four touchdowns aren't an offense

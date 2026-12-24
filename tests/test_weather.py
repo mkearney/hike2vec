@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
+import requests
 
 from hike2vec import model, weather
 from hike2vec.export import _weather
@@ -167,6 +168,43 @@ def test_archived_forecast_uses_the_run_a_day_before():
     # the 6-hour chance ending at 00:00 overlaps the window (the one ending 18:00 ends at kickoff): 50 percent, 40 of it snow
     assert abs(s["rain"] + s["snow"] - 0.5) < 1e-9 and abs(s["snow"] - 0.2) < 1e-9
     assert weather.mos_summary(pd.DataFrame(rows), pd.Timestamp("2024-11-30T20:00Z")) is None   # no run old enough
+
+
+def test_college_station_files_for_2020_reach_the_spring_games(monkeypatch, tmp_path):
+    monkeypatch.setattr(weather, "OBS", tmp_path)
+    monkeypatch.setattr(weather, "COLLEGE", True)
+    asked = []
+    head = "station,valid,tmpf,sknt,gust,p01i,wxcodes\n"
+    monkeypatch.setattr(weather, "get", lambda url, timeout: asked.append(url) or SimpleNamespace(text=head + "GRB,2021-04-17 18:00,50,8,M,0,M\n"))
+    weather._write(tmp_path / "2020" / "KGRB.csv.gz", head)          # saved before the window reached the spring
+    assert weather.observations("KGRB", 2020)["tmpf"].tolist() == [50.0]
+    assert "year2=2021&month2=5&day2=31" in asked[0]
+    assert weather._window(2021)[1] == pd.Timestamp("2022-02-20", tz="UTC") and weather._file(tmp_path, "KGRB", 2021).name == "KGRB.csv.gz"
+    monkeypatch.setattr(weather, "COLLEGE", False)
+    assert weather._window(2020)[1] == pd.Timestamp("2021-02-20", tz="UTC") and not len(weather.observations("KGRB", 2020))
+
+
+def test_a_dead_archive_is_asked_three_times(monkeypatch):
+    asked = []
+
+    def get(url, timeout):
+        asked.append(url)
+        if url == "404":
+            raise requests.HTTPError("404")
+        if url == "down":
+            raise RuntimeError("failed GET")
+        return SimpleNamespace(text="ok")
+
+    def ask(url):
+        try:
+            return weather._ask(url, 1)
+        except Exception as e:
+            return type(e).__name__
+    monkeypatch.setattr(weather, "get", get)
+    monkeypatch.setattr(weather, "_failed", 0)
+    assert [ask(u) for u in ("down", "down", "up", "404", "404", "404", "up")] == ["RuntimeError"] * 2 + ["ok"] + ["HTTPError"] * 3 + ["ok"]
+    assert [ask("down") for _ in range(5)] == ["RuntimeError"] * 5 and len(asked) == 7 + 3
+    assert ask("up") == "RuntimeError" and len(asked) == 10
 
 
 def test_site_shows_what_was_recorded():

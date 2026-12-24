@@ -56,6 +56,9 @@ def zero(T, *cols):
     return T.assign(**{f"{s}_{c}": 0.0 for s in "ab" for c in cols})
 
 
+EIGHT = tuple(g + p + s for p in ("", "p_") for s in ("pts", "epa") for g in ("", "g*"))    # this and last season's
+
+
 def linear(stats=model.LIN_STATS):
     def make():
         m = model.Linear()
@@ -89,9 +92,8 @@ if __name__ == "__main__":
     if COLLEGE:
         tests |= {"experience": lambda: ahead(zero(T, "exp"), linear()),
                   "90 percent carry-over (70 instead)": lambda: ahead(put(T, kal=kal({**ratings.KAL, "carry": 0.7})), linear()),
-                  "this and last season's points and EPA ratings": lambda: ahead(T, linear(()))}
-    else:
-        tests |= {"dropping the points and EPA ratings": lambda: ahead(T, linear(("pts", "epa")))}
+                  "last season's EPA rating": lambda: ahead(T, linear(()))}
+    tests |= {"dropping the other points and EPA ratings": lambda: ahead(T, linear(EIGHT))}
     tests |= {f"the grade's {k} part": lambda k=k: ahead(put(T, play=without_part(k)), linear()) for k in grades.PARTS}
     for nm, f in tests.items():
         r = f()

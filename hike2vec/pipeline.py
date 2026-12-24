@@ -47,6 +47,11 @@ def refresh(seasons: range, offline: bool = False, upgrade: bool = False) -> dic
     one), also fetch again a batch of summaries saved in an older format (espn.upgrade_summaries)."""
     events = {}
     budget = espn.UPGRADE_PER_RUN if upgrade else 0
+    for s in reversed(seasons):          # the newest season first: it counts most in today's ratings
+        u = espn.upgrade_summaries(s, budget)
+        budget -= u
+        if u:
+            log(f"  {s}: fetched {u} older game summaries again for fields added since")
     for s in seasons:
         events[s] = espn.schedule(s, refresh=False if offline else None)
         if COLLEGE:
@@ -62,10 +67,6 @@ def refresh(seasons: range, offline: bool = False, upgrade: bool = False) -> dic
         n = espn.fetch_summaries([e for e in events[s] if not COLLEGE or (e["home_id"] in MEMBERS[s] and e["away_id"] in MEMBERS[s])])
         if n:
             log(f"  {s}: fetched {n} new game summaries")
-        u = espn.upgrade_summaries(s, budget)
-        budget -= u
-        if u:
-            log(f"  {s}: fetched {u} older game summaries again for fields added since")
         parse.parse_season(s, events[s])
     return events
 
@@ -87,12 +88,20 @@ def level_prior(teams_by_season: dict[int, dict[str, dict]]) -> dict[str, dict[i
     return out
 
 
+def _neutral(g: pd.DataFrame) -> pd.Series:
+    """NFL: ESPN's neutral flag, plus the games played away from the home team's city without one (geo.moved)."""
+    from . import geo
+    return g["neutral"].astype(bool) | np.array([geo.moved(h, s, c) for h, s, c in zip(g["home_id"], g["season"], g["city"])], bool)
+
+
 def load_games(events: dict[int, list[dict]], seasons) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Finished games (parsed summaries) and every unplayed game of the current season (from the schedule)."""
     G = parse.load("games", seasons)
     if COLLEGE:   # Division I against Division I only
         d1 = np.array([h in MEMBERS.get(s, {}) and a in MEMBERS.get(s, {}) for h, a, s in zip(G["home_id"], G["away_id"], G["season"])], bool)
         G = G[d1].reset_index(drop=True)
+    else:
+        G["neutral"] = _neutral(G)
     if "note" not in G:
         G["note"] = None
     sched = pd.DataFrame([e for s in seasons for e in events.get(s, [])])
@@ -102,6 +111,8 @@ def load_games(events: dict[int, list[dict]], seasons) -> tuple[pd.DataFrame, pd
     # canceled and postponed games, and anything still unplayed days after its date, aren't coming
     stale = pd.to_datetime(up["date"], utc=True, errors="coerce") < pd.Timestamp(espn.now_utc()) - pd.Timedelta(days=3)
     up = up[~up["status"].astype(str).str.contains("CANCEL|POSTPONE|FORFEIT", na=False) & ~stale]
+    if not COLLEGE:
+        up["neutral"] = _neutral(up)
     up["home_pts"] = np.nan
     up["away_pts"] = np.nan
     up["ot"] = False
@@ -413,6 +424,8 @@ def run(mode: str = "daily"):
     fcs = {(s, t) for s, m in MEMBERS.items() for t, v in m.items() if v["level"] != "FBS"} if COLLEGE else None
     tg = ratings.team_games(G, P, fcs)
     snaps, finals = ratings.snapshots(tg)
+    if COLLEGE:
+        finals = ratings.fill_finals(finals, MEMBERS)
     elo_pre, elo_R = ratings.elo(G, prior)
     kal_pre, kal = ratings.kalman(G, prior=prior)
     # the play grade, scoring, and pace ratings, and in college each team's experience
@@ -436,7 +449,8 @@ def run(mode: str = "daily"):
 
     # current-week snapshot (all finished games of the current season) for every week still to come
     cur_games = tg[tg["season"] == S_now]
-    snap_now = ratings.solve(cur_games, teams_now, ratings.decay(cur_games["wk"], cur_games["wk"].max() + 1)) if len(cur_games) else pd.DataFrame(
+    low = {t for t, m in MEMBERS.get(S_now, {}).items() if m["level"] != "FBS"}
+    snap_now = ratings.solve(cur_games, teams_now, ratings.decay(cur_games["wk"], cur_games["wk"].max() + 1), low) if len(cur_games) else pd.DataFrame(
         {"team": teams_now, **{c: 0.0 for c in features.CUR}, "gp": 0})
     lg_mu = snap_now.attrs.get("mu", 21.5)
     hfa_pts = snap_now.attrs.get("hfa", 1.5)

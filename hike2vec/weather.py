@@ -23,9 +23,11 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import requests
 
 from . import geo
 from .config import COLLEGE, HIST, HOST_MIN_INTERVAL, RAW, current_season
+from .espn import SPRING_SEASON
 from .http import get, get_json
 
 STATIONS = Path(__file__).with_name("stations.csv.gz")
@@ -72,7 +74,14 @@ def station_for(loc: tuple[float, float] | None) -> tuple[str | None, float]:
 
 
 def _window(season: int) -> tuple[pd.Timestamp, pd.Timestamp]:
-    return pd.Timestamp(f"{season}-08-15", tz="UTC"), pd.Timestamp(f"{season + 1}-02-20", tz="UTC")
+    """The dates a season's station files cover. College's 2020 season ran into the spring of 2021."""
+    end = "05-31" if COLLEGE and season == SPRING_SEASON else "02-20"
+    return pd.Timestamp(f"{season}-08-15", tz="UTC"), pd.Timestamp(f"{season + 1}-{end}", tz="UTC")
+
+
+def _file(folder: Path, icao: str, season: int) -> Path:
+    """Where a station's season is cached. College's 2020 files have a name of their own, since older ones stop in February."""
+    return folder / str(season) / f"{icao}{'-spring' if COLLEGE and season == SPRING_SEASON else ''}.csv.gz"
 
 
 def _num(s: pd.Series) -> pd.Series:
@@ -85,14 +94,34 @@ def _url(icao: str, a: pd.Timestamp, b: pd.Timestamp) -> str:
             "&tz=Etc/UTC&format=onlycomma&latlon=no&missing=M&trace=T&direct=no&report_type=3")
 
 
+_failed = 0          # requests to the archive in a row that got no answer
+
+
+def _ask(url: str, timeout: int) -> str:
+    """The Mesonet archive's answer. When it's down, every request waits minutes for nothing, so after three in a row the
+    rest of the run goes without it. Games that miss out are asked about again the next day."""
+    global _failed
+    if _failed >= 3:
+        raise RuntimeError("skipped, since the archive isn't answering")
+    try:
+        text = get(url, timeout=timeout).text
+    except requests.HTTPError:          # it answered: nothing for this station
+        raise
+    except Exception:
+        _failed += 1
+        raise
+    _failed = 0
+    return text
+
+
 def backfill(icao: str, seasons) -> int:
     """Fetch several past seasons of a station's reports in one request and cache each season's window. The archive
     limits how many requests it takes, not how much each returns. Returns how many seasons were cached."""
-    seasons = sorted(int(s) for s in seasons if not (OBS / str(s) / f"{icao}.csv.gz").exists())
+    seasons = sorted(int(s) for s in seasons if not _file(OBS, icao, int(s)).exists())
     if not seasons:
         return 0
     a, b = _window(seasons[0])[0], _window(seasons[-1])[1]
-    raw = get(_url(icao, a, b), timeout=300).text
+    raw = _ask(_url(icao, a, b), timeout=300)
     head, _, body = raw.partition("\n")
     lines = np.array(body.splitlines(), dtype=object)
     valid = pd.to_datetime(pd.Series([ln.split(",", 2)[1] if ln.count(",") >= 2 else None for ln in lines], dtype=object),
@@ -100,7 +129,7 @@ def backfill(icao: str, seasons) -> int:
     for s in seasons:
         lo, hi = _window(s)
         keep = lines[((valid >= lo) & (valid <= hi)).to_numpy()]
-        _write(OBS / str(s) / f"{icao}.csv.gz", head + "\n" + "".join(x + "\n" for x in keep))
+        _write(_file(OBS, icao, s), head + "\n" + "".join(x + "\n" for x in keep))
     return len(seasons)
 
 
@@ -114,13 +143,13 @@ def _write(path: Path, text: str):
 
 def observations(icao: str, season: int, refresh: bool = False) -> pd.DataFrame:
     """A station's routine hourly reports from mid-August to mid-February of a season, cached on disk."""
-    path = OBS / str(season) / f"{icao}.csv.gz"
+    path = _file(OBS, icao, season)
     if path.exists() and not refresh:
         raw = gzip.open(path, "rt").read()
     else:
         a, b = _window(season)
         b = min(b, pd.Timestamp.now(tz="UTC") + pd.Timedelta(days=1))
-        raw = get(_url(icao, a, b), timeout=120).text
+        raw = _ask(_url(icao, a, b), timeout=120)
         _write(path, raw)
     d = pd.read_csv(io.StringIO(raw), dtype=str)
     if not len(d) or "valid" not in d:
@@ -165,14 +194,13 @@ def mos(icao: str, season: int, refresh: bool = False) -> pd.DataFrame:
     """A station's archived GFS MOS forecasts for a season's window (runs at MOS_RUNS, up to MOS_MAX_H hours out),
     cached on disk: run, valid time, temperature (F), wind (knots), 6-hour chance of precipitation (percent), and the
     conditional chances of snow and of freezing precipitation (percent)."""
-    path = MOS_DIR / str(season) / f"{icao}.csv.gz"
+    path = _file(MOS_DIR, icao, season)
     if path.exists() and not refresh:
         d = pd.read_csv(path)
     else:
         a, b = _window(season)
         b = min(b, pd.Timestamp.now(tz="UTC") + pd.Timedelta(days=1))
-        raw = get(f"{MOS}?station={icao}&model=GFS&sts={a:%Y-%m-%dT%H:%MZ}&ets={b:%Y-%m-%dT%H:%MZ}&format=csv",
-                  timeout=300).text
+        raw = _ask(f"{MOS}?station={icao}&model=GFS&sts={a:%Y-%m-%dT%H:%MZ}&ets={b:%Y-%m-%dT%H:%MZ}&format=csv", timeout=300)
         d = pd.read_csv(io.StringIO(raw), dtype=str) if raw.startswith("runtime") else pd.DataFrame()
         if len(d):
             run = pd.to_datetime(d["runtime"], utc=True, format="ISO8601")    # a midnight time can come as a bare date
@@ -328,7 +356,7 @@ def build(g: pd.DataFrame, events: dict | None = None, refresh_season: int | Non
             if season < cur:
                 past.setdefault(st, []).append(season)
         for st, ss in past.items():
-            if len([x for x in ss if not (OBS / str(x) / f"{st}.csv.gz").exists()]) > 2:
+            if len([x for x in ss if not _file(OBS, st, x).exists()]) > 2:
                 try:
                     backfill(st, ss)
                 except Exception as e:
@@ -344,7 +372,7 @@ def build(g: pd.DataFrame, events: dict | None = None, refresh_season: int | Non
             if s_:
                 rows[str(r.event_id)].update(s_, source="observed", station=r.near[k])
     season_of = dict(zip(todo["event_id"].astype(str), todo["season"].astype(int)))
-    rows = [x for x in rows.values() if not (x["source"] == "none" and season_of[x["event_id"]] >= cur)]
+    rows = [x for x in rows.values() if not (x["source"] == "none" and (_failed or season_of[x["event_id"]] >= cur))]
     new = pd.DataFrame(rows, columns=COLS)
     out = pd.concat([old, new], ignore_index=True).drop_duplicates("event_id", keep="last")
     out = out.astype({"event_id": str, "indoor": bool, "rain": bool, "snow": bool})
@@ -376,10 +404,10 @@ def build_normals(stations: list[tuple[str, float]], seasons, min_seasons: int =
     for icao, lon in stations:
         frames = []
         for s in seasons:
-            p = OBS / str(s) / f"{icao}.csv.gz"
-            if not p.exists():
+            if not _file(OBS, icao, s).exists():
                 continue
             o = observations(icao, s)
+            o = o[o["valid"] < pd.Timestamp(f"{s + 1}-02-20", tz="UTC")]      # one spring isn't enough for a normal
             if not len(o):
                 continue
             o["season"] = s

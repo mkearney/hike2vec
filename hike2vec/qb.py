@@ -1,6 +1,6 @@
 """Quarterbacks: who started each game, how good each passer was before it, and who starts the next one.
 
-A quarterback's value is EPA per play above that season's league average, shrunk toward a below-average prior (most
+A quarterback's value is EPA per play above the league's average at the time, shrunk toward a below-average prior (most
 quarterbacks without a track record are backups or rookies). It blends two measures, half each:
 
 * EPA on the quarterback's dropbacks (passes, sacks and scrambles) and designed runs, each measured against the league's
@@ -38,8 +38,8 @@ K_SHRINK = 250.0       # plays of prior weight
 # the old flat -0.08 by 0.004 log loss. College: the flat -0.08.
 PRIOR = -0.08 if COLLEGE else -0.30
 DRAFT_PRIOR = ((32, -0.10), (100, -0.20))
-# Share of the value that comes from Total QBR (the rest from EPA), and QBR points per 1.0 EPA per play when the data
-# are too thin to fit it (qbr_scale). In the NFL backtest the half-and-half blend beat EPA alone by 0.0005 log loss,
+# Share of the value that comes from Total QBR (the rest from EPA), and QBR points per 1.0 EPA per play (fit once, on
+# player-seasons with 200 or more plays of each). In the NFL backtest the half-and-half blend beat EPA alone by 0.0005 log loss,
 # most of it in games where a team changed quarterbacks. ESPN has college QBR for FBS games only, so an FCS
 # quarterback's value is EPA alone. Designed runs count toward the EPA half (RUNS): worth 0.0003 in the NFL and
 # 0.0016 in college, better in all 14 college seasons.
@@ -92,30 +92,55 @@ BASELINE_GAMES = 12
 BASE_DECAY = 0.85
 
 
+LEAGUE_N = 2000        # each season's running league average starts from this many plays at last season's average
+
+
+def _day(date: pd.Series) -> pd.Series:
+    """The calendar day of each kickoff, in Eastern time."""
+    return pd.to_datetime(date, utc=True, format="ISO8601").dt.tz_convert("America/New_York").dt.date
+
+
+def league_average(v: pd.Series, n: pd.Series, games: pd.DataFrame) -> pd.Series:
+    """The league's average per play as of every game (by event id): the season's plays through that day, on top of
+    LEAGUE_N at last season's average. The whole season's average would tell a September game how the rest of the
+    year went. ``v`` and ``n`` hold each game's total and its plays, by event id."""
+    g = games[["event_id", "season", "date"]].drop_duplicates("event_id").set_index("event_id")
+    t = pd.DataFrame({"season": g["season"], "day": _day(g["date"]), "v": v, "n": n}).reindex(g.index)
+    t = t.fillna({"v": 0.0, "n": 0.0})
+    s = t.groupby(["season", "day"])[["v", "n"]].sum()
+    so_far, year = s.groupby(level=0).cumsum(), s.groupby(level=0).sum()
+    last = pd.Series(so_far.index.get_level_values(0) - 1, index=so_far.index).map(year["v"] / year["n"].where(year["n"] > 0))
+    k = last.notna() * LEAGUE_N
+    avg = (so_far["v"] + k * last.fillna(0.0)) / (so_far["n"] + k)
+    return pd.Series(avg.reindex(pd.MultiIndex.from_frame(t[["season", "day"]])).to_numpy(), index=t.index).fillna(0.0)
+
+
 def qb_games(plays: pd.DataFrame, games: pd.DataFrame, box: pd.DataFrame | None = None) -> pd.DataFrame:
-    """One row per quarterback per game: dropbacks and designed runs with their EPA relative to the season's league
-    average for each, and, from the box scores, ESPN's Total QBR (``qbr_rel``: QBR above the season's average times
-    the plays it covers, ``qbr_n``)."""
+    """One row per quarterback per game: dropbacks and designed runs with their EPA relative to the league's average for
+    each (``league_average``), and, from the box scores, ESPN's Total QBR (``qbr_rel``: QBR above the league's average
+    times the plays it covers, ``qbr_n``)."""
     o = offense_plays(plays)
     d = o[(o["kind"] == "pass") & o["passer_id"].notna()]
     if "i" not in d:                      # play number within the game; without one, the rows' order
         d = d.assign(i=np.arange(len(d)))
-    lg = d.groupby("season")["epa"].mean()
+    by = d.groupby("event_id")["epa"]
+    lg = league_average(by.sum(), by.size(), games)
     keys = ["season", "event_id", "off", "passer_id"]
     q = d.groupby(keys).agg(db=("epa", "size"), epa=("epa", "sum"), name=("passer", "first"),
                             first_i=("i", "min")).reset_index()   # first_i: the play number of the first dropback
-    q["epa_rel"] = q["epa"] - q["db"] * q["season"].map(lg)
+    q["epa_rel"] = q["epa"] - q["db"] * q["event_id"].map(lg)
     # designed runs by quarterbacks (scrambles are already dropbacks; college text doesn't flag them, so there they
     # count as runs)
     qbs = quarterbacks(d)
     r = o[(o["kind"] == "rush") & o["rusher_id"].isin(qbs if RUNS else set())]
     if "scramble" in r:
         r = r[~r["scramble"].fillna(False).astype(bool)]
-    lr = o[o["kind"] == "rush"].groupby("season")["epa"].mean()
+    by = o[o["kind"] == "rush"].groupby("event_id")["epa"]
+    lr = league_average(by.sum(), by.size(), games)
     rr = (r.groupby(["season", "event_id", "off", "rusher_id"]).agg(runs=("epa", "size"), run_epa=("epa", "sum"),
                                                                      rname=("rusher", "first"))
           .reset_index().rename(columns={"rusher_id": "passer_id"}))
-    rr["run_rel"] = rr["run_epa"] - rr["runs"] * rr["season"].map(lr)
+    rr["run_rel"] = rr["run_epa"] - rr["runs"] * rr["event_id"].map(lr)
     q = q.merge(rr[keys + ["runs", "run_rel", "rname"]], on=keys, how="outer")
     q["name"] = q["name"].fillna(q.pop("rname"))
     for c in ("db", "epa", "epa_rel", "runs", "run_rel"):
@@ -128,28 +153,15 @@ def qb_games(plays: pd.DataFrame, games: pd.DataFrame, box: pd.DataFrame | None 
         b["n"] = col("pass_att") + col("sacked") + col("rush_att")
         b = b[(col("pass_att") + col("sacked") > 0) & (b["n"] > 0)]
         if len(b):
-            lgq = (b["qbr"] * b["n"]).groupby(b["season"]).sum() / b["n"].groupby(b["season"]).sum()
-            b["rel"] = b["n"] * (b["qbr"] - b["season"].map(lgq))
             b = b.assign(event_id=b["event_id"].astype(str), passer_id=b["athlete_id"].astype(str))
+            lgq = league_average((b["qbr"] * b["n"]).groupby(b["event_id"]).sum(), b.groupby("event_id")["n"].sum(), games)
+            b["rel"] = b["n"] * (b["qbr"] - b["event_id"].map(lgq))
             b = b.groupby(["event_id", "passer_id"])[["n", "rel"]].sum()
             idx = list(zip(q["event_id"].astype(str), q["passer_id"].astype(str)))
             q["qbr_n"] = b["n"].reindex(idx).fillna(0.0).to_numpy()
             q["qbr_rel"] = b["rel"].reindex(idx).fillna(0.0).to_numpy()
     q = q.merge(games[["event_id", "date"]], on="event_id")
     return q.sort_values(["date", "event_id"]).reset_index(drop=True)
-
-
-def qbr_scale(qg: pd.DataFrame) -> float:
-    """QBR points per 1.0 EPA per play: player-seasons with 200 or more plays of each, least squares through zero."""
-    if not len(qg) or "qbr_n" not in qg:
-        return QBR_SCALE
-    s = qg.groupby(["passer_id", "season"])[["db", "runs", "epa_rel", "run_rel", "qbr_n", "qbr_rel"]].sum()
-    n = s["db"] + s["runs"]
-    s, n = s[(n >= 200) & (s["qbr_n"] >= 200)], n[(n >= 200) & (s["qbr_n"] >= 200)]
-    if len(s) < 20:
-        return QBR_SCALE
-    x, y = (s["epa_rel"] + s["run_rel"]) / n, s["qbr_rel"] / s["qbr_n"]
-    return float((x * y).sum() / (x * x).sum())
 
 
 class QBBook:
@@ -207,32 +219,35 @@ def starters(qg: pd.DataFrame, by: str = "first") -> pd.DataFrame:
 def pregame(qg: pd.DataFrame, games: pd.DataFrame, priors: dict | None = None) -> tuple[pd.DataFrame, QBBook, dict]:
     """For every team-game: the starter, the starter's pre-game value, the recent-starter baseline and qb_delta.
     Also returns the book (values as of now) and each team's recent starter history."""
-    book = QBBook(priors, qbr_scale(qg))
+    book = QBBook(priors)
     st = {(r.event_id, r.off): r.passer_id for r in starters(qg).itertuples()}               # known at kickoff
     ended = {(r.event_id, r.off): r.passer_id for r in starters(qg, "most").itertuples()}   # known afterward
     by_game = {k: v for k, v in qg.groupby("event_id")}
     hist: dict[str, list[tuple[int, str]]] = defaultdict(list)   # team -> [(season, starter)]
     rows = []
     g = games[games["home_pts"].notna()].sort_values("date")
-    for r in g.itertuples():
-        for team in (r.home_id, r.away_id):
-            pid = st.get((r.event_id, team))
-            v, n = book.value(pid, r.season)
-            h = hist[team][-BASELINE_GAMES:]
-            if h:
-                w = np.array([BASE_DECAY ** (len(h) - 1 - i) for i in range(len(h))])
-                vals = np.array([book.value(p, r.season)[0] for _, p in h])
-                base = float((w * vals).sum() / w.sum())
-            else:
-                base = v
-            rows.append({"event_id": r.event_id, "team": team, "qb_id": pid, "qb_val": v, "qb_n": n,
-                         "qb_base": base, "qb_delta": v - base if pid else 0.0})
-        for x in by_game.get(r.event_id, pd.DataFrame()).itertuples():
-            book.add(x.passer_id, r.season, x.db + x.runs, x.epa_rel + x.run_rel, x.qbr_n, x.qbr_rel)
-        for team in (r.home_id, r.away_id):
-            pid = ended.get((r.event_id, team))
-            if pid:
-                hist[team].append((r.season, pid))
+    # a whole day's games go in the book together. A team's old starter may be playing somewhere else at the same time.
+    for _, today in g.groupby(_day(g["date"])):
+        for r in today.itertuples():
+            for team in (r.home_id, r.away_id):
+                pid = st.get((r.event_id, team))
+                v, n = book.value(pid, r.season)
+                h = hist[team][-BASELINE_GAMES:]
+                if h:
+                    w = np.array([BASE_DECAY ** (len(h) - 1 - i) for i in range(len(h))])
+                    vals = np.array([book.value(p, r.season)[0] for _, p in h])
+                    base = float((w * vals).sum() / w.sum())
+                else:
+                    base = v
+                rows.append({"event_id": r.event_id, "team": team, "qb_id": pid, "qb_val": v, "qb_n": n,
+                             "qb_base": base, "qb_delta": v - base if pid else 0.0})
+        for r in today.itertuples():
+            for x in by_game.get(r.event_id, pd.DataFrame()).itertuples():
+                book.add(x.passer_id, r.season, x.db + x.runs, x.epa_rel + x.run_rel, x.qbr_n, x.qbr_rel)
+            for team in (r.home_id, r.away_id):
+                pid = ended.get((r.event_id, team))
+                if pid:
+                    hist[team].append((r.season, pid))
     return pd.DataFrame(rows), book, hist
 
 

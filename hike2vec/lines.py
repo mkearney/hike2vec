@@ -1,13 +1,17 @@
-"""Corrected closing spreads for seasons where ESPN's pickcenter line isn't the close, and every game's opening and
-closing total (benchmarks and the edge layer only, never a game-model input).
+"""Corrected closing spreads and totals for seasons where ESPN's pickcenter line isn't the close, and every game's
+opening and closing total (benchmarks and the edge layer only, never a game-model input).
 
 The pickcenter's "consensus" line isn't always the close. In 2014-2016 it matches ESPN's "Opening" entry in 59-100
 percent of NFL games and 82-99 percent of college games, while the sportsbooks listed beside it sit about 1.4 points
-away. Later seasons sometimes name the wrong favorite (a few games a season). For 2014-2023, lines_close.parquet
-holds the median closing spread across the sportsbooks in ESPN's odds list (research/fetch_odds.py downloads it;
-build_close() writes the file), and pipeline.store_lines puts it in place of the pickcenter line. A game gets no line
-in those seasons when its odds list has no sportsbook, or when the books and a rating site name opposite favorites
-by 2 or more points (a garbled entry).
+away. Later seasons sometimes name the wrong favorite (a few games a season), and 2024 and most of 2025 have no
+pickcenter line at all. For 2014-2025, lines_close.parquet holds the median closing spread and total across the
+sportsbooks in ESPN's odds list (research/fetch_odds.py downloads it; build_close() writes the file), and
+pipeline.store_lines puts them in place of the pickcenter's. A game gets no line in those seasons when its odds list has
+no sportsbook, or when the books and a rating site name opposite favorites by 2 or more points (a garbled entry).
+
+ESPN's lists for 2012 and 2013 name no sportsbook, and its NFL consensus there has the wrong favorite in 86 of 534 games.
+So the NFL's closes for those two seasons come from nflverse's schedule. College has nothing better for 2013 than the
+consensus, which looks right (it misses results by about as much as later closes do), and no lines for 2012.
 
 totals.parquet holds each game's opening and closing total, the median across the sportsbooks in ESPN's odds list,
 plus the over and under prices at the close. ESPN keeps an opening total only some years: 2014-2016 list a separate
@@ -21,13 +25,14 @@ import json
 import numpy as np
 import pandas as pd
 
-from .config import HIST, RAW
+from .config import COLLEGE, HIST, RAW
 
 CLOSE = HIST / "lines_close.parquet"
 TOTALS = HIST / "totals.parquet"
 TOTAL_COLS = ["season", "event_id", "total_open", "total_close", "over_price", "under_price"]
 NOT_TOTAL_BOOKS = ("live", "consensus", "numberfire", "teamrankings", "accuscore")
-CLOSE_SEASONS = range(2014, 2024)
+CLOSE_SEASONS = range(2014, 2026)
+NFLVERSE_SEASONS = range(2012, 2014)      # NFL: no sportsbook in ESPN's lists
 NOT_BOOKS = ("live", "consensus", "numberfire", "teamrankings", "accuscore", "opening")  # entries that aren't a book's close
 
 
@@ -54,35 +59,49 @@ def book_close(odds: dict) -> float | None:
 
 
 def apply_close(lines: pd.DataFrame, close: pd.DataFrame | None = None) -> pd.DataFrame:
-    """Put the sportsbooks' closing spread in place of the pickcenter line for every game in lines_close.parquet
-    (a missing value there means the game gets no line)."""
+    """Put the closing spread and total in place of the pickcenter's for every game in lines_close.parquet (a missing
+    spread there means the game gets no line, and a missing total leaves the pickcenter's)."""
     if close is None:
         close = pd.read_parquet(CLOSE) if CLOSE.exists() else None
     if close is None or close.empty or lines.empty:
         return lines
-    fix = dict(zip(close["event_id"].astype(str), close["home_line"].astype(float)))
+    c = close.assign(event_id=close["event_id"].astype(str)).drop_duplicates("event_id", keep="last").set_index("event_id")
     out = lines.copy()
     ev = out["event_id"].astype(str)
-    has = ev.isin(fix.keys())
-    out.loc[has, "home_line"] = ev[has].map(fix).astype(float)
-    # games the pickcenter never priced (most of 2023, a few hundred college games a season) get the close too
-    seen = set(ev)
-    miss = [(e, v) for e, v in fix.items() if v == v and e not in seen]
-    if miss:
-        add = pd.DataFrame({"event_id": [e for e, _ in miss], "home_line": [v for _, v in miss], "line_provider": "books"})
+    has = ev.isin(c.index)
+    out.loc[has, "home_line"] = ev[has].map(c["home_line"]).astype(float)
+    if "total_line" in c and "total_line" in out:
+        out["total_line"] = ev.map(c["total_line"]).astype(float).fillna(out["total_line"].astype(float))
+    # games the pickcenter never priced (2024, most of 2023 and 2025, a few hundred college games a season) get the close too
+    miss = c[c["home_line"].notna() & ~c.index.isin(set(ev))]
+    if len(miss):
+        add = miss.reset_index().assign(line_provider="books")
         out = pd.concat([out, add.reindex(columns=out.columns)], ignore_index=True)
     return out
 
 
+def nflverse_close(seasons=NFLVERSE_SEASONS) -> pd.DataFrame:
+    """NFL closing spreads and totals from nflverse's schedule, by ESPN event id."""
+    from .roster import _file
+    g = pd.read_csv(_file("schedules", "games.csv", fresh=False), usecols=["season", "espn", "spread_line", "total_line"])
+    g = g[g["season"].isin(list(seasons)) & g["espn"].notna() & g["spread_line"].notna()]
+    return pd.DataFrame({"season": g["season"].astype(int), "event_id": g["espn"].astype("int64").astype(str),
+                         "home_line": -g["spread_line"].astype(float) + 0.0, "total_line": g["total_line"].astype(float)})
+
+
 def build_close(seasons=CLOSE_SEASONS) -> pd.DataFrame:
     """Write lines_close.parquet from the odds lists in data/<league>/raw/espn/odds/<season>/<event>.json (every game
-    with a list gets a row; NaN where there's no usable sportsbook line)."""
+    with a list gets a row; NaN where there's no usable sportsbook line), after nflverse's NFL closes."""
     rows = []
     for s in seasons:
         for f in sorted((RAW / "espn" / "odds" / str(s)).glob("*.json")):
-            v = book_close(json.loads(f.read_text() or "{}"))
-            rows.append({"season": s, "event_id": f.stem, "home_line": np.nan if v is None else v})
-    out = pd.DataFrame(rows, columns=["season", "event_id", "home_line"])
+            odds = json.loads(f.read_text() or "{}")
+            v = book_close(odds)
+            rows.append({"season": s, "event_id": f.stem, "home_line": np.nan if v is None else v,
+                         "total_line": book_totals(odds)["total_close"]})
+    out = pd.DataFrame(rows, columns=["season", "event_id", "home_line", "total_line"])
+    if not COLLEGE:
+        out = pd.concat([nflverse_close(), out], ignore_index=True)
     out.to_parquet(CLOSE, index=False)
     return out
 

@@ -122,6 +122,12 @@ def venue_loc(home: str, season: int, neutral: bool, city: str | None, state: st
     return home_loc(home, season)
 
 
+def moved(home: str, season: int, city: str | None) -> bool:
+    """NFL: whether a game was played in some other city than the home team's. ESPN leaves its neutral flag off 19 of
+    these: London and Toronto through 2013, and games moved by snow, wildfires, a hurricane, or COVID rules."""
+    return city in CITY and miles(CITY[city], home_loc(home, season)) > 60
+
+
 def miles(a, b) -> float:
     if not a or not b:
         return 0.0

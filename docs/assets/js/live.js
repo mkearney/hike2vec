@@ -80,6 +80,8 @@ function playKind(type, low) {
 const NAME = "[A-Z][A-Za-z]{0,3}\\.\\s?(?:St\\.\\s?)?[A-Z][A-Za-z'\\-]+(?:\\s(?:[A-Z][a-z][A-Za-z'\\-]*\\.?|II|III|IV))*";
 const RE_LEAD = /^(?:\s*\([^)]*\)\s*)+/;
 const RE_ACTOR = new RegExp(`^(${NAME})\\s+(pass|sacked|scrambles|up the middle|left|right|rush|for|to|kneels|spiked|FUMBLES|Aborted|steps|ran|runs|middle|end)`);
+// a first name spelled out, or left off, in gamebook text: "Alex Smith pass incomplete short right", "Ryan sacked at"
+const RE_ACTOR_WORDS = /^([A-Z][A-Za-z'\-]+(?: [A-Z][A-Za-z'.\-]+){0,2})\s+(pass(?= (?:incomplete )?(?:short|deep)\b)|sacked(?= at)|scrambles|up the middle|(?:left|right) (?:end|tackle|guard)|kneels|spiked)\b/;
 const RE_TARGET = new RegExp(`pass (?:incomplete )?(?:(?:short|deep) )?(?:(?:left|middle|right) )?(?:intended for |to )(${NAME})`);
 // notes in front of some plays: "M.Jerrell reported in as eligible.", "Direct snap to D.Henry.", "T.Hill at quarterback."
 const RE_NOTE = new RegExp(`(?:[A-Z][\\w.,'\\- ]+? reported in as eligible[^.]*\\.|[Dd]irect [Ss]nap(?: to (?:${NAME}|[^.]+))?\\.|[A-Z][\\w.'\\- ]+? (?:in|at) (?:at )?(?:QB|quarterback)\\.)\\s*`, "g");
@@ -113,6 +115,23 @@ const alias = (a) => ABBR_ALIAS[a] || a;
 const halfOf = (q) => (q <= 2 ? 1 : q <= 4 ? 2 : 3);
 const cleanText = (s) => String(s || "").replace(RE_LEAD, "").trim();
 const shortName = (s) => String(s || "").replace(/^([A-Z][A-Za-z]{0,3}\.)(?=[A-Z])/, "$1 ");
+
+// One end of a play: down, distance, yards to the end zone, and the team with the ball. The feed gives field position
+// twice, as the distance to the end zone and as a yard line counted from the home team's goal line. The NFL's distance is
+// often wrong when the ball doesn't move or gets kicked away (still), so those plays use the yard line. In college the
+// yard line only fills in for a blank distance. A kickoff has no down, though college lists it as first and ten, and a
+// distance of 0 near the goal line means goal to go. hike2vec/parse.py (spot, situation) does the same for training.
+const T_STILL = new Set(["3", "52", "17", "37", "59", "60", "18", "38", "40"]), T_KICKOFF = new Set(["53", "12", "32"]), GOAL_TO_GO = 30;
+const RE_STILL = /pass incomplete|punts |punt is blocked|blocked punt|field goal(?! formation)/, RE_KICKOFF = /^(?:#\d+ )?[A-Z][\w'., \-]{1,40}? kick-?off\b/;
+const isStill = (type, low) => T_STILL.has(type) || RE_STILL.test(low);
+const isKickoff = (type, kind, text) => T_KICKOFF.has(type) || (kind !== "pass" && kind !== "rush" && RE_KICKOFF.test(text));
+function situation(x, homeId, still, kickoff) {
+  const team = x.team ? String(x.team.id) : null, on = (v) => isNum(v) && v >= 1 && v <= 99;
+  const line = team && isNum(x.yardLine) ? (team === homeId ? 100 - x.yardLine : +x.yardLine) : null;
+  const yl = on(line) && (!on(x.yardsToEndzone) || (still && !CFB)) ? line : x.yardsToEndzone;
+  if (kickoff) return { down: null, togo: null, yl, team };
+  return { down: x.down, togo: isNum(x.distance) && x.distance <= 0 && on(yl) && yl <= GOAL_TO_GO ? yl : x.distance, yl, team };
+}
 
 // The feed lists the start of the home team's punts from the wrong end of the field: a punt from the punter's own 15
 // shows up as starting at the other team's 15. The model then prices the punt as a team giving up a short field goal.
@@ -213,11 +232,12 @@ function readGame(js, pg) {
       start: (d.start || {}).text || "", q: ((d.start || {}).period || {}).number, clk: ((d.start || {}).clock || {}).displayValue, isScore: !!d.isScore, plays: [] });
     for (const p of d.plays || []) {
       const s = p.start || {}, e = p.end || {}, text = String(p.text || "").trim(), low = text.toLowerCase(), type = String((p.type || {}).id || "");
-      G.plays.push({ id: String(p.id), drive: di, type, ttext: (p.type || {}).text || "", text, low, kind: playKind(type, low),
+      const kind = playKind(type, low);
+      G.plays.push({ id: String(p.id), drive: di, type, ttext: (p.type || {}).text || "", text, low, kind,
         q: (p.period || {}).number, clock: secs((p.clock || {}).displayValue), clk: (p.clock || {}).displayValue,
         rhs: p.homeScore, ras: p.awayScore, scoring: !!p.scoringPlay, yds: p.statYardage,
-        s: { down: s.down, togo: s.distance, yl: s.yardsToEndzone, team: s.team ? String(s.team.id) : null, dd: s.downDistanceText || s.shortDownDistanceText || "" },
-        e: { down: e.down, togo: e.distance, yl: e.yardsToEndzone, team: e.team ? String(e.team.id) : null } });
+        s: { ...situation(s, home.id, isStill(type, low), isKickoff(type, kind, text)), dd: s.downDistanceText || s.shortDownDistanceText || "" },
+        e: situation(e, home.id, true) });
     }
   }
   fixPuntSpots(G.plays, home.id);
@@ -256,7 +276,7 @@ function liveModelPass(G) {
     p.valid = ok(p.s) && p.kind !== "other" && isNum(p.q) && isNum(p.clock);
     if (p.valid) p.ep0 = epOf(p.s.down, p.s.togo, p.s.yl, hsecOf(p.q, wclk(p.q, p.clock)));
     // points the offense scored on the play, as for EPA in hike2vec/epa.py: a touchdown counts 7, the try 0
-    let ph = dh - da;
+    let ph = (p.hs1 - p.hs0) - (p.as1 - p.as0);
     if (isTry(p) && Math.abs(ph) <= 2) ph = 0;
     if (Math.abs(ph) >= 6) ph = 7 * Math.sign(ph);
     p.ptsOff = p.off ? (p.off === home.id ? ph : -ph) : 0;
@@ -336,7 +356,7 @@ const C_PASS = /^(.+?) pass(?:es)?\b/, C_SACK = /^(.+?) sacked\b/, C_RUSH = /^(.
 const C_TARGET = /\bpass(?: complete| incomplete)?(?: short| deep)?(?: left| middle| right)? (?:to|intended for) (.+?)(?= for |,| \(|\.\s*$|\s*$| caught| dropped| thrown)/;
 const C_FORMATION = /^(?:No Huddle-Shotgun|No Huddle|Shotgun|Pistol)\s+/i, C_JERSEY = /#\d+\s*/g;
 const C_TD_PASS = /^(.+?) \d+ (?:Yd|Yard|Yds) [Pp]ass [Ff]rom (.+?)(?= \(|,|\.?\s*$)/, C_TD_RUSH = /^(.+?) \d+ (?:Yd|Yard|Yds) (?:Run|Rush)\b/;
-const C_LASTFIRST = /^([A-Z][\w'\-]+(?: (?:Jr\.|Sr\.|II|III|IV|[A-Z][\w'\-]+))*), ([A-Z][\w'.\-]+(?: [A-Z][\w'.\-]+)*)$/;
+const C_LASTFIRST = /^([A-Z][\w'\-]+(?: (?:Jr\.|Sr\.|II|III|IV|[A-Z][\w'\-]+))*), ?([A-Z][\w'.\-]+(?: [A-Z][\w'.\-]+)*)$/;
 const cName = (x) => {
   if (!x) return null;
   x = x.trim().replace(/[.,]+$/, "");
@@ -364,7 +384,7 @@ function nflActors(text, kind) {
   const i = text.indexOf("REVERSED."), ruled = i < 0 ? "" : text.slice(i + 9);
   const body = cleanText(cleanText(ruled.trim() && !RE_TRY.test(ruled) ? ruled : text).replace(RE_NOTE, ""));
   if (C_TD_PASS.test(body) || C_TD_RUSH.test(body)) return collegeActors(body, kind);
-  const a = RE_ACTOR.exec(body), t = kind === "pass" ? RE_TARGET.exec(body) : null;
+  const a = RE_ACTOR.exec(body) || RE_ACTOR_WORDS.exec(body), t = kind === "pass" ? RE_TARGET.exec(body) : null;
   return { [kind === "pass" ? "passer" : "rusher"]: a && a[1], target: t && t[1] };
 }
 // "P.Mahomes" -> {ini: "p", last: "mahomes"}, "Patrick Mahomes" -> {first: "patrick", last: "mahomes"}
