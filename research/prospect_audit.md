@@ -149,6 +149,9 @@ backtest we published. The second is the same model without birth dates, which i
 | Log loss on the same players | 0.0570 | 0.0691 | 0.0583 |
 | Order of the drafted players (1 is perfect) | 0.49 | 0.45 | 0.50 |
 
+ESPN's current list is an outside check, since no model sees it. As of December 24, 28 of its top 32 players aren't
+offensive linemen. Our top 32 has 18 of them, up from 11.
+
 Player values improve too, mostly in college. There, a quarterback's Value in one season now correlates with the next
 one's at 0.49, up from 0.45. In the NFL it's 0.47, up from 0.46.
 
