@@ -137,12 +137,16 @@ time. It also changes the formula's share of the average. Nothing it tries impro
 
 The settings behind the ratings are the soft spot. How fast Elo moves, how much carries over between seasons, and 16 others
 were picked by people looking at this same backtest. `settings.py` draws random sets of them. In the NFL, ours beats all 400
-sets, and the whole range from best to worst is only 0.6169 to 0.6210. In college it beats 98 percent of 200. Then the script
-lets earlier seasons pick the settings for each season from 2017 on. That scores 0.6186 against our 0.6163 in the NFL, and
-0.4951 against 0.4947 in college. So the backtest flatters us by about 0.002 in the NFL and 0.0004 in college.
+sets, and the whole range from best to worst is only 0.6169 to 0.6210. In college it beats 99 percent of 200. Then the script
+lets earlier seasons pick the settings for each season from 2017 on. In the NFL, that scores 0.6186 against our 0.6163. So
+the backtest flatters us by about 0.002 there.
 
-2026 is the cleaner test, since nothing was picked on it. Our settings still beat most random sets there, but no longer
-nearly all of them.
+College goes the other way. The search picks the same set every year, and it scores 0.4940 against our 0.4944. In 2026, it's
+0.4989 against 0.5013. Over all ten seasons that's 0.0006 better than ours (0.0001 to 0.0011). So college's settings don't
+flatter us, and a proper search has a little to gain.
+
+2026 is the cleaner test of ours, since nothing was picked on it. They still beat most random sets there (64 percent in the
+NFL and 74 in college), but no longer nearly all of them.
 
 ## The spread of the forecasts
 
@@ -165,9 +169,9 @@ dates (up to 24,143).
 
 The test can't see leaks that come in through a fitted model, so those were checked one at a time. Expected points are fit on
 every season, including the ones being tested. Fitting them only on seasons through 2016 and scoring 2017 to 2025 changes
-log loss by 0.0002 in the NFL (−0.0002 to +0.0005). Total QBR's opponent adjustment might use full seasons. Dropping
-QBR altogether changes nothing (0.6176 both ways). And a model trained on shuffled results learns nothing: it misses by 14.46
-points, the same as always guessing a tie.
+log loss by 0.0002 in the NFL (−0.0002 to +0.0005) and by less than 0.0001 in college. Total QBR's opponent adjustment might
+use full seasons. Dropping QBR altogether changes nothing (0.6176 both ways). And a model trained on shuffled results learns
+nothing: it misses by 14.46 points, the same as always guessing a tie.
 
 The last review listed two more small ones, and neither is a problem. An NFL team with no roster value takes its season's
 average. Since 2016, that's only 14 early games of 2016 where neither team has one, so it cancels out. And a passer counts

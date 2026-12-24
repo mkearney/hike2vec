@@ -136,9 +136,10 @@ last season all scored within 0.0006 of the blend when they were tested (`resear
 network's share of the blend is zero now, so both forecasts are the linear model's.
 
 About 20 of the models' settings, like how fast a rating moves, were picked by people looking at this same backtest.
-When earlier seasons pick the settings instead, the score is 0.002 worse in the NFL and 0.0004 worse in college.
-That's about how much the table flatters us. Every input was also checked for hindsight by replacing everything after
-a date with noise and rebuilding. No earlier game's inputs changed (`research/model_audit.md`).
+When earlier seasons pick the settings instead, the score is 0.002 worse in the NFL and 0.0004 better in college. So
+the NFL table flatters us by about that much, and the college one doesn't. Every input was also checked for hindsight
+by replacing everything after a date with noise and rebuilding. No earlier game's inputs changed
+(`research/model_audit.md`).
 
 A home-built version of DVOA didn't help either. It grades every play against the league average for its down,
 distance, field position, score, and time left, counts every fumble the same whoever recovers it, and adjusts for
