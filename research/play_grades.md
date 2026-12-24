@@ -1,8 +1,8 @@
 # Getting more out of the plays
 
 Written 2026-12-22. The play-by-play had just gained snap times, yards after the catch, air yards, and penalties, and
-qbWPA was new too. This note asks what the plays can add to the forecasts, new fields included. The code is in
-`research/play_grades/`.
+qbWPA was new too (one WPA for every player has since replaced it). This note asks what the plays can add to the
+forecasts, new fields included. The code is in `research/play_grades/`.
 
 Everything here is season-ahead. Each season from 2012 to 2025 (2016 to 2025 for in-game numbers) is forecast by models
 fit on earlier seasons only. Lower log loss is better, and a coin flip scores 0.693. Intervals are 95 percent, from

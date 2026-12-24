@@ -517,6 +517,29 @@ def eval_wp(c: Ctx):
             "n": f"{num(b['plays'])} plays in {num(b['games'])} games", "run": c.run("wp_backtest")}
 
 
+def perf_wpa(c: Ctx):
+    b = c.A("wpa_backtest.json")
+    if not b:
+        return {"kind": "none"}
+    r = b["r2"]
+    h = "Correlation between a player's rate one season and his credit per play the next, "
+    return {"kind": "oos", "groups": [
+        G("Regression", T("R²", f"{r['site']:.1f}%", "How much of an offense's or defense's result in one game last season's "
+                          "WPA rates explain. One game is mostly noise, so small numbers are normal.")),
+        G("Year to year", T("Offense", f"{b['off']:.2f}", h + "with 300 or more average plays in both."),
+          T("Defense", f"{b['def']:.2f}", h + "with 300 or more average plays in both."))],
+        "bench": bench("R²", [B("Games start from the real pregame forecast", f"{r['forecast']:.1f}%"),
+                              B("Nothing pulled toward average", f"{r['raw']:.1f}%")])}
+
+
+def eval_wpa(c: Ctx):
+    b = c.A("wpa_backtest.json")
+    if not b:
+        return None
+    return {"method": "Each season's rates against the next season's games", "period": seasons(*b["seasons"]),
+            "n": f"{num(b['games'])} games", "run": c.run("wpa_backtest")}
+
+
 # ------------------------------------------------------------------------ dynamic text
 def blend_method(c: Ctx):
     b = c.A("blend.json") or {}
@@ -856,49 +879,32 @@ CARDS = [
      "limits": "Passers and receivers share credit, and offensive linemen get box-score lines only.",
      "deps": ["ep"],
      "trained": ("data", "refit with every update"),
-     "changes": [NEW_NFL, NEW_CFB]},
+     "changes": [NEW_NFL, NEW_CFB,
+                 ("minor", "2026-12-23", NFL, "The regular season and postseason are separate. A postseason Value starts "
+                  "from the player's regular-season one instead of a backup's.")]},
 
-    {"id": "qb_wpa", "group": "players", "leagues": NFL, "name": "Quarterback win probability added (qbWPA)",
-     "purpose": "How much each quarterback's plays moved the team's chance to win, added up by season and career.",
-     "method": ("The change in win probability on each play the quarterback controls, from the snap to right after the "
-                "play. Passes, scrambles, designed runs, and the defensive fouls they draw count in full. Sacks count "
-                "75 percent, since the line shares the blame. Handoffs, kneels, and teammates' fouls count zero. On 4th "
-                "down, the play is measured from the chance of going for it, so the coach's call doesn't count. The "
-                "pregame forecast keeps team strength but puts the same quarterback on both sides, so a starter isn't "
-                "charged for his own rating. The steadied rate adds 1,000 plays at the league average."),
-     "inputs": "Every NFL play with a down since 2009, with the in-game win probability model and each game's pregame forecast.",
-     "perf": perf_none("A measure of what happened, not a forecast. One season's rate is mostly noise: two random "
-                       "halves of a quarterback's season correlate 0.23."),
-     "eval": None,
-     "limits": ("Win probability moves less in lopsided games, so quarterbacks whose teams win big get less per play. A "
-                "receiver's lost fumble after a catch counts against the quarterback. The win probability model was "
-                "fit on the seasons it grades."),
+    {"id": "wpa", "group": "players", "leagues": NFL, "name": "Win probability added (WPA)",
+     "purpose": "How many wins every player's plays and snaps were worth, compared with an average player at his position.",
+     "method": ("The change in win probability on each play, with every game scored as if the teams were even at kickoff, "
+                "and measured against what the opponent usually allows. Players named on a play get a set share: a "
+                "passer half, his receiver a quarter, a runner half, a sacker all of it. The rest is split by snaps "
+                "among the offensive line, or the whole defense. Small samples are pulled toward average, and a ridge "
+                "regression on who played together sorts out teammates."),
+     "inputs": "Every NFL play since 2013, the in-game win probability model, and game-by-game snap counts.",
+     "perf": perf_wpa,
+     "eval": eval_wpa,
+     "limits": ("Linemen and most defenders share their unit's credit, so a good line looks a lot like a good offense. "
+                "Rates of offensive players who change teams barely carry over."),
      "deps": ["wp", "ep"],
      "trained": ("data", "recomputed with every update"),
-     "changes": [("new", "2026-12-21", NFL, "First release."),
-                 ("minor", "2026-12-21", NFL, "The pregame forecast leaves out both starting quarterbacks' ratings. "
-                  "It used to count them, so a highly rated quarterback was graded against his own rating, about 0.1 "
-                  "wins per 100 plays for the best."),
-                 ("minor", "2026-12-21", NFL, "The steadied rate adds 1,000 plays, down from 1,700. Without the "
-                  "quarterbacks' ratings in the forecast, a quarterback's rate repeats more, so it needs less padding.")]},
-
-    {"id": "receiver_wpa", "group": "players", "leagues": NFL, "name": "Receiver win probability added",
-     "purpose": "How much the passes thrown to each player moved the team's chance to win, added up by season and career.",
-     "method": ("The change in win probability on each pass thrown to the player, measured the same way as qbWPA and "
-                "from the same quarterback-neutral pregame forecast. On 4th down, it's measured from the chance of going "
-                "for it. The passer has the same plays in qbWPA, the way Value shares a pass. Sacks, plays a penalty "
-                "wiped out, and the last snap of a half don't count. The steadied rate adds 200 targets at "
-                "the league average."),
-     "inputs": "Every NFL pass with a named target since 2009, with the in-game win probability model.",
-     "perf": perf_none("A measure of what happened, not a forecast. Two random halves of a receiver's season correlate "
-                       "0.17, so a rate takes about 200 targets before it's half signal. Expected points per target "
-                       "repeats more (0.28)."),
-     "eval": None,
-     "limits": ("A receiver can't control where the ball goes or when, so a few late targets in close games decide most "
-                "of a season. Incompletions count against the receiver even when the throw was off."),
-     "deps": ["wp", "ep"],
-     "trained": ("data", "recomputed with every update"),
-     "changes": [("new", "2026-12-21", NFL, "First release.")]},
+     "changes": [("new", "2026-12-21", NFL, "First release, as qbWPA for quarterbacks and receiving WPA."),
+                 ("major", "2026-12-22", NFL, "One WPA for every player. It replaces qbWPA, receiving WPA, and the "
+                  "steadied rate. Games start even, credit is shared, and small samples are pulled toward average, so "
+                  "totals are smaller than before."),
+                 ("patch", "2026-12-23", NFL, "The regular season and postseason are separate. The Super Bowls of the "
+                  "2014, 2015, and 2018 seasons no longer list each team's players under the other."),
+                 ("minor", "2026-12-24", NFL, "Built on the new win probability model. A player's season typically moves by "
+                  "0.02 wins.")]},
 
     {"id": "defender_epa", "group": "players", "leagues": ALL, "name": "Defender EPA",
      "purpose": "Which defenders make the most valuable plays, in EPA per game and points per game above replacement.",
@@ -917,7 +923,9 @@ CARDS = [
      "trained": ("data", "refit with every update"),
      "changes": [("new", "2026-12-01", ALL, "First release."),
                  ("patch", "2026-12-04", ALL, "Teammates who share an initial and last name, like Quinnen and Quincy "
-                  "Williams, get their own plays. They used to get none.")]},
+                  "Williams, get their own plays. They used to get none."),
+                 ("minor", "2026-12-23", NFL, "The regular season and postseason are separate. A postseason Value starts "
+                  "from the player's regular-season one.")]},
 
     # ------------------------------------------------------------- playoffs
     {"id": "playoffs", "group": "post", "leagues": NFL, "name": "Playoff odds",

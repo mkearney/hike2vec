@@ -1,5 +1,8 @@
 # Win probability added for every player
 
+Replaced on 2026-12-22 by one WPA for every player (`research/wpa.md`). The code and scripts this describes were
+removed then. They're in the git history at commit f009a6f.
+
 Written 2026-12-21. qbWPA (`hike2vec/qbwpa.py`) gives quarterbacks credit for the change in win probability on the
 plays they control. This study hands the same changes to everyone else the play-by-play names, then checks whether a
 player's number repeats. The scripts are in `research/player_wpa/`. Of the new roles, only receivers' WPA went on

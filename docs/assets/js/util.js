@@ -36,7 +36,8 @@ const pct = (p, d = 0) => {
 };
 const ord = (n) => { n = Math.round(n); const s = ["th", "st", "nd", "rd"], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
 const slugify = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-const art = (k) => { const t = document.getElementById("art-" + k); return t ? t.innerHTML : ""; };
+// logo mark, ball, and spot art: <template id="art-*"> in the page shell (hike2vec/brand.py), colored by theme tokens
+const art = (k, cls = "") => { const t = document.getElementById("art-" + k); return t ? (cls ? t.innerHTML.replace(/class="art [^"]*/, `$& ${cls}`) : t.innerHTML) : ""; };
 const erf = (x) => { const t = 1 / (1 + 0.3275911 * Math.abs(x)); const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x); return x >= 0 ? y : -y; };
 const Phi = (z) => 0.5 * (1 + erf(z / Math.SQRT2));
 // dates and kickoff times in the visitor's own time zone (Eastern, Detroit, when the browser doesn't say)

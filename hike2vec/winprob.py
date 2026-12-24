@@ -316,7 +316,7 @@ def mix(trees_log_odds, z, share: float = MIX) -> np.ndarray:
 class Mix:
     """The trees and the formula together, called like a classifier on a matrix of INPUTS. A matrix of FEATURES alone
     works too: that leaves out how well each offense has played so far, so only the state of the game counts. Win
-    probability added is measured that way (qbwpa.py). Otherwise a good play would also earn credit for raising the
+    probability added is measured that way (swings.py). Otherwise a good play would also earn credit for raising the
     model's opinion of the team."""
 
     def __init__(self, trees, form: dict, share: float = MIX):

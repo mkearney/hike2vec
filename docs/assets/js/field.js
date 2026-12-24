@@ -2,7 +2,7 @@
 // football on it. Matchups uses it for edges (the ball sits nearer the team the edge favors) and team pages for ranks
 // (the ball drives from the left goal line toward the right end zone, further for a better rank).
 
-import { esc } from "./util.js";
+import { esc, art } from "./util.js";
 
 // The field is drawn in a 1000 x 116 box that scales with the row, so it keeps its shape at any width. The playing
 // surface narrows toward the far sideline; a darker band below it is the field's front edge; the goalposts rise into
@@ -48,11 +48,8 @@ function fieldParts() {
   return F;
 }
 
-// the logo's football (hike2vec/brand.py), without the brackets, with its stripes and laces in white. The fill is
-// the logo's gradient (#h2v-ball).
-const BALL = `<svg class="fb" viewBox="-56 -48 112 96" aria-hidden="true"><path d="M-54.8 0C-26.8 -46.4 26.8 -46.4 54.8 0C26.8 46.4 -26.8 46.4 -54.8 0Z" fill="url(#h2v-ball)"/>
-  <path d="M-37.1 -16.37L-29.5 -22.26L-29.5 22.26L-37.1 16.37ZM37.1 -16.37L29.5 -22.26L29.5 22.26L37.1 16.37Z" fill="#fff"/><g fill="none" stroke="#fff" stroke-linecap="round"><path d="M-19.6 0H19.6" stroke-width="5"/>
-  <path d="M-16.85 -7.9V7.9M-5.6 -7.9V7.9M5.6 -7.9V7.9M16.85 -7.9V7.9" stroke-width="4.4"/></g></svg>`;
+// the logo's football, from the page's own template (hike2vec/brand.py)
+const BALL = art("ball");
 
 // A field with the ball carried from x0 to x1 (yards along the field, 60 is midfield). cls colors the trail: "a" and
 // "b" are the two Matchups teams, "one" the team on a team page.

@@ -17,9 +17,7 @@
   --accent-ink: #1c5cab;
   --hot: #eb6834;         /* series 2: brand */
   --hot-soft: #fde3d7;
-  --brand: #8c4621;       /* the logo's 2 and the football in the spot art */
-  --ball-hi: #bd6e37;     /* the logo's football: a gradient, top to bottom */
-  --ball-lo: #7e3208;
+  --brand: #a24a17;       /* the logo's 2, and a route in the spot art */
   --good: #0c7a0c;        /* status text */
   --bad: #c03434;
   --heat-pos: #2a78d6;    /* diverging poles */
@@ -39,7 +37,7 @@
     --bg: #000000; --surface: #0d1015; --surface-2: #161b22; --surface-3: #1f2630; --border: #1c222b;
     --text: #eef1f5; --text-2: #b4bdc9; --text-3: #808b9a;
     --accent: #3987e5; --accent-soft: #1c3a5e; --accent-ink: #86b6ef;
-    --hot: #d95926; --hot-soft: #3d2215; --brand: #c9773f; --ball-hi: #d08850; --ball-lo: #9d4f1f; --lace: #f0efec;
+    --hot: #d95926; --hot-soft: #3d2215; --brand: #d6793f;
     --good: #3fbf3f; --bad: #e66767; --heat-pos: #3987e5; --heat-neg: #e66767; --dot: #39424f;
     --shadow: none; --edge-shade: rgba(0, 0, 0, .7);
     --ctl-bg: var(--surface-2); --ctl-border: transparent; --ctl-on: var(--surface-3);
@@ -50,7 +48,7 @@
   --bg: #000000; --surface: #0d1015; --surface-2: #161b22; --surface-3: #1f2630; --border: #1c222b;
   --text: #eef1f5; --text-2: #b4bdc9; --text-3: #808b9a;
   --accent: #3987e5; --accent-soft: #1c3a5e; --accent-ink: #86b6ef;
-  --hot: #d95926; --hot-soft: #3d2215; --brand: #c9773f; --ball-hi: #d08850; --ball-lo: #9d4f1f; --lace: #f0efec;
+  --hot: #d95926; --hot-soft: #3d2215; --brand: #d6793f;
   --good: #3fbf3f; --bad: #e66767; --heat-pos: #3987e5; --heat-neg: #e66767; --dot: #39424f;
   --shadow: none; --edge-shade: rgba(0, 0, 0, .7);
   --ctl-bg: var(--surface-2); --ctl-border: transparent; --ctl-on: var(--surface-3);
@@ -90,22 +88,20 @@ p { margin: 0 0 .8em; }
 .brand { display: flex; align-items: center; flex: none; border-radius: 6px; }
 .brand:hover { text-decoration: none; }
 .brand:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
-.brand-logo { height: 26px; width: auto; }
+.brand-logo { height: 30px; width: auto; }
 
 /* ------------------------------------------------------------------ logo + spot art (hike2vec/brand.py)
-   The SVGs carry classes, not colors, so they follow the theme. --art-cut is whatever sits behind the art. */
+   The SVGs carry classes, not colors, so they follow the theme. --art-cut is whatever sits behind the art. The ball
+   is a picture, the same in both themes. */
 .art { --art-cut: var(--bg); display: block; }
 .art .s-ink { stroke: var(--text); } .art .f-ink { fill: var(--text); }
-.art .f-ball { fill: var(--brand); } .art .s-ball { stroke: var(--brand); } .art .f-brand { fill: var(--brand); }
-.art .ball-hi { stop-color: var(--ball-hi); } .art .ball-lo { stop-color: var(--ball-lo); }
-/* the logo's stripes and laces: cut in the background color, or cream in the dark theme, like a real ball's */
-.art .f-lace { fill: var(--lace, var(--art-cut)); } .art .s-lace { stroke: var(--lace, var(--art-cut)); }
+.art .f-brand { fill: var(--brand); } .art .s-brand { stroke: var(--brand); }
 .art .s-cut { stroke: var(--art-cut); } .art .f-cut { fill: var(--art-cut); }
-.art .f-blue { fill: var(--accent); } .art .s-blue { stroke: var(--accent); } .art .f-soft { fill: var(--hot-soft); }
+.art .s-blue { stroke: var(--accent); }
 .card .art { --art-cut: var(--surface); }
 .page-head:has(> .spot) { flex-wrap: nowrap; align-items: center; }
 .page-head:has(> .spot) > div { min-width: 0; }
-.page-head .spot { width: 52px; height: 52px; flex: none; margin-left: auto; opacity: .9; }
+.page-head .spot { width: 52px; height: 52px; flex: none; margin-left: auto; }
 .prose .page-head .spot { width: 48px; height: 36px; }
 @media (max-width: 720px) { .page-head .spot { display: none; } }
 .loading { display: flex; flex-direction: column; align-items: center; gap: 14px; }
@@ -164,6 +160,7 @@ select, input[type=search], input[type=text] { font: inherit; color: var(--text)
 input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 /* iOS zooms the page in when a field under 16px gets focus, and the zoom stays on every page after */
 .seg { display: inline-flex; background: var(--surface-2); border-radius: 10px; padding: 3px; gap: 2px; flex-wrap: wrap; }
+.seg[hidden] { display: none; }
 .seg button { font: inherit; font-size: 13px; border: 0; background: transparent; color: var(--text-2); padding: 5px 11px; border-radius: 8px; cursor: pointer; font-weight: 500; }
 .seg button.on { background: var(--ctl-on); color: var(--text); box-shadow: var(--shadow); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -492,7 +489,7 @@ h2.day { margin: 22px 0 10px; font-size: 16px; }
 .leagues a.on { background: var(--ctl-on); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
 .chooser main { min-height: calc(100vh - 140px); }
 .choose-hero { text-align: center; max-width: 760px; margin: 56px auto 32px; }
-.hero-mark { height: 48px; width: auto; margin: 0 auto 20px; }
+.hero-mark { height: 72px; width: auto; margin: 0 auto 20px; }
 .choose-hero h1 { font-size: clamp(28px, 5vw, 42px); letter-spacing: -.02em; margin: 0; }
 .choices { display: grid; grid-template-columns: 1fr; gap: 28px; max-width: 1180px; margin: 0 auto 56px; }
 .group-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
@@ -638,7 +635,7 @@ table.zones td:first-child { min-width: 128px; }
 @keyframes h2v-live { 50% { opacity: .35; } }
 .nav a.has-live::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 0 1px 6px; border-radius: 50%;
   background: var(--bad); vertical-align: middle; animation: h2v-live 1.8s ease-in-out infinite; }
-svg.poss { display: inline-block; width: 16px; height: 10.3px; flex: none; margin-left: 6px; vertical-align: -1px; }
+svg.poss { display: inline-block; width: 17px; height: 12.2px; flex: none; margin-left: 6px; vertical-align: -1px; }
 
 /* live and final cards on the Games page open the game: the link stretches over the card, team links stay on top */
 .game { position: relative; }
@@ -930,8 +927,8 @@ h3.def { width: fit-content; text-underline-offset: 4px; }
 .fx-field .t0 { stop-opacity: .1; } .fx-field .t1 { stop-opacity: .95; }
 .fx-field .t0.a, .fx-field .t1.a { stop-color: var(--ta, var(--accent)); } .fx-field .t0.b, .fx-field .t1.b { stop-color: var(--tb, var(--hot)); }
 .fx-field .t0.one, .fx-field .t1.one { stop-color: var(--tc, var(--accent)); }
-.fx-ball { position: absolute; width: clamp(18px, 4.6cqw, 32px); aspect-ratio: 112 / 96; transform: translate(-50%, -62%); z-index: 1; }
-.fx-ball .fb { display: block; width: 100%; height: 100%; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .25)); }
+.fx-ball { position: absolute; width: clamp(18px, 4.6cqw, 32px); aspect-ratio: 204 / 146; transform: translate(-50%, -64%); z-index: 1; }
+.fx-ball svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .25)); }
 .fx-shadow { position: absolute; width: clamp(15px, 3.8cqw, 26px); height: clamp(4px, 1cqw, 7px); transform: translate(-48%, 40%); border-radius: 50%; background: rgba(0, 20, 0, .28); filter: blur(1.5px); }
 .fd { max-width: 880px; margin: 0 auto; }
 .fd-head, .fd-row { display: grid; grid-template-columns: 180px minmax(0, 1fr); align-items: center; }
@@ -1040,7 +1037,7 @@ h3.def { width: fit-content; text-underline-offset: 4px; }
 .t25 { display: flex; flex-direction: column; max-width: 460px; min-height: 100vh; min-height: 100svh; margin: 0 auto;
   padding: 10px 12px 6px; font-size: clamp(11.5px, 2svh, 15px); line-height: 1.25; }
 .t25-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.t25-top .brand-logo { height: 25px; }
+.t25-top .brand-logo { height: 29px; }
 .t25-top .stamp { border: 0; padding: 0; text-align: right; font-size: 11.5px; line-height: 1.35; }
 .t25-head, .t25-row { display: grid; grid-template-columns: 1.6em 1.45em minmax(0, 1fr) 3.3em 3.5em; align-items: center;
   column-gap: .6em; padding: 0 .5em; }
@@ -1104,6 +1101,7 @@ h3.def { width: fit-content; text-underline-offset: 4px; }
   .controls > select { flex: 0 1 auto; max-width: 48%; }
   .seg { border-radius: 9px; }
   .seg button { font-size: 12.5px; padding: 4px 9px; border-radius: 7px; }
+  :is(#pphase, #pmode) button { padding: 4px 7px; }   /* both on one row */
   .filters { flex-wrap: wrap; }
   .filters input[type=search] { flex: 1 1 100%; width: 100%; }
   .fsel { display: flex; gap: 6px; flex: 1 1 100%; min-width: 0; overflow-x: auto; scrollbar-width: none; }

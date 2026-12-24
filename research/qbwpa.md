@@ -1,5 +1,8 @@
 # Quarterback win probability added (qbWPA)
 
+Replaced on 2026-12-22 by one WPA for every player (`research/wpa.md`). The code and scripts this describes were
+removed then. They're in the git history at commit f009a6f.
+
 Written 2026-12-21. `hike2vec/qbwpa.py` gives the quarterback credit or blame for each play he controls, measured as
 the change in his team's chance to win. The scripts behind the numbers here are in `research/qbwpa/`.
 
