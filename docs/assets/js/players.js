@@ -15,8 +15,9 @@ const playerLink = (p, teamSlug, cls = "") => `<a class="plink ${cls}" href="${p
 // the table's lead cell: the team's logo, then the name, one link to the player
 const playerCell = (p) => `<a class="teamcell" href="${playerHref(p)}">${logo(TEAMS[p.team]).replace("<img ", `<img title="${esc((TEAMS[p.team] || {}).name || p.team)}" `)}<span class="nm">${esc(p.name)}</span></a>`;
 // Column definitions (header popovers), in plain language. Value and Impact are worked through in the page intro.
-const VAL = (per, n) => `Expected points added (EPA) per ${per}, compared with the league average, so 0 is average. Until the player has enough ${n}, it's pulled toward what a typical backup does.`;
-const RAW = (per) => `Expected points added per ${per}, as is: the league average isn't subtracted, and small samples aren't pulled toward a backup.`;
+const AVG = `compared with what an average ${CFB ? "team at the same level (FBS or FCS)" : "offense"} gets from the same defenses`;
+const VAL = (per, n) => `Expected points added (EPA) per ${per}, ${AVG}. So 0 is average. Until the player has enough ${n}, it's pulled toward a little below average.`;
+const RAW = (per) => `Expected points added per ${per}, as is: the opponents aren't taken out, and small samples aren't pulled toward average.`;
 const IMP = (n) => `Points per game the player adds over a typical backup: how far the player's Value is above a backup's, times ${n} per game.`;
 // WPA (NFL, every player): wins above an average player at the position, from every play the player was on the field for
 const WPA = "Win probability added: how many wins the player's plays and snaps were worth this season, compared with an average player at the position. +1.00 is one win. A small sample is pulled toward average.";
@@ -39,7 +40,7 @@ const PV = {
     grp: [["RB", "RB", ["RB"]], ["FB", "FB", ["FB"]]], cols: [
     ["rush_n", "Runs", 0, false, "Designed runs the player carried. Quarterback scrambles count as dropbacks instead."], ["rush_val", "Value", 3, true, VAL("run", "runs")], ["rush_pp", "EPA/run", 2, true, RAW("run")],
     ["rush_imp", "Impact", 2, true, IMP("runs")], ...WCOL, ["rush_yds", "Yds", 0, false, "Rushing yards."], ["rush_td", "TD", 0, false, "Rushing touchdowns."],
-    ["tgt_n", "Targets", 0, false, "Passes thrown to the player."], ["tgt_val", "Rec value", 3, true, "Expected points added per target, compared with the league average."],
+    ["tgt_n", "Targets", 0, false, "Passes thrown to the player."], ["tgt_val", "Rec value", 3, true, `Expected points added per target, ${AVG}.`],
     ["rec_yds", "Rec yds", 0, false, "Receiving yards."], ["fum_lost", "Fum", 0, false, "Fumbles lost."]] },
   rec: { label: "WR/TE", cut: ["tgt_n", 15, 3, "targets"], sort: "tgt_imp", pos: ["WR", "TE"],
     grp: [["WR", "WR", ["WR"]], ["TE", "TE", ["TE"]]], cols: [
@@ -71,13 +72,12 @@ const KCOLS = [["apy", "Per year", "Average salary per year over the whole contr
 // definitions by field, for the player page's season tables
 const PDEF = Object.assign(Object.fromEntries(Object.values(PV).flatMap((v) => v.cols.map((c) => [c[0], c[4]]))), {
   wpa: WPA.replace(" this season", ""), snaps: SNAPS, def_g: "Games whose play-by-play names the tacklers.",
-  rush_att: "Rushing attempts.", targets: "Passes thrown to the player.",
-  rush_rel: "Expected points added per run, compared with that season's league average. It isn't pulled toward a backup.",
-  tgt_rel: "Expected points added per target, compared with that season's league average. It isn't pulled toward a backup." });
+  rush_att: "Rushing attempts.", targets: "Passes thrown to the player." });
 const enough = (V, p, post) => (V.cut ? (p[V.cut[0]] || 0) >= V.cut[post ? 2 : 1] : V.min(p));
-// Filters. By default each tab shows players with enough plays for a steady number (40+ dropbacks, say). A team link
-// shows the whole roster instead. The position menu is per tab, so it resets when the tab changes.
-const PF_DEF = { team: "", conf: "", q: "", everyone: false, gmin: 0, grp: "" };
+// Filters. By default each tab shows players with enough plays for a steady number (40+ dropbacks, say), and in college
+// the FBS, since each level is compared with its own average. A team link shows the whole roster instead. The position
+// menu is per tab, so it resets when the tab changes.
+const PF_DEF = { team: "", conf: CFB ? "FBS" : "", q: "", everyone: false, gmin: 0, grp: "" };
 const PF = { view: "qb", mode: "stats", phase: "reg", sort: "db_imp", dir: -1, limit: 100, ...PF_DEF };
 const HAS_K = !CFB;   // contracts: NFL only
 const RATED = (v) => v !== "k" && v !== "ol";   // positions with an Impact, so contracts can be rated
@@ -150,7 +150,7 @@ async function viewPlayers(_, params) {
     Object.assign(PF, PF_DEF);
     // a team's own list goes back to the league-wide page
     if (new URLSearchParams(location.search).get("team")) { go(href("players")); return; }
-    $("#pq").value = ""; $("#pconf").value = ""; $("#pgmin").value = "0";
+    $("#pq").value = ""; $("#pconf").value = PF_DEF.conf; $("#pgmin").value = "0";
     tabMenus(); teamOpts(); redraw();
   });
   drawPlayers(d);
@@ -250,7 +250,7 @@ async function viewPlayer(teamSlug, _, pid) {
       : block("Value", [["snaps", "Snaps", 0], W], T);
     // what the numbers mean, for the tables shown
     const pull = (what, to) => (post ? "It starts from the player's regular-season Value." : `Until a player has enough ${what}, it's pulled toward ${to}.`);
-    const note = [shown.length ? `Value is expected points added (EPA) per play, compared with that season's league average. ${pull("plays", "what a typical backup does")} Impact is points per game over that backup.` : "",
+    const note = [shown.length ? `Value is expected points added (EPA) per play, ${AVG}. ${pull("plays", "a little below average")} Impact is points per game over a typical backup.` : "",
       isD ? `A defender's Value is points per game from the plays the player is credited with, pulled toward ${post ? "the player's regular-season Value" : "a below-average regular"}. Impact is Value minus what a below-average regular at the same position makes.` : "",
       has("wpa") ? "WPA is wins above an average player at the position, from every play the player was on the field for. It starts in 2013." : ""].filter(Boolean).join(" ");
     const box = [block("Passing", [["pass_cmp", "Cmp", 0], ["pass_att", "Att", 0], ["pass_yds", "Yds", 0], ["pass_td", "TD", 0], ["pass_int", "Int", 0], ["sacked", "Sk", 0]]),
@@ -260,10 +260,11 @@ async function viewPlayer(teamSlug, _, pid) {
       block("Kicking", [["fgm", "FGM", 0], ["fga", "FGA", 0]])].join("");
     return `${vals}${note ? `<p class="note">${note}</p>` : ""}${box ? `<details class="section fold"><summary>Box scores by season</summary>${box}</details>` : ""}`;
   };
-  // this season's tiles, each ranked among the players its Players tab shows by default
+  // this season's tiles, each ranked among the players its Players tab shows by default, at the same level in college
+  const lvl = (x) => (CFB ? (TEAMS[x.team] || {}).conf : null);
   const rankIn = (k, inPop) => {
     if (!cur || !isNum(cur[k]) || !inPop(cur)) return null;
-    const pop = all.players.filter((x) => inPop(x) && isNum(x[k]));
+    const pop = all.players.filter((x) => inPop(x) && isNum(x[k]) && lvl(x) === lvl(cur));
     return `${ord(1 + pop.filter((x) => x[k] > cur[k]).length)} of ${pop.length}`;
   };
   const onTab = (v) => (x) => enough(PV[v], x) && (!PV[v].pos || PV[v].pos.includes(x.pos));
@@ -271,8 +272,8 @@ async function viewPlayer(teamSlug, _, pid) {
   const tl = [];
   if (cur) for (const k of roles.filter((k) => cur[k + "_n"])) {
     const [name, tab, noun, plays] = ROLE[k], rk = rankIn(k + "_imp", onTab(tab));
-    tl.push(tile(`${all.season} Impact: ${IMP(plays)} Value, EPA per play above average and shrunk toward a backup, is ${sgn(cur[k + "_val"], 3)} on ${cur[k + "_n"]} ${plays}.`,
-      `${name} impact`, sgn(cur[k + "_imp"], 2), `pts/g · ${rk ? `${rk} ${noun}` : `${cur[k + "_n"]} ${plays}`}`));
+    tl.push(tile(`${all.season} Impact: ${IMP(plays)} Value, EPA per play against average with the opponents taken out, is ${sgn(cur[k + "_val"], 3)} on ${cur[k + "_n"]} ${plays}.`,
+      `${name} impact`, sgn(cur[k + "_imp"], 2), `pts/g · ${rk ? `${rk} ${CFB ? `${lvl(cur)} ` : ""}${noun}` : `${cur[k + "_n"]} ${plays}`}`));
   }
   if (cur && isNum(cur.def_imp)) {
     const g = PV.def.grp.find(([, , ps]) => ps.includes(cur.pos)), rk = rankIn("def_imp", (x) => enough(PV.def, x) && (!g || g[2].includes(x.pos)));

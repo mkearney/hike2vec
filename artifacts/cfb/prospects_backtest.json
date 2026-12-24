@@ -4,227 +4,227 @@
    2013,
    2026
   ],
-  "n_rows": 87644,
-  "n_drafted": 2279,
+  "n_rows": 111677,
+  "n_drafted": 2803,
   "model": {
-   "auc_drafted": 0.9684,
-   "auc_first": 0.9839,
-   "spearman_pick": 0.4772,
-   "first_round_hits": 9.5714,
-   "top32_drafted": 22.1429
+   "auc_drafted": 0.9648,
+   "auc_first": 0.9884,
+   "spearman_pick": 0.4805,
+   "first_round_hits": 11.0,
+   "top32_drafted": 24.7143
   },
   "baseline": {
-   "auc_drafted": 0.8869,
-   "auc_first": 0.9365,
-   "spearman_pick": 0.2628,
-   "first_round_hits": 2.7857,
-   "top32_drafted": 8.2857
+   "auc_drafted": 0.9181,
+   "auc_first": 0.9486,
+   "spearman_pick": 0.1901,
+   "first_round_hits": 3.0,
+   "top32_drafted": 13.5
   },
-  "model_ll": 0.056,
-  "baseline_ll": 0.089,
+  "model_ll": 0.0572,
+  "baseline_ll": 0.0818,
   "vs_espn": {
-   "n": 2077,
-   "model": 0.4475,
-   "espn": 0.832,
+   "n": 2535,
+   "model": 0.4415,
+   "espn": 0.8308,
    "years": [
     2013,
     2026
    ],
    "blend": {
-    "n": 1805,
+    "n": 2197,
     "years": [
      2015,
      2026
     ],
-    "blend": 0.8061,
-    "espn": 0.8061,
+    "blend": 0.8263,
+    "espn": 0.8263,
     "share": 0.0,
     "drafts": 12,
     "wins": 0
    }
   },
-  "agree_espn": 0.5583,
+  "agree_espn": 0.5432,
   "by_pos": {
    "DB": {
-    "n": 509,
-    "spearman": 0.3232,
-    "auc_drafted": 0.9468
+    "n": 680,
+    "spearman": 0.3457,
+    "auc_drafted": 0.9509
    },
    "DL": {
-    "n": 402,
-    "spearman": 0.4037,
-    "auc_drafted": 0.966
+    "n": 588,
+    "spearman": 0.4407,
+    "auc_drafted": 0.9638
    },
    "LB": {
-    "n": 232,
-    "spearman": 0.399,
-    "auc_drafted": 0.9527
+    "n": 397,
+    "spearman": 0.4722,
+    "auc_drafted": 0.9574
    },
    "QB": {
     "n": 162,
-    "spearman": 0.5174,
-    "auc_drafted": 0.9794
+    "spearman": 0.4777,
+    "auc_drafted": 0.9773
    },
    "RB": {
-    "n": 293,
-    "spearman": 0.5872,
-    "auc_drafted": 0.9834
+    "n": 294,
+    "spearman": 0.5793,
+    "auc_drafted": 0.9793
    },
    "ST": {
     "n": 52,
-    "spearman": -0.0498,
-    "auc_drafted": 0.9648
+    "spearman": 0.1738,
+    "auc_drafted": 0.9398
    },
    "TE": {
     "n": 195,
-    "spearman": 0.4883,
-    "auc_drafted": 0.9678
+    "spearman": 0.4738,
+    "auc_drafted": 0.9647
    },
    "WR": {
-    "n": 434,
-    "spearman": 0.582,
-    "auc_drafted": 0.9798
+    "n": 435,
+    "spearman": 0.6046,
+    "auc_drafted": 0.9751
    }
   },
   "per_year": [
    {
     "draft": 2013,
-    "n_drafted": 153,
-    "auc": 0.946,
-    "auc_base": 0.8412,
-    "spearman": 0.4748,
-    "spearman_base": 0.2057,
-    "first_round_hits": 3.0,
-    "spearman_espn": 0.8144
+    "n_drafted": 189,
+    "auc": 0.955,
+    "auc_base": 0.9122,
+    "spearman": 0.4249,
+    "spearman_base": 0.1267,
+    "first_round_hits": 5.0,
+    "spearman_espn": 0.8181
    },
    {
     "draft": 2014,
-    "n_drafted": 157,
-    "auc": 0.9629,
-    "auc_base": 0.8594,
-    "spearman": 0.4358,
-    "spearman_base": 0.1899,
-    "first_round_hits": 8.0,
-    "spearman_espn": 0.8598
+    "n_drafted": 198,
+    "auc": 0.9589,
+    "auc_base": 0.9091,
+    "spearman": 0.5113,
+    "spearman_base": 0.1711,
+    "first_round_hits": 10.0,
+    "spearman_espn": 0.8408
    },
    {
     "draft": 2015,
-    "n_drafted": 154,
-    "auc": 0.966,
-    "auc_base": 0.8766,
-    "spearman": 0.5948,
-    "spearman_base": 0.3085,
-    "first_round_hits": 11.0,
-    "spearman_espn": 0.8034
+    "n_drafted": 195,
+    "auc": 0.9552,
+    "auc_base": 0.9127,
+    "spearman": 0.52,
+    "spearman_base": 0.2315,
+    "first_round_hits": 12.0,
+    "spearman_espn": 0.8288
    },
    {
     "draft": 2016,
-    "n_drafted": 153,
-    "auc": 0.9636,
-    "auc_base": 0.8838,
-    "spearman": 0.4198,
-    "spearman_base": 0.3793,
-    "first_round_hits": 8.0,
-    "spearman_espn": 0.8118
+    "n_drafted": 193,
+    "auc": 0.9662,
+    "auc_base": 0.9183,
+    "spearman": 0.426,
+    "spearman_base": 0.316,
+    "first_round_hits": 11.0,
+    "spearman_espn": 0.8028
    },
    {
     "draft": 2017,
-    "n_drafted": 162,
-    "auc": 0.9569,
-    "auc_base": 0.872,
-    "spearman": 0.5126,
-    "spearman_base": 0.2804,
+    "n_drafted": 205,
+    "auc": 0.9687,
+    "auc_base": 0.9198,
+    "spearman": 0.4637,
+    "spearman_base": 0.1921,
     "first_round_hits": 11.0,
-    "spearman_espn": 0.8358
+    "spearman_espn": 0.8558
    },
    {
     "draft": 2018,
-    "n_drafted": 151,
-    "auc": 0.9718,
-    "auc_base": 0.8854,
-    "spearman": 0.4637,
-    "spearman_base": 0.3014,
-    "first_round_hits": 11.0,
-    "spearman_espn": 0.8729
+    "n_drafted": 206,
+    "auc": 0.9538,
+    "auc_base": 0.8985,
+    "spearman": 0.5041,
+    "spearman_base": 0.1771,
+    "first_round_hits": 12.0,
+    "spearman_espn": 0.8586
    },
    {
     "draft": 2019,
-    "n_drafted": 150,
-    "auc": 0.9717,
-    "auc_base": 0.8951,
-    "spearman": 0.4586,
-    "spearman_base": 0.3078,
-    "first_round_hits": 7.0,
-    "spearman_espn": 0.8424
+    "n_drafted": 204,
+    "auc": 0.9644,
+    "auc_base": 0.9161,
+    "spearman": 0.4504,
+    "spearman_base": 0.1447,
+    "first_round_hits": 9.0,
+    "spearman_espn": 0.842
    },
    {
     "draft": 2020,
-    "n_drafted": 147,
-    "auc": 0.9788,
-    "auc_base": 0.8961,
-    "spearman": 0.5884,
-    "spearman_base": 0.4292,
+    "n_drafted": 203,
+    "auc": 0.9709,
+    "auc_base": 0.9233,
+    "spearman": 0.5998,
+    "spearman_base": 0.3064,
     "first_round_hits": 12.0,
-    "spearman_espn": 0.8387
+    "spearman_espn": 0.8274
    },
    {
     "draft": 2021,
-    "n_drafted": 120,
-    "auc": 0.9564,
-    "auc_base": 0.8513,
-    "spearman": 0.3431,
-    "spearman_base": 0.2128,
-    "first_round_hits": 9.0,
-    "spearman_espn": 0.8244
+    "n_drafted": 183,
+    "auc": 0.9571,
+    "auc_base": 0.9003,
+    "spearman": 0.3375,
+    "spearman_base": 0.0762,
+    "first_round_hits": 11.0,
+    "spearman_espn": 0.7957
    },
    {
     "draft": 2022,
-    "n_drafted": 163,
-    "auc": 0.9737,
-    "auc_base": 0.8928,
-    "spearman": 0.4751,
-    "spearman_base": 0.1496,
-    "first_round_hits": 9.0,
-    "spearman_espn": 0.8712
+    "n_drafted": 202,
+    "auc": 0.9652,
+    "auc_base": 0.9078,
+    "spearman": 0.5086,
+    "spearman_base": 0.0392,
+    "first_round_hits": 12.0,
+    "spearman_espn": 0.8742
    },
    {
     "draft": 2023,
-    "n_drafted": 160,
-    "auc": 0.9705,
-    "auc_base": 0.9001,
-    "spearman": 0.4446,
-    "spearman_base": 0.2881,
-    "first_round_hits": 6.0,
-    "spearman_espn": 0.8345
+    "n_drafted": 213,
+    "auc": 0.9656,
+    "auc_base": 0.9146,
+    "spearman": 0.4954,
+    "spearman_base": 0.2786,
+    "first_round_hits": 10.0,
+    "spearman_espn": 0.8274
    },
    {
     "draft": 2024,
-    "n_drafted": 197,
-    "auc": 0.959,
-    "auc_base": 0.8969,
-    "spearman": 0.479,
-    "spearman_base": 0.2533,
-    "first_round_hits": 12.0,
-    "spearman_espn": 0.8326
+    "n_drafted": 199,
+    "auc": 0.9686,
+    "auc_base": 0.9283,
+    "spearman": 0.4847,
+    "spearman_base": 0.1437,
+    "first_round_hits": 14.0,
+    "spearman_espn": 0.8324
    },
    {
     "draft": 2025,
-    "n_drafted": 209,
-    "auc": 0.9703,
-    "auc_base": 0.9021,
-    "spearman": 0.4925,
-    "spearman_base": 0.2141,
+    "n_drafted": 210,
+    "auc": 0.9739,
+    "auc_base": 0.9342,
+    "spearman": 0.4871,
+    "spearman_base": 0.1505,
     "first_round_hits": 14.0,
-    "spearman_espn": 0.7987
+    "spearman_espn": 0.7979
    },
    {
     "draft": 2026,
     "n_drafted": 203,
-    "auc": 0.9901,
-    "auc_base": 0.9205,
-    "spearman": 0.5244,
-    "spearman_base": 0.2536,
-    "first_round_hits": 13.0,
+    "auc": 0.9768,
+    "auc_base": 0.9412,
+    "spearman": 0.4987,
+    "spearman_base": 0.2434,
+    "first_round_hits": 11.0,
     "spearman_espn": 0.8052
    }
   ],
@@ -233,366 +233,366 @@
    "board": [
     {
      "rank": 1,
-     "name": "Fernando Mendoza",
-     "team_id": "84",
-     "pos": "QB",
-     "p32": 0.5666,
-     "pick": 1,
-     "espn": 2
-    },
-    {
-     "rank": 2,
-     "name": "Makai Lemon",
+     "name": "Jayden Maiava",
      "team_id": "30",
-     "pos": "WR",
-     "p32": 0.615,
-     "pick": 20,
-     "espn": 10
-    },
-    {
-     "rank": 3,
-     "name": "Jeremiyah Love",
-     "team_id": "87",
-     "pos": "RB",
-     "p32": 0.5162,
-     "pick": 3,
-     "espn": 4
-    },
-    {
-     "rank": 4,
-     "name": "Rueben Bain Jr.",
-     "team_id": "2390",
-     "pos": "DL",
-     "p32": 0.4428,
-     "pick": 15,
-     "espn": 9
-    },
-    {
-     "rank": 5,
-     "name": "Kayden McDonald",
-     "team_id": "194",
-     "pos": "DL",
-     "p32": 0.3468,
-     "pick": 36,
-     "espn": 26
-    },
-    {
-     "rank": 6,
-     "name": "Denzel Boston",
-     "team_id": "264",
-     "pos": "WR",
-     "p32": 0.2998,
-     "pick": 39,
-     "espn": 23
-    },
-    {
-     "rank": 7,
-     "name": "Teitum Tuioti",
-     "team_id": "2483",
-     "pos": "LB",
-     "p32": 0.2592,
+     "pos": "QB",
+     "p32": 0.4715,
      "pick": null,
      "espn": null
     },
     {
-     "rank": 8,
+     "rank": 2,
+     "name": "Teitum Tuioti",
+     "team_id": "2483",
+     "pos": "LB",
+     "p32": 0.4363,
+     "pick": null,
+     "espn": null
+    },
+    {
+     "rank": 3,
+     "name": "Fernando Mendoza",
+     "team_id": "84",
+     "pos": "QB",
+     "p32": 0.3806,
+     "pick": 1,
+     "espn": 2
+    },
+    {
+     "rank": 4,
+     "name": "Jeremiyah Love",
+     "team_id": "87",
+     "pos": "RB",
+     "p32": 0.3922,
+     "pick": 3,
+     "espn": 4
+    },
+    {
+     "rank": 5,
      "name": "Carnell Tate",
      "team_id": "194",
      "pos": "WR",
-     "p32": 0.2805,
+     "p32": 0.3057,
      "pick": 4,
      "espn": 13
     },
     {
-     "rank": 9,
-     "name": "Dani Dennis-Sutton",
-     "team_id": "213",
+     "rank": 6,
+     "name": "Makai Lemon",
+     "team_id": "30",
+     "pos": "WR",
+     "p32": 0.3167,
+     "pick": 20,
+     "espn": 10
+    },
+    {
+     "rank": 7,
+     "name": "Gabe Jacas",
+     "team_id": "356",
      "pos": "DL",
-     "p32": 0.2734,
-     "pick": 120,
-     "espn": 96
+     "p32": 0.3044,
+     "pick": 55,
+     "espn": 44
+    },
+    {
+     "rank": 8,
+     "name": "Bray Hubbard",
+     "team_id": "333",
+     "pos": "DB",
+     "p32": 0.2689,
+     "pick": null,
+     "espn": null
+    },
+    {
+     "rank": 9,
+     "name": "Rueben Bain Jr.",
+     "team_id": "2390",
+     "pos": "DL",
+     "p32": 0.2534,
+     "pick": 15,
+     "espn": 9
     },
     {
      "rank": 10,
-     "name": "Arvell Reese",
-     "team_id": "194",
-     "pos": "LB",
-     "p32": 0.1992,
-     "pick": 5,
-     "espn": 1
+     "name": "Joey Aguilar",
+     "team_id": "2633",
+     "pos": "QB",
+     "p32": 0.2629,
+     "pick": null,
+     "espn": 243
     },
     {
      "rank": 11,
-     "name": "Jayden Maiava",
-     "team_id": "30",
-     "pos": "QB",
-     "p32": 0.1487,
+     "name": "Matayo Uiagalelei",
+     "team_id": "2483",
+     "pos": "LB",
+     "p32": 0.2424,
      "pick": null,
      "espn": null
     },
     {
      "rank": 12,
-     "name": "Anthony Hill Jr.",
-     "team_id": "251",
-     "pos": "LB",
-     "p32": 0.1856,
-     "pick": 60,
-     "espn": 35
+     "name": "Derrick Moore",
+     "team_id": "130",
+     "pos": "DL",
+     "p32": 0.2572,
+     "pick": 44,
+     "espn": 60
     },
     {
      "rank": 13,
-     "name": "KC Concepcion",
-     "team_id": "245",
-     "pos": "WR",
-     "p32": 0.1833,
-     "pick": 24,
-     "espn": 32
-    },
-    {
-     "rank": 14,
-     "name": "Gabe Jacas",
-     "team_id": "356",
-     "pos": "DL",
-     "p32": 0.1766,
-     "pick": 55,
-     "espn": 44
-    },
-    {
-     "rank": 15,
-     "name": "Caleb Downs",
-     "team_id": "194",
-     "pos": "DB",
-     "p32": 0.1583,
-     "pick": 11,
-     "espn": 6
-    },
-    {
-     "rank": 16,
      "name": "Akheem Mesidor",
      "team_id": "2390",
      "pos": "DL",
-     "p32": 0.1605,
+     "p32": 0.2583,
      "pick": 22,
      "espn": 18
     },
     {
-     "rank": 17,
-     "name": "Will Echoles",
-     "team_id": "145",
+     "rank": 14,
+     "name": "Anthony Smith",
+     "team_id": "135",
      "pos": "DL",
-     "p32": 0.1488,
+     "p32": 0.2497,
      "pick": null,
      "espn": null
     },
     {
-     "rank": 18,
-     "name": "Kenyon Sadiq",
-     "team_id": "2483",
-     "pos": "TE",
-     "p32": 0.1573,
-     "pick": 16,
-     "espn": 11
+     "rank": 15,
+     "name": "Duce Robinson",
+     "team_id": "52",
+     "pos": "WR",
+     "p32": 0.2349,
+     "pick": null,
+     "espn": null
     },
     {
-     "rank": 19,
+     "rank": 16,
      "name": "Jalon Kilgore",
      "team_id": "2579",
      "pos": "DB",
-     "p32": 0.1415,
+     "p32": 0.2334,
      "pick": 167,
      "espn": 71
     },
     {
-     "rank": 20,
-     "name": "D'Angelo Ponds",
-     "team_id": "84",
+     "rank": 17,
+     "name": "Anthony Hill Jr.",
+     "team_id": "251",
+     "pos": "LB",
+     "p32": 0.2388,
+     "pick": 60,
+     "espn": 35
+    },
+    {
+     "rank": 18,
+     "name": "Christian Gray",
+     "team_id": "87",
      "pos": "DB",
-     "p32": 0.1384,
-     "pick": 50,
-     "espn": 66
+     "p32": 0.229,
+     "pick": null,
+     "espn": null
     },
     {
-     "rank": 21,
-     "name": "Omar Cooper Jr.",
-     "team_id": "84",
-     "pos": "WR",
-     "p32": 0.137,
-     "pick": 30,
-     "espn": 24
-    },
-    {
-     "rank": 22,
-     "name": "Elijah Sarratt",
-     "team_id": "84",
-     "pos": "WR",
-     "p32": 0.13,
-     "pick": 115,
-     "espn": 73
-    },
-    {
-     "rank": 23,
-     "name": "Tanner Koziol",
-     "team_id": "248",
-     "pos": "TE",
-     "p32": 0.126,
-     "pick": 164,
-     "espn": 211
-    },
-    {
-     "rank": 24,
-     "name": "Caden Curry",
-     "team_id": "194",
-     "pos": "DL",
-     "p32": 0.122,
-     "pick": 214,
-     "espn": 164
-    },
-    {
-     "rank": 25,
-     "name": "Zion Young",
-     "team_id": "142",
-     "pos": "DL",
-     "p32": 0.1228,
-     "pick": 45,
-     "espn": 29
-    },
-    {
-     "rank": 26,
-     "name": "Chris McClellan",
-     "team_id": "142",
-     "pos": "DL",
-     "p32": 0.1167,
-     "pick": 77,
-     "espn": 109
-    },
-    {
-     "rank": 27,
+     "rank": 19,
      "name": "David Bailey",
      "team_id": "2641",
      "pos": "LB",
-     "p32": 0.1182,
+     "p32": 0.2266,
      "pick": 2,
      "espn": 3
     },
     {
-     "rank": 28,
-     "name": "Zxavian Harris",
-     "team_id": "145",
+     "rank": 20,
+     "name": "Caden Curry",
+     "team_id": "194",
      "pos": "DL",
-     "p32": 0.1113,
-     "pick": null,
-     "espn": 63
+     "p32": 0.2141,
+     "pick": 214,
+     "espn": 164
     },
     {
-     "rank": 29,
+     "rank": 21,
+     "name": "Dani Dennis-Sutton",
+     "team_id": "213",
+     "pos": "DL",
+     "p32": 0.2175,
+     "pick": 120,
+     "espn": 96
+    },
+    {
+     "rank": 22,
+     "name": "Justice Haynes",
+     "team_id": "130",
+     "pos": "RB",
+     "p32": 0.1812,
+     "pick": null,
+     "espn": null
+    },
+    {
+     "rank": 23,
+     "name": "Dillon Thieneman",
+     "team_id": "2483",
+     "pos": "DB",
+     "p32": 0.1758,
+     "pick": 25,
+     "espn": 20
+    },
+    {
+     "rank": 24,
      "name": "TJ Parker",
      "team_id": "228",
      "pos": "DL",
-     "p32": 0.1149,
+     "p32": 0.1769,
      "pick": 35,
      "espn": 53
+    },
+    {
+     "rank": 25,
+     "name": "KC Concepcion",
+     "team_id": "245",
+     "pos": "WR",
+     "p32": 0.1831,
+     "pick": 24,
+     "espn": 32
+    },
+    {
+     "rank": 26,
+     "name": "Denzel Boston",
+     "team_id": "264",
+     "pos": "WR",
+     "p32": 0.1785,
+     "pick": 39,
+     "espn": 23
+    },
+    {
+     "rank": 27,
+     "name": "Arvell Reese",
+     "team_id": "194",
+     "pos": "LB",
+     "p32": 0.1541,
+     "pick": 5,
+     "espn": 1
+    },
+    {
+     "rank": 28,
+     "name": "Caleb Downs",
+     "team_id": "194",
+     "pos": "DB",
+     "p32": 0.1691,
+     "pick": 11,
+     "espn": 6
+    },
+    {
+     "rank": 29,
+     "name": "Chris McClellan",
+     "team_id": "142",
+     "pos": "DL",
+     "p32": 0.1573,
+     "pick": 77,
+     "espn": 109
     },
     {
      "rank": 30,
      "name": "Cashius Howell",
      "team_id": "245",
      "pos": "DL",
-     "p32": 0.1083,
+     "p32": 0.1556,
      "pick": 41,
      "espn": 30
     },
     {
      "rank": 31,
-     "name": "Dillon Thieneman",
-     "team_id": "2483",
-     "pos": "DB",
-     "p32": 0.1152,
-     "pick": 25,
-     "espn": 20
+     "name": "Aaron Graves",
+     "team_id": "2294",
+     "pos": "DL",
+     "p32": 0.154,
+     "pick": null,
+     "espn": null
     },
     {
      "rank": 32,
-     "name": "CJ Allen",
-     "team_id": "61",
-     "pos": "LB",
-     "p32": 0.1134,
-     "pick": 53,
-     "espn": 45
+     "name": "Dante Moore",
+     "team_id": "2483",
+     "pos": "QB",
+     "p32": 0.1148,
+     "pick": null,
+     "espn": null
     }
    ]
   }
  },
  "success": {
   "years": [
-   2013,
-   2023
+   2015,
+   2022
   ],
-  "n": 28074,
-  "n_success": 915,
-  "n_drafted": 1668,
+  "n": 22383,
+  "n_success": 932,
+  "n_drafted": 1591,
   "success_g": 34,
   "window": 4,
   "model": {
-   "auc_all": 0.9402,
-   "ll_all": 0.0874,
-   "auc_drafted": 0.6472,
-   "spearman_g_drafted": 0.2808
+   "auc_all": 0.94,
+   "ll_all": 0.1014,
+   "auc_drafted": 0.6656,
+   "spearman_g_drafted": 0.3079
   },
   "baseline": {
-   "auc_all": 0.8455,
-   "ll_all": 0.1173,
-   "auc_drafted": 0.6033
+   "auc_all": 0.8593,
+   "ll_all": 0.1359,
+   "auc_drafted": 0.5363
   },
   "draft_slot": {
-   "auc_drafted": 0.7657,
-   "spearman_g_drafted": 0.5406
+   "auc_drafted": 0.7703,
+   "spearman_g_drafted": 0.5403
   },
   "platt": {
-   "a": -0.204,
-   "b": 0.879
+   "a": 0.3871,
+   "b": 1.1019
   },
   "calibration": [
    {
     "lo": 0,
     "hi": 0.02,
-    "n": 22463,
-    "pred": 0.0033,
-    "obs": 0.0034
+    "n": 16697,
+    "pred": 0.0048,
+    "obs": 0.0031
    },
    {
     "lo": 0.02,
     "hi": 0.05,
-    "n": 2282,
-    "pred": 0.0321,
-    "obs": 0.0421
+    "n": 2288,
+    "pred": 0.0317,
+    "obs": 0.0367
    },
    {
     "lo": 0.05,
     "hi": 0.15,
-    "n": 1777,
-    "pred": 0.0872,
-    "obs": 0.1125
+    "n": 1893,
+    "pred": 0.0877,
+    "obs": 0.1157
    },
    {
     "lo": 0.15,
     "hi": 0.3,
-    "n": 744,
-    "pred": 0.2124,
-    "obs": 0.2392
+    "n": 847,
+    "pred": 0.2112,
+    "obs": 0.2739
    },
    {
     "lo": 0.3,
     "hi": 0.5,
-    "n": 410,
-    "pred": 0.3866,
-    "obs": 0.3683
+    "n": 397,
+    "pred": 0.3936,
+    "obs": 0.4106
    },
    {
     "lo": 0.5,
     "hi": 1.0,
-    "n": 398,
-    "pred": 0.6903,
-    "obs": 0.5352
+    "n": 261,
+    "pred": 0.6344,
+    "obs": 0.7011
    }
   ]
  }

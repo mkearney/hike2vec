@@ -4,7 +4,8 @@
   not, with ESPN's pre-draft overall rank, position rank and grade, and the combine measurements. Each prospect
   carries the player's college athlete id, so a pick links exactly to the college box scores, and the NFL id (the same number
   for recent players, a different one for many older ones) links the player to NFL box scores.
-* College bios: position, listed height and weight, date of birth and class for every player with real production.
+* College bios: position, listed height and weight, and class for every player with real production, as ESPN lists them
+  today. Birth dates come along, but ESPN fills them in only for players who turn pro.
 
 Everything is cached (gzip JSON) under data/cfb/raw/; a compact copy of what the models use is committed in
 history/cfb/ so a fresh checkout doesn't refetch tens of thousands of bios.
@@ -14,6 +15,7 @@ from __future__ import annotations
 import re
 from concurrent.futures import ThreadPoolExecutor
 
+import numpy as np
 import pandas as pd
 
 from pathlib import Path
@@ -142,19 +144,35 @@ def _bio(aid: str, refresh: bool = False) -> dict | None:
     return b
 
 
-def bios(ids, workers: int = 8) -> pd.DataFrame:
-    """Bios for these athlete ids: the committed table first, then the cache, then ESPN."""
+def bios(ids, season: int, active=(), workers: int = 8) -> pd.DataFrame:
+    """Bios for these athlete ids: the committed table first, then the cache, then ESPN. ESPN keeps only today's bio, so
+    a player ``active`` this season is fetched again when their last one is from an earlier season, and every season's
+    is kept (``listed``: the season it was fetched in)."""
     ids = [str(i) for i in pd.unique(pd.Series(list(ids), dtype=str))]
-    have = pd.read_parquet(BIOS) if BIOS.exists() else pd.DataFrame(columns=["athlete_id"])
-    known = set(have["athlete_id"])
-    todo = [i for i in ids if i not in known]
+    have = pd.read_parquet(BIOS) if BIOS.exists() else pd.DataFrame(columns=["athlete_id", "listed"])
+    latest = have.groupby("athlete_id")["listed"].max().to_dict()
+    old = {str(i) for i in active if latest.get(str(i), season) < season}
+    todo = [(i, i in old) for i in ids if i not in latest or i in old]
     if todo:
         print(f"  fetching {len(todo)} player bios")
         with ThreadPoolExecutor(workers) as ex:
-            new = [b for b in ex.map(_bio, todo) if b]
-        have = pd.concat([have, pd.DataFrame(new)], ignore_index=True).drop_duplicates("athlete_id", keep="last")
+            new = [b for b in ex.map(lambda t: _bio(*t), todo) if b]
+        have = pd.concat([have, pd.DataFrame(new).assign(listed=season)], ignore_index=True).drop_duplicates(["athlete_id", "listed"], keep="last")
         have.to_parquet(BIOS, index=False)
     return have[have["athlete_id"].isin(ids)]
+
+
+def as_listed(P: pd.DataFrame, B: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
+    """Each player-season in P (athlete_id, season) with the bio ESPN had then: the first one fetched from that
+    season on, else the last one. Listings start in 2026, so every earlier season gets that one."""
+    k = B[["athlete_id", "listed", *cols]].astype({"listed": "int64"}).sort_values("listed")
+    q = P[["athlete_id", "season"]].astype({"season": "int64"}).assign(_i=np.arange(len(P))).sort_values("season")
+    then = pd.merge_asof(q, k, left_on="season", right_on="listed", by="athlete_id", direction="forward")
+    last = q[["athlete_id"]].merge(k.drop_duplicates("athlete_id", keep="last"), on="athlete_id", how="left")
+    late = then["listed"].isna()
+    out = then[["listed", *cols]].astype(object)
+    out[late] = last.loc[late, ["listed", *cols]].astype(object)
+    return out.infer_objects().assign(_i=then["_i"]).sort_values("_i").drop(columns="_i").set_axis(P.index)
 
 
 # ------------------------------------------------------------------ college season defensive stats

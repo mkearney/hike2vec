@@ -798,7 +798,7 @@ def _players(st, key, TM) -> pd.DataFrame:
     is_late = box["event_id"].astype(str).isin(late)
     boxes = {k: box[is_late == k] for k in parts}
     early = set(st["P"]["event_id"].astype(str)) - late if late else None
-    reps = {k: players.role_epa(st["P"], late if k else early) for k in parts}
+    reps = {k: players.role_epa(st["P"], late if k else early, st.get("finals"), st.get("members")) for k in parts}
     first = players.season_values(reps[False])      # what a postseason Value is shrunk toward
     Wall = _wpa(st, box)
     W = {k: _part(Wall, k) for k in parts}
@@ -860,7 +860,7 @@ def _players(st, key, TM) -> pd.DataFrame:
         for role in ("db", "rush", "tgt"):
             n = getattr(r, f"{role}_n")
             if n and n > 0:
-                d[f"{role}_n"] = int(n)
+                d[f"{role}_n"] = max(1, round(n))
                 d[f"{role}_epa"] = _r(getattr(r, f"{role}_epa"), 2)
                 d[f"{role}_val"] = _r(getattr(r, f"{role}_val"), 3)
                 d[f"{role}_imp"] = _r(getattr(r, f"{role}_imp"), 2)
@@ -932,7 +932,7 @@ def _players(st, key, TM) -> pd.DataFrame:
                 if n is not None and not pd.isna(n) and n > 0:
                     rel = getattr(x, f"{role}_epa_rel")
                     val, imp = players.value_impact(n, rel, x.g, role, first.get((role, x.season, aid)) if k else None)
-                    row.update({f"{role}_n": int(n), f"{role}_val": _r(val, 3), f"{role}_imp": _r(imp, 2),
+                    row.update({f"{role}_n": max(1, round(n)), f"{role}_val": _r(val, 3), f"{role}_imp": _r(imp, 2),
                                 f"_rel_{role}": float(rel)})
             w = wteam[k].get((aid, int(x.season), x.team_id))
             if w is not None:

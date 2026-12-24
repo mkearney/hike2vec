@@ -1,23 +1,26 @@
 """NFL prospect models for college football: where players will be drafted, and who sticks in the NFL.
 
 Data (free, public, all ESPN; draft.py):
-* Every college player-season since 2008 from the box scores and play-by-play this site already builds: per-game
-  production, shares of the team's production (targets, rushes, receiving yards, tackles, sacks, tackles for loss,
-  passes defensed), EPA per play by role, the team's strength and level, and last season's numbers.
-* College bios: position, listed height and weight, date of birth (age on draft day) and class.
+* Every college player-season since 2008 from the box scores, stats pages, and play-by-play this site already builds:
+  per-game production, shares of the team's production (targets, rushes, receiving yards, tackles, sacks, passes
+  defensed), EPA per play by role with the opponent taken out, the team's strength and level, and last season's numbers.
+* College bios: position, and listed height and weight. ESPN shows only today's version. It has a birth date for most
+  players who turned pro and almost nobody else, and class counts back from the last season on file, so both would tell
+  a model who got drafted. Neither is an input. Experience is counted from the seasons themselves.
 * NFL drafts 2009-2026 (the label) and every prospect ESPN listed each year with its pre-draft overall rank (a
-  benchmark, never a model input). ESPN uses one athlete id in college and the NFL, so links are exact.
+  benchmark, never a model input). ESPN mostly uses one athlete id in college and the NFL, and its bios link the rest.
 * NFL careers from the NFL side of this site: games with a box-score line in a player's first four NFL seasons.
 
 Labels
 * pick_now: the pick a player went at in the draft right after a season (draft year = season + 1). Earlier seasons of
   a future pick count as "not drafted this year", as do players who returned to school.
 * NFL regular: a box-score line in at least half of the team's regular-season games over the first four NFL seasons
-  (SUCCESS_G of 68). Undrafted players and players who never reach the NFL count as zero games.
+  (SUCCESS_G of 68). The four seasons start the year a player was drafted, or the fall after their last college season.
+  Players who never reach the NFL count as zero games.
 
 Offensive linemen have no individual box-score stats in public data, so they aren't on the board. Everything a model
 sees is knowable at the time: a season's per-game rates and shares work the same for a finished season and one that
-is still going.
+is still going. A stat ESPN didn't keep is blank, not zero.
 """
 from __future__ import annotations
 
@@ -38,7 +41,7 @@ SUCCESS_G, WINDOW = 34, 4             # NFL regular: 34+ of ~68 regular-season g
 FIRST_TEST = 2012                     # first backtest season (2013 draft), with three earlier drafts to learn from
 MODEL_PATH = ARTIFACTS / "prospects.pkl"
 BT_PATH = ARTIFACTS / "prospects_backtest.json"
-NFL_OUT = HIST / "nfl_careers.parquet"
+NFL_OUT = HIST / "nfl_games.parquet"
 
 POS_GROUP = {"QB": "QB", "RB": "RB", "FB": "RB", "HB": "RB", "WR": "WR", "TE": "TE",
              "DE": "DL", "DT": "DL", "NT": "DL", "DL": "DL", "EDGE": "DL",
@@ -51,18 +54,18 @@ POWER = {"SEC", "Big Ten", "Big 12", "ACC"}             # plus the Pac-12 throug
 NOTRE_DAME = "87"
 
 PER_G = ["pass_yds", "pass_td", "pass_int", "rush_att", "rush_yds", "rush_td", "rec", "rec_yds", "rec_td", "tackles",
-         "solo", "sacks", "tfl", "pd", "ints", "ff", "kr_yds", "pr_yds", "fgm", "punt_yds"]
+         "sacks", "pd", "ints", "ff", "kr_yds", "pr_yds", "fgm", "punt_yds"]
 SHARE = {"sh_tgt": "tgt_n", "sh_rush": "rush_att", "sh_rec_yds": "rec_yds", "sh_rec_td": "rec_td", "sh_rush_yds": "rush_yds",
-         "sh_pass_yds": "pass_yds", "sh_tackles": "tackles", "sh_sacks": "sacks", "sh_tfl": "tfl", "sh_pd": "pd", "sh_ints": "ints"}
-FEATURES = (["age", "ht", "wt", "bmi", "cls", "n_seasons", "g", "team_net", "power", "fbs", "conf_net"]
+         "sh_pass_yds": "pass_yds", "sh_tackles": "tackles", "sh_sacks": "sacks", "sh_pd": "pd", "sh_ints": "ints"}
+FEATURES = (["ht", "wt", "bmi", "yrs_seen", "n_seasons", "g_share", "team_net", "power", "fbs", "conf_net"]
             + [f"{c}_g" for c in PER_G] + list(SHARE)
             + ["db_n_g", "db_val", "db_imp", "rush_n_g", "rush_val", "rush_imp", "tgt_n_g", "tgt_val", "tgt_imp",
                "ypa", "ypc", "ypr", "int_rate", "best_imp", "prev_best_imp", "prev_sh_main", "car_g",
-               "car_sacks", "car_tfl", "car_pd_ints", "car_tds", "sh_main",
+               "car_sacks", "car_ints", "car_tds", "sh_main",
                "ped", "ped100", "ht_z", "wt_z", "bmi_z", "main_g", "main_g_pct", "sh_main_pct", "best_imp_pct", "prev_main_pct",
                "yrs_hs"]
             + [f"pos_{p}" for p in GROUPS])
-BASE_COLS = ["pos_QB", "pos_RB", "pos_WR", "pos_TE", "pos_DL", "pos_LB", "pos_DB", "wt", "power", "cls", "team_net"]
+BASE_COLS = ["pos_QB", "pos_RB", "pos_WR", "pos_TE", "pos_DL", "pos_LB", "pos_DB", "wt", "power", "n_seasons", "team_net"]
 
 
 # ------------------------------------------------------------------ the table
@@ -75,33 +78,33 @@ def _power(conf: str | None, season: int, team: str) -> bool:
                 or team == NOTRE_DAME)
 
 
-def nfl_careers(drafts: pd.DataFrame, pro_ids: dict | None = None) -> pd.DataFrame:
-    """Games with a box-score line in each drafted player's first four NFL seasons (from the NFL side's box scores
-    when the NFL cache is on disk, else the committed copy)."""
-    nfl = ROOT / "data" / "nfl" / "processed"
-    files = sorted(nfl.glob("players_*.parquet"))
+def nfl_games() -> pd.DataFrame:
+    """Regular-season games with a box-score line, per NFL player and finished season (nfl_id, season, g): from the NFL
+    side's box scores when the NFL cache is on disk, else the committed copy. A season still going isn't in it, since
+    nobody has had all 17 games yet."""
+    files = sorted((ROOT / "data" / "nfl" / "processed").glob("players_*.parquet"))
     if not files:
-        return pd.read_parquet(NFL_OUT) if NFL_OUT.exists() else pd.DataFrame(columns=["athlete_id", "nfl_g", "nfl_last"])
+        return pd.read_parquet(NFL_OUT) if NFL_OUT.exists() else pd.DataFrame(columns=["nfl_id", "season", "g"])
     box = pd.concat([pd.read_parquet(f, columns=["athlete_id", "event_id", "season", "stype"]) for f in files])
-    box = box[box["stype"] == 2].drop_duplicates(["athlete_id", "event_id"])
-    last = int(box["season"].max())
-    per = box.groupby(["athlete_id", "season"]).size().rename("g").reset_index()
-    d = (drafts.dropna(subset=["athlete_id"]).assign(_d=drafts["overall"].notna()).sort_values(["_d", "year"])
-         .drop_duplicates("athlete_id", keep="last"))
-    # NFL id: from the draft record, else the college bio's link to the player's NFL profile, else the same id
-    nid = d["nfl_id"] if "nfl_id" in d else pd.Series(None, index=d.index, dtype=object)
-    nid = nid.fillna(d["athlete_id"].map(pro_ids or {})).fillna(d["athlete_id"])
-    d = d.assign(nfl_id=nid)[["athlete_id", "nfl_id", "year"]]
-    x = per.rename(columns={"athlete_id": "nfl_id"}).merge(d, on="nfl_id")
-    x = x[(x["season"] >= x["year"]) & (x["season"] < x["year"] + WINDOW)]
-    out = d.merge(x.groupby("athlete_id")["g"].sum().rename("nfl_g").reset_index(), on="athlete_id", how="left")
-    out["nfl_g"] = out["nfl_g"].fillna(0)
-    out["nfl_last"] = last
-    out[["athlete_id", "nfl_g", "nfl_last"]].to_parquet(NFL_OUT, index=False)
-    return out[["athlete_id", "nfl_g", "nfl_last"]]
+    done = box.loc[box["stype"] == 3, "season"].max()                      # the playoffs have started
+    box = box[(box["stype"] == 2) & (box["season"] <= done)].drop_duplicates(["athlete_id", "event_id"])
+    out = box.groupby(["athlete_id", "season"]).size().rename("g").reset_index().rename(columns={"athlete_id": "nfl_id"})
+    out["nfl_id"] = out["nfl_id"].astype(str)
+    out.to_parquet(NFL_OUT, index=False)
+    return out
 
 
-DEF = ["tackles", "solo", "sacks", "tfl", "pd", "ints", "ff"]
+def nfl_careers(P: pd.DataFrame, games: pd.DataFrame) -> pd.DataFrame:
+    """Games in the first four NFL seasons (``nfl_g``) for every college player in P (athlete_id, nfl_id, start: the
+    first NFL season the player could play), and whether those four seasons are over (``mature``)."""
+    x = games.merge(P, on="nfl_id")
+    x = x[(x["season"] >= x["start"]) & (x["season"] < x["start"] + WINDOW)]
+    out = P[["athlete_id", "start"]].merge(x.groupby("athlete_id")["g"].sum().rename("nfl_g").reset_index(), on="athlete_id", how="left")
+    out["nfl_g"] = out["nfl_g"].fillna(0.0)
+    out["mature"] = out["start"] + WINDOW - 1 <= (games["season"].max() if len(games) else 0)
+    return out
+
+
 def _nk(x) -> str:
     import re
     return re.sub(r"[^a-z]", "", re.sub(r"\b(jr|sr|ii|iii|iv|v)\b\.?", "", str(x).lower()))
@@ -109,76 +112,106 @@ def _nk(x) -> str:
 
 def attach_class(T: pd.DataFrame, refresh: bool = False) -> pd.DataFrame:
     """Each player's high-school recruiting class (ESPN): by athlete id where ESPN links it, else by name, a class
-    up to two years before the player's first college season, and position group, only when exactly one recruit fits. A
-    player is draft-eligible three years after the recruit's class (the NFL's rule); yrs_hs counts the years since."""
+    up to two years before the player's first college season, and position group, only when exactly one recruit fits. The
+    name and position are the ones from that first season, so nothing later can change the match. A player is draft-eligible
+    three years after the recruit's class (the NFL's rule); yrs_hs counts the years since."""
     R = draft.recruits(range(draft.FIRST_CLASS, int(T["season"].max()) + 1), refresh_last=refresh).copy()
     R["rgrp"] = R["rec_pos"].map(POS_GROUP)
-    first = T.groupby("athlete_id").agg(s0=("season", "min"), name=("name", "last"), grp=("grp", "last")).reset_index()
-    by_id = R.dropna(subset=["athlete_id"]).sort_values("class").drop_duplicates("athlete_id").set_index("athlete_id")["class"]
-    hit = first[first["athlete_id"].isin(by_id.index)].assign(rec_class=lambda d: d["athlete_id"].map(by_id))
-    rest = first[~first["athlete_id"].isin(by_id.index)].assign(nk=lambda d: d["name"].map(_nk))
+    first = T.groupby("athlete_id").agg(s0=("first_seen", "min"), name=("name", "first"), grp=("grp", "first")).reset_index()
+    R["rec_grade"] = pd.to_numeric(R["rec_grade"], errors="coerce").where(lambda g: g > 0)
+    by_id = R.dropna(subset=["athlete_id"]).sort_values("class").drop_duplicates("athlete_id").rename(columns={"class": "rec_class"})
+    hit = first.merge(by_id[["athlete_id", "rec_class", "rec_grade"]], on="athlete_id")
+    rest = first[~first["athlete_id"].isin(by_id["athlete_id"])].assign(nk=lambda d: d["name"].map(_nk))
     R["nk"] = R["rec_name"].map(_nk)
-    m = rest.merge(R[["nk", "class", "rgrp"]], on="nk")
+    m = rest.merge(R[["nk", "class", "rgrp", "rec_grade"]], on="nk")
     m = m[(m["class"] >= m["s0"] - 2) & (m["class"] <= m["s0"]) & (m["s0"] > FIRST_SEASON)]   # 2008: may be mid-career
     m = m[(m["rgrp"] == m["grp"]) | (m.groupby("athlete_id")["nk"].transform("size") == 1)]
     m = m[m.groupby("athlete_id")["nk"].transform("size") == 1].rename(columns={"class": "rec_class"})
-    rc = pd.concat([hit[["athlete_id", "rec_class"]], m[["athlete_id", "rec_class"]]], ignore_index=True)
-    T = T.drop(columns=[c for c in ("rec_class",) if c in T]).merge(rc, on="athlete_id", how="left")
+    rc = pd.concat([hit, m], ignore_index=True)[["athlete_id", "rec_class", "rec_grade"]]
+    T = T.drop(columns=[c for c in ("rec_class", "rec_grade") if c in T]).merge(rc, on="athlete_id", how="left")
     T["yrs_hs"] = T["season"] - T["rec_class"] + 1                  # 3 = third college season: first eligible
     T["eligible"] = ~(T["yrs_hs"] < 3)
     return T
 
 
-def _add_defense(allp: pd.DataFrame, st: dict, seasons, teams) -> pd.DataFrame:
-    """Defensive season totals from ESPN's stats pages (draft.season_defense): the larger of those and the box-score
-    sums for players in the box scores, and a row for every defender the box scores never list (before 2023 they
-    list almost none). Such a player's games are the team's games that season."""
+# A team's total per game under this means ESPN didn't keep the stat for that team that season, so it's unknown, not
+# zero: the FCS before 2022, passes defensed before 2016, and tackles for loss from 2016 until the box scores had them.
+# Real teams run about 65 tackles, 3 passes defensed, and 5 tackles for loss a game.
+KNOWN = {"tackles": 30.0, "pd": 0.75, "tfl": 2.0}
+DEF = ["tackles", "solo", "sacks", "tfl", "pd", "ints", "ff"]
+DEFENDERS = {"DL", "LB", "DB"}
+
+
+def _team_games(G: pd.DataFrame) -> pd.Series:
+    return pd.concat([G[["season", s]].rename(columns={s: "team_id"}) for s in ("home_id", "away_id")]).groupby(["season", "team_id"]).size().rename("team_g")
+
+
+def _add_defense(allp: pd.DataFrame, box: pd.DataFrame, st: dict, seasons, teams) -> pd.DataFrame:
+    """Defensive season totals. The box scores list a team's defenders in every game only since 2024 in the FBS and 2026
+    in the FCS. Before that they name a few (whoever had an interception or a return), so those seasons come from
+    ESPN's stats pages (draft.season_defense), along with a row for every defender the box scores never list. Stats
+    ESPN didn't keep are blank (``KNOWN``).
+
+    ``team_g`` is the team's games. ``g`` is the player's own, and it's blank for a defender whose box scores
+    don't list them: they played most of the season, and the box scores would say one or two games."""
+    k, tk = ["athlete_id", "season"], ["season", "team_id"]
+    tg = _team_games(st["G"])
+    b = box[box["cats"].fillna("").str.contains("defensive")]
+    full = (b.groupby(tk + ["event_id"])["athlete_id"].nunique() >= 15).groupby(tk).sum()
+    full = set((full / tg.reindex(full.index)).loc[lambda r: r >= 0.9].index)         # listed in the box all season
     DF = draft.defense(seasons, refresh_last=st.get("mode") != "publish")
-    DF = DF[DF["team_id"].isin(teams)].drop_duplicates(["athlete_id", "season"]).copy()
-    # ESPN has no passes defensed for 2009-2015 (all zeros): unknown, not zero
-    no_pd = DF.groupby("season")["pd"].transform("sum") < 1000
-    DF.loc[no_pd, "pd"] = np.nan
-    G = st["G"]
-    tg = pd.concat([G[["season", "home_id"]].rename(columns={"home_id": "team_id"}),
-                    G[["season", "away_id"]].rename(columns={"away_id": "team_id"})]).groupby(["season", "team_id"]).size().rename("team_g")
-    k = ["athlete_id", "season"]
-    have = pd.MultiIndex.from_frame(allp[k])
-    new = DF[~pd.MultiIndex.from_frame(DF[k]).isin(have)].copy()
-    new = new.join(tg, on=["season", "team_id"]).rename(columns={"team_g": "g"})
-    new = new[new["g"].notna()]
-    allp = pd.concat([allp, new[k + ["team_id", "name", "g"]]], ignore_index=True)
-    allp = allp.merge(DF[k + DEF + ["stat_pos"]].rename(columns={c: c + "_espn" for c in DEF}), on=k, how="left")
+    DF = DF[DF["team_id"].isin(teams)].drop_duplicates(k)
+    new = DF[~pd.MultiIndex.from_frame(DF[k]).isin(pd.MultiIndex.from_frame(allp[k]))]
+    allp = pd.concat([allp, new[k + ["team_id", "name"]]], ignore_index=True)
+    allp = allp.merge(DF[k + DEF + ["stat_pos"]].rename(columns={c: c + "_page" for c in DEF}), on=k, how="left")
+    allp = allp.join(tg, on=tk)
+    allp = allp[allp["team_g"].notna()].copy()
+    inbox = pd.MultiIndex.from_frame(allp[tk]).isin(full)
     for c in DEF:
-        if c not in allp:
-            allp[c] = np.nan
-        allp[c] = allp[[c, c + "_espn"]].max(axis=1)
-    return allp.drop(columns=[c + "_espn" for c in DEF])
+        own = allp[c] if c in allp else pd.Series(np.nan, index=allp.index)
+        page = allp[c + "_page"]
+        allp[c] = np.where(inbox, own.fillna(page), page.fillna(own))
+    tot = allp.groupby(tk)[list(KNOWN)].transform("sum").div(allp["team_g"], axis=0)
+    for c, least in KNOWN.items():
+        no = tot[c] < least
+        allp.loc[no, [c, "solo", "sacks", "ff"] if c == "tackles" else c] = np.nan
+        allp[f"{c}_known"] = ~no
+    offense = allp[["pass_att", "rush_att", "rec"]].fillna(0).sum(axis=1)
+    defender = allp["stat_pos"].map(POS_GROUP).isin(DEFENDERS) | ((allp["tackles"] >= 10) & (allp["tackles"] > offense))
+    allp.loc[defender & ~inbox, "g"] = np.nan
+    return allp.drop(columns=[c + "_page" for c in DEF])
 
 
 def build_table(st: dict) -> pd.DataFrame:
-    """One row per college player-season (players with real production), with features and labels."""
+    """One row per college player-season (players with real production), with features and labels. A row's features come
+    from that season and earlier ones only (tests/test_prospects.py)."""
     from .parse import load
     S_now = st["S_now"]
     seasons = range(FIRST_SEASON, S_now + 1)
     box = load("players", seasons)
     teams = set(st["G"]["home_id"]) | set(st["G"]["away_id"])
     box = box[box["team_id"].isin(teams)]
-    rep = st["rep"] if "rep" in st else players.role_epa(st["P"])
+    rep = st["rep"] if "rep" in st else players.role_epa(st["P"], defense=st["finals"], members=st["members"])
     allp = pd.concat([players.season_table(box, rep, s).assign(season=s) for s in seasons], ignore_index=True)
-    allp = _add_defense(allp, st, seasons, teams)
-    T = allp[(allp["g"] >= 3)].copy()
-    act = ((T["pass_att"].fillna(0) >= 20) | (T["rush_att"].fillna(0) >= 15) | (T["rec"].fillna(0) >= 5) | (T["tackles"].fillna(0) >= 10)
-           | (T["sacks"].fillna(0) >= 1) | (T["ints"].fillna(0) >= 1) | (T["pd"].fillna(0) >= 2) | (T["fga"].fillna(0) >= 3)
-           | (T["punts"].fillna(0) >= 10) | (T["tfl"].fillna(0) >= 2))
+    allp = _add_defense(allp, box, st, seasons, teams)
+    allp["first_seen"] = allp.groupby("athlete_id")["season"].transform("min")
+    T = allp[allp["g"].fillna(allp["team_g"]) >= 3].copy()
+    z = lambda c: T[c].fillna(0)  # noqa: E731
+    act = ((z("pass_att") >= 20) | (z("rush_att") >= 15) | (z("rec") >= 5) | (z("tackles") >= 10) | (z("sacks") >= 1)
+           | (z("ints") >= 1) | (z("pd") >= 2) | (z("fga") >= 3) | (z("punts") >= 10))
     T = T[act].copy()
     # team totals for shares (every player on the team that season, not just the ones kept)
     tt = allp.groupby(["season", "team_id"])[list(set(SHARE.values()))].sum(min_count=1).add_prefix("team_")
     T = T.join(tt, on=["season", "team_id"])
+    kept = {c: T["pd_known" if c == "pd" else "tackles_known"] for c in DEF if c != "ints"}
+    known = lambda v, c: v.where(kept[c]) if c in kept else v  # noqa: E731
     for k, c in SHARE.items():
-        T[k] = (T[c].fillna(0) / T[f"team_{c}"].replace(0, np.nan)).clip(0, 1)
-    gp = T["g"].clip(lower=1)
+        T[k] = known((T[c].fillna(0) / T[f"team_{c}"].replace(0, np.nan)).clip(0, 1), c)
+    # defense per team game, everything else per game played: the box scores didn't always say which games a defender played
+    gp = T["g"].fillna(T["team_g"]).clip(lower=1)
+    T["g_share"] = (T["g"] / T["team_g"]).clip(upper=1)
     for c in PER_G:
-        T[f"{c}_g"] = T[c].fillna(0) / gp
+        T[f"{c}_g"] = known(T[c].fillna(0) / (T["team_g"] if c in DEF else gp), c)
     for r in ("db", "rush", "tgt"):
         T[f"{r}_n_g"] = T[f"{r}_n"].fillna(0) / gp
         T.loc[T[f"{r}_n"].fillna(0) < 5, [f"{r}_val", f"{r}_imp"]] = np.nan
@@ -197,40 +230,40 @@ def build_table(st: dict) -> pd.DataFrame:
     T["fbs"] = [float(M.get(s, {}).get(t, {}).get("level") == "FBS") for s, t in zip(T["season"], T["team_id"])]
     T["power"] = [float(_power(c, s, t)) for c, s, t in zip(T["conf"], T["season"], T["team_id"])]
     T["conf_net"] = T.groupby(["season", "conf"])["team_net"].transform("mean")
-    # bios
-    B = draft.bios(T["athlete_id"].unique())
-    pro_ids = B.dropna(subset=["pro_id"]).set_index("athlete_id")["pro_id"].to_dict() if "pro_id" in B else {}
-    T = T.merge(B[["athlete_id", "pos", "ht", "wt", "dob", "exp_years"]].rename(columns={"pos": "bio_pos"}), on="athlete_id", how="left")
+    # bios: ESPN shows only today's, so a past season's position and size are the ones listed later (draft.as_listed).
+    # Those barely move. Class does, and birth dates are only there for players who turned pro, so neither is modeled.
+    B = draft.bios(T["athlete_id"].unique(), S_now, active=T.loc[T["season"] == S_now, "athlete_id"])
+    pro_ids = B.dropna(subset=["pro_id"]).drop_duplicates("athlete_id", keep="last").set_index("athlete_id")["pro_id"].to_dict()
+    listed = draft.as_listed(T, B, ["pos", "ht", "wt", "exp_years"])
+    T["bio_pos"], T["ht"], T["wt_listed"] = listed["pos"], listed["ht"].astype(float), listed["wt"].astype(float)
+    T["cls"] = (listed["exp_years"].astype(float) + T["season"] - listed["listed"].astype(float)).clip(1, 6)      # shown, not modeled
     T["grp"] = T["bio_pos"].map(POS_GROUP).fillna(T["stat_pos"].map(POS_GROUP))
-    z = lambda c: T[c].fillna(0)  # noqa: E731
     fallback = np.select(
         [z("db_n") > 30, z("rush_n") > z("tgt_n") + 10, z("tgt_n") > 10, z("fga") + z("punts") > 0,
-         z("pd") + z("ints") > z("sacks") + z("tfl") / 2],
+         z("pd") + z("ints") > z("sacks")],
         ["QB", "RB", "WR", "ST", "DB"], "LB")       # position from the player's stats, when ESPN has no bio
     T["grp"] = T["grp"].fillna(pd.Series(fallback, index=T.index))
     T = T[T["grp"] != "OL"].copy()
     for p in GROUPS:
         T[f"pos_{p}"] = (T["grp"] == p).astype(float)
+    # to the nearest five pounds: colleges round weights that way and the NFL doesn't, so the last digit gives a pro away
+    T["wt"] = 5 * (T["wt_listed"] / 5).round()
     T["bmi"] = 703 * T["wt"] / T["ht"] ** 2
-    dob = pd.to_datetime(T["dob"], utc=True, errors="coerce")
-    T["age"] = (T["season"].map(_draft_day) - dob).dt.days / 365.25
-    # class: seasons seen so far, and ESPN's class counted back from the player's last season
+    # experience: seasons with real production, and years since the first one with any stat (unknown for 2008's players)
     T = T.sort_values(["athlete_id", "season"])
     T["n_seasons"] = T.groupby("athlete_id").cumcount() + 1
-    last = T.groupby("athlete_id")["season"].transform("max")
-    T["cls"] = (T["exp_years"] - (last - T["season"])).clip(1, 6).fillna(T["n_seasons"])
-    T["last"] = last
+    T["yrs_seen"] = (T["season"] - T["first_seen"] + 1).where(T["first_seen"] > FIRST_SEASON)
+    T["last"] = T.groupby("athlete_id")["season"].transform("max")
     # the main job's share (targets, rushes, tackles or sacks, by position) and last season's numbers
     main = {"QB": "sh_pass_yds", "RB": "sh_rush", "WR": "sh_tgt", "TE": "sh_tgt", "DL": "sh_sacks", "LB": "sh_tackles", "DB": "sh_pd", "ST": "sh_tackles"}
     T["sh_main"] = [r[main[g]] if g in main else np.nan for r, g in zip(T[list(set(main.values()))].to_dict("records"), T["grp"])]
     g = T.groupby("athlete_id")
     T["prev_best_imp"] = g["best_imp"].shift(1)
     T["prev_sh_main"] = g["sh_main"].shift(1)
-    T["car_g"] = g["g"].cumsum()
-    T["car_sacks"] = g["sacks"].cumsum()
-    T["car_tfl"] = g["tfl"].cumsum()
-    T["car_pd_ints"] = (T["pd"].fillna(0) + T["ints"].fillna(0)).groupby(T["athlete_id"]).cumsum()
-    T["car_tds"] = (T["pass_td"].fillna(0) + T["rush_td"].fillna(0) + T["rec_td"].fillna(0)).groupby(T["athlete_id"]).cumsum()
+    T["car_g"] = T["g"].fillna(T["team_g"]).groupby(T["athlete_id"]).cumsum()
+    T["car_sacks"] = z("sacks").groupby(T["athlete_id"]).cumsum()
+    T["car_ints"] = z("ints").groupby(T["athlete_id"]).cumsum()
+    T["car_tds"] = (z("pass_td") + z("rush_td") + z("rec_td")).groupby(T["athlete_id"]).cumsum()
     # labels: the draft right after this season, ESPN's pre-draft board (benchmark), NFL careers
     D = draft.drafts(range(draft.FIRST_DRAFT, S_now + 2), refresh_last=st.get("mode") != "publish")
     D = D.dropna(subset=["athlete_id"]).sort_values("year").drop_duplicates(["athlete_id", "year"])
@@ -239,23 +272,20 @@ def build_table(st: dict) -> pd.DataFrame:
                 on=["athlete_id", "season"], how="left")
     T["pick_now"] = T["overall"]
     T["drafted"] = T["pick_now"].notna()
-    car = nfl_careers(D, pro_ids)
-    T = T.merge(car, on="athlete_id", how="left")
-    # draft year: the year the player was picked, else the last year ESPN listed the player
+    # a career starts the year the player was picked, else the last year ESPN listed the player, else right after college.
+    # The NFL id comes from the draft record, else the bio's link to the player's NFL profile, else it's the same number.
     picked = (D.assign(_d=D["overall"].notna()).sort_values(["_d", "year"]).drop_duplicates("athlete_id", keep="last")
-              [["athlete_id", "year"]].rename(columns={"year": "draft_year"}))
+              [["athlete_id", "year", "nfl_id"]].rename(columns={"year": "draft_year"}))
     T = T.merge(picked, on="athlete_id", how="left")
-    T["nfl_g"] = T["nfl_g"].fillna(0)
+    T["nfl_id"] = T["nfl_id"].fillna(T["athlete_id"].map(pro_ids)).fillna(T["athlete_id"])
+    T["start"] = T["draft_year"].where(T["draft_year"] > T["last"], T["last"] + 1)
+    T = T.merge(nfl_careers(T.drop_duplicates("athlete_id")[["athlete_id", "nfl_id", "start"]], nfl_games()).drop(columns="start"),
+                on="athlete_id", how="left")
     T = _relative(T)
     T = attach_class(T, refresh=st.get("mode") != "publish")
-    nfl_last = int(car["nfl_last"].max()) if len(car) and car["nfl_last"].notna().any() else S_now - 1
-    T["mature"] = T["season"] + 1 + WINDOW - 1 <= nfl_last            # the NFL window after this season is complete
     T["final"] = T["season"] == T["last"]
-    T["success"] = (T["nfl_g"] >= SUCCESS_G) & (T["draft_year"] == T["season"] + 1)
-    T["nfl_g_now"] = np.where(T["draft_year"] == T["season"] + 1, T["nfl_g"], 0.0)
-    for c in FEATURES:
-        if c not in T:
-            T[c] = np.nan
+    T["success"] = T["final"] & (T["nfl_g"] >= SUCCESS_G)
+    T["nfl_g_now"] = np.where(T["final"], T["nfl_g"], 0.0)
     return T.reset_index(drop=True)
 
 
@@ -263,62 +293,113 @@ def _relative(T: pd.DataFrame) -> pd.DataFrame:
     """Features relative to peers: the school's recent draft history, size against the position, and production
     against the position that season."""
     dr = T[T["drafted"]].groupby(["team_id", "season"]).agg(n=("drafted", "size"), n100=("pick_now", lambda x: (x <= 100).sum()))
+    have = set(T.loc[T["drafted"], "season"])
     keys = T[["team_id", "season"]].drop_duplicates()
     ped = []
-    for k in (1, 2, 3):          # picks from this school in the three drafts before this season ended
-        x = keys.assign(season=keys["season"] - k).join(dr, on=["team_id", "season"])[["n", "n100"]].fillna(0)
-        ped.append(x.to_numpy())
-    pv = np.sum(ped, axis=0) / 3
+    for k in (1, 2, 3):          # picks a draft from this school, over the last three drafts before this season ended
+        x = keys.assign(season=keys["season"] - k)
+        ped.append(x.join(dr, on=["team_id", "season"])[["n", "n100"]].fillna(0).where(x["season"].isin(have)).to_numpy())
+    with np.errstate(invalid="ignore"):
+        n = np.isfinite(ped).sum(axis=0)
+        pv = np.where(n > 0, np.nansum(ped, axis=0) / np.maximum(n, 1), np.nan)
     keys = keys.assign(ped=pv[:, 0], ped100=pv[:, 1])
     T = T.drop(columns=[c for c in ("ped", "ped100") if c in T]).merge(keys, on=["team_id", "season"], how="left")
     for c in ("ht", "wt", "bmi"):
-        g = T.groupby("grp")[c]
+        g = T.groupby(["season", "grp"])[c]
         T[c + "_z"] = (T[c] - g.transform("mean")) / g.transform("std")
     z = lambda c: T[c].fillna(0)  # noqa: E731
-    main = {"QB": z("pass_yds_g"), "RB": z("rush_yds_g"), "WR": z("rec_yds_g"), "TE": z("rec_yds_g"), "LB": z("tackles_g"),
-            "DL": z("sacks_g") + z("tfl_g") / 2, "DB": T["pd_g"] + 2 * z("ints_g"), "ST": z("fgm_g")}
+    main = {"QB": z("pass_yds_g"), "RB": z("rush_yds_g"), "WR": z("rec_yds_g"), "TE": z("rec_yds_g"), "LB": T["tackles_g"],
+            "DL": T["sacks_g"], "DB": T["pd_g"] + 2 * T["ints_g"], "ST": z("fgm_g")}
     T["main_g"] = np.nan
     for p, v in main.items():
         m = T["grp"] == p
         T.loc[m, "main_g"] = v[m]
     for c in ("main_g", "sh_main", "best_imp"):
-        T[c + "_pct"] = T.groupby(["season", "grp"])[c].rank(pct=True)
+        T[c + "_pct"] = T.groupby(["season", "fbs", "grp"])[c].rank(pct=True)
     T["prev_main_pct"] = T.sort_values("season").groupby("athlete_id")["main_g_pct"].shift(1)
     return T
 
 
 # ------------------------------------------------------------------ models
-class _Safe:
-    """A model that drops columns with fewer than two distinct values before fitting (this scikit-learn's histogram
-    binning fails on them; it happens with sparse features in small samples)."""
-
-    def __init__(self, make):
-        self.make = make
-
-    def fit(self, X, y):
-        self.keep = [c for c in X.columns if X[c].nunique() > 1]
-        self.m = self.make().fit(X[self.keep], y)
-        del self.make                       # a fitted model keeps no lambda, so it pickles
-        return self
-
-    def predict(self, X):
-        return self.m.predict(X[self.keep])
-
-    def predict_proba(self, X):
-        return self.m.predict_proba(X[self.keep])
-
-
-def _hgb(seed=0, kind="clf"):
-    from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
-    kw = dict(max_iter=400, learning_rate=0.05, max_leaf_nodes=15, min_samples_leaf=40, l2_regularization=1.0, random_state=seed)
-    return HistGradientBoostingClassifier(**kw) if kind == "clf" else HistGradientBoostingRegressor(**kw)
-
-
-def _glm(est):
+def _glm(*est):
+    """Blanks filled with the median, every column standardized, then the linear model, if one is given."""
     from sklearn.impute import SimpleImputer
     from sklearn.pipeline import make_pipeline
     from sklearn.preprocessing import StandardScaler
-    return make_pipeline(SimpleImputer(strategy="median"), StandardScaler(), est)
+    return make_pipeline(SimpleImputer(strategy="median"), StandardScaler(), *est)
+
+
+def _odds(p):
+    p = np.clip(p, 1e-6, 1 - 1e-6)
+    return np.log(p / (1 - p))
+
+
+def _prob(z):
+    return 1 / (1 + np.exp(-z))
+
+
+class _Mix:
+    """Gradient-boosted trees averaged with a ridge regression on the same inputs, ``w`` of it the ridge. Trees pick up what
+    matters at one position and not another. The ridge is steadier, with a few hundred drafted players to learn from.
+    The mix beats either one in the backtest. Chances average as log odds. A "share" is a number from 0 to 1, fit like a chance
+    that came true that share of the time, so it can't pass 1. The settings are the ones a search that only saw earlier
+    seasons picked (research/prospect_audit/settings.py)."""
+
+    def __init__(self, kind: str, trees: dict, linear, w: float):
+        self.kind, self.trees, self.linear, self.w = kind, trees, linear, w
+
+    def fit(self, X, y):
+        from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
+        kw = {"max_features": 0.3, "random_state": 0, "early_stopping": False, **self.trees}
+        self.cols = [c for c in X if X[c].nunique() > 1]       # a constant column breaks the trees' binning
+        X, y, w = X[self.cols], np.asarray(y), None
+        self.scale = _glm()
+        Z = self.scale.fit_transform(X)
+        if self.kind == "share":                               # a yes and a no for each row, weighted by the share
+            some = np.flatnonzero(y > 0)
+            k, w = np.r_[np.arange(len(y)), some], np.r_[1 - y, y[some]]
+            X, Z, y = X.iloc[k], Z[k], np.r_[np.zeros(len(y), int), np.ones(len(some), int)]
+        make = HistGradientBoostingRegressor if self.kind == "value" else HistGradientBoostingClassifier
+        self.t = make(**kw).fit(X, y, sample_weight=w)
+        self.l = self.linear.fit(Z, y, sample_weight=w)
+        return self
+
+    def predict(self, X):
+        X = X[self.cols]
+        Z = self.scale.transform(X)
+        if self.kind == "value":
+            return (1 - self.w) * self.t.predict(X) + self.w * self.l.predict(Z)
+        return _prob((1 - self.w) * _odds(self.t.predict_proba(X)[:, 1]) + self.w * _odds(self.l.predict_proba(Z)[:, 1]))
+
+
+def _drafted_model():
+    from sklearn.linear_model import LogisticRegression
+    return _Mix("chance", dict(max_iter=400, learning_rate=0.02, max_leaf_nodes=31, min_samples_leaf=200, l2_regularization=1.0),
+                LogisticRegression(C=0.05, max_iter=4000), 0.3)
+
+
+def _pick_model():
+    from sklearn.linear_model import Ridge
+    return _Mix("value", dict(max_iter=300, learning_rate=0.02, max_leaf_nodes=8, min_samples_leaf=20, l2_regularization=2.0),
+                Ridge(alpha=200.0), 0.3)
+
+
+REGULAR_TREES = dict(max_iter=400, learning_rate=0.03, max_leaf_nodes=7, min_samples_leaf=40, l2_regularization=5.0)
+
+
+def _hold_total(p, season, total):
+    """Shift every player's log odds in a season by one number, so the season's chances add up to ``total``, the number of
+    players a draft usually takes. Every draft has about the same number of picks, however many good players stay in school."""
+    from scipy.optimize import brentq
+    p, out = np.asarray(p, float), np.zeros(len(p))
+    for s in pd.unique(season):
+        m = (np.asarray(season) == s) & (p > 0)
+        if m.sum() > 2 * total:
+            z = _odds(p[m])
+            out[m] = _prob(z + brentq(lambda d: _prob(z + d).sum() - total, -12, 12))
+        else:                        # too few players to be a season
+            out[m] = p[m]
+    return out
 
 
 def draft_rows(T):
@@ -330,71 +411,70 @@ def success_rows(T):
     return T[T["mature"] & T["final"]]
 
 
-PICKS = np.arange(1, 263)
-MU_AVG, SHRINK_P = float(np.log(262 / 130)), 0.05     # an average pick (log scale), and the shrinkage constant
+N_PICKS = 262
+PICKS = np.arange(1, N_PICKS + 1)
+
+
+def _pick_score(k):
+    """A pick on a bell curve: the average pick is 0, about pick 42 is 1, and pick 6 is 2. Drafted players' picks are spread
+    evenly over the draft, so this makes them normal, and a normal error around the forecast fits both ends."""
+    from scipy.stats import norm
+    return norm.ppf(1 - (np.asarray(k, float) - 0.5) / N_PICKS)
 
 
 class DraftModel:
-    """Two stages ("hgb"): P(drafted in the next draft), and, learned from drafted players only, where a player goes if
-    is drafted (log of 262 / pick, with a normal error whose spread comes from the training residuals). Together
-    they give P(pick <= k) for every k, an expected pick, and the board's draft score. The second stage sees
-    only drafted players, so it spends all its capacity on order. "logit" is the simple-scout baseline: logistic
-    and linear models on position, weight, class, power-conference team and team strength."""
+    """Two stages ("mix"): P(drafted in the next draft), held to the usual number of picks, and, learned from drafted
+    players only, where a player goes if drafted (``_pick_score``, with a normal error whose spread comes from the
+    training residuals). Together they give P(pick <= k) for every k and the board's draft score. The second stage sees
+    only drafted players, so it spends all its capacity on order. "logit" is the simple-scout baseline: logistic and
+    linear models on position, weight, college seasons, power-conference team and team strength."""
 
-    def __init__(self, kind="hgb"):
+    def __init__(self, kind="mix"):
         self.kind = kind
 
     def fit(self, D):
-        from sklearn.ensemble import HistGradientBoostingRegressor
         from sklearn.linear_model import LogisticRegression, Ridge
         if "eligible" in D:            # players too few years out of high school can't be drafted: not a lesson to learn
             D = D[D["eligible"]]
-        cols = FEATURES if self.kind == "hgb" else BASE_COLS
+        cols = FEATURES if self.kind == "mix" else BASE_COLS
         self.cols = [c for c in cols if D[c].nunique() > 1]    # a constant column breaks the binning
         y = D["drafted"].to_numpy(bool)
         dd = D[y]
-        yv = np.log(262 / dd["pick_now"].to_numpy(float))
-        if self.kind == "hgb":
-            make_c = lambda: _hgb()  # noqa: E731
-            make_r = lambda: HistGradientBoostingRegressor(max_iter=300, learning_rate=0.04, max_leaf_nodes=8,  # noqa: E731
-                                                           min_samples_leaf=20, l2_regularization=2.0, random_state=0)
+        yv = _pick_score(dd["pick_now"])
+        self.total = float(y.sum() / D["season"].nunique()) if "season" in D else None     # players a draft takes
+        if self.kind == "mix":
+            make_c, make_r = _drafted_model, _pick_model
         else:
             make_c = lambda: _glm(LogisticRegression(C=0.5, max_iter=3000))  # noqa: E731
             make_r = lambda: _glm(Ridge(alpha=10.0))  # noqa: E731
-        self.c = _Safe(make_c).fit(D[self.cols], y)
-        self.r = _Safe(make_r).fit(dd[self.cols], yv)
+        self.c = make_c().fit(D[self.cols], y)
+        self.r = make_r().fit(dd[self.cols], yv)
         # the spread of where a drafted player goes around the prediction, from 5-fold out-of-fold residuals
         fold = np.arange(len(dd)) % 5
         oof = np.zeros(len(dd))
         for f in range(5):
             m = fold == f
-            oof[m] = _Safe(make_r).fit(dd[self.cols][~m], yv[~m]).predict(dd[self.cols][m])
+            oof[m] = make_r().fit(dd[self.cols][~m], yv[~m]).predict(dd[self.cols][m])
         self.sd = float(np.std(yv - oof))
         return self
 
     def predict(self, D) -> pd.DataFrame:
         from scipy.stats import norm
         out = pd.DataFrame(index=D.index)
-        p = self.c.predict_proba(D[self.cols])[:, 1]
+        p = self.c.predict(D[self.cols]) if self.kind == "mix" else self.c.predict_proba(D[self.cols])[:, 1]
         if "eligible" in D:
             p = p * D["eligible"].to_numpy(float)
+        if self.kind == "mix" and self.total and "season" in D:
+            p = _hold_total(p, D["season"].to_numpy(), self.total)
         mu = self.r.predict(D[self.cols])
+        # P(pick <= k) for every k, given the player is drafted
+        cdf = 1 - norm.cdf((_pick_score(PICKS[:-1] + 0.5)[None, :] - mu[:, None]) / self.sd)
+        cdf = np.c_[cdf, np.ones(len(D))]
         for k in THRESHOLDS:
-            kk = min(k, 262)
-            out[f"p{k}"] = p * (1 - norm.cdf((np.log(262 / kk) - mu) / self.sd)) if k < 262 else p
-        out[K_ALL] = p
-        # expected value of the pick: P(drafted) x the average pick value under the player's conditional pick distribution
-        edges = np.log(262 / np.r_[PICKS - 0.5, 262.5])
-        cdf = norm.cdf((edges[None, :] - mu[:, None]) / self.sd)
-        probs = cdf[:, :-1] - cdf[:, 1:]
-        probs = probs / probs.sum(1, keepdims=True)
-        # the board's order: P(drafted) x (262 / pick)^2, with the "if drafted" projection pulled toward an average
-        # pick for players unlikely to be drafted at all (it was learned from drafted players only, so it extrapolates
-        # for long shots). This weighs where a player would go about as much as whether the player goes; in the backtest it beat the
-        # expected value on a hoop2vec-style pick-value curve on draft order and first-round hits.
-        ms = MU_AVG + (mu - MU_AVG) * p / (p + SHRINK_P)
-        out["draft_value"] = p * np.exp(2 * ms)
-        out["exp_pick"] = probs @ PICKS
+            out[f"p{k}"] = p * cdf[:, min(k, N_PICKS) - 1]
+        # the board's order: the average of 262 / pick, counting zero when the player isn't drafted. The first pick is worth
+        # twice the second and ten times the tenth, so where a player would go counts about as much as whether they go.
+        out["draft_value"] = p * (np.diff(cdf, axis=1, prepend=0) @ (N_PICKS / PICKS))
         out["mu"] = mu
         return out
 
@@ -402,27 +482,34 @@ class DraftModel:
 class SuccessModel:
     """P(NFL regular) and expected NFL games from college features, at a player's final college season."""
 
-    def __init__(self, kind="glm", C=0.05):
-        self.kind, self.C = kind, C
+    def __init__(self, kind="mix"):
+        self.kind = kind
 
     def fit(self, D):
-        from sklearn.linear_model import LogisticRegression, PoissonRegressor
-        cols = FEATURES if self.kind == "glm" else BASE_COLS
+        from sklearn.linear_model import LogisticRegression
+        cols = FEATURES if self.kind == "mix" else BASE_COLS
         self.cols = [c for c in cols if D[c].nunique() > 1]
-        self.s = _glm(LogisticRegression(C=self.C, max_iter=4000)).fit(D[self.cols], D["success"].astype(bool))
-        if self.kind == "glm":
-            self.r = _glm(PoissonRegressor(alpha=0.5, max_iter=3000)).fit(D[self.cols], D["nfl_g_now"].to_numpy(float))
+        y = D["success"].to_numpy(bool)
+        if self.kind == "mix":
+            self.s = _Mix("chance", REGULAR_TREES, LogisticRegression(C=0.005, max_iter=4000), 0.5).fit(D[self.cols], y)
+            share = (D["nfl_g_now"].to_numpy(float) / (17 * WINDOW)).clip(0, 1)
+            self.r = _Mix("share", REGULAR_TREES, LogisticRegression(C=0.003, max_iter=4000), 0.5).fit(D[self.cols], share)
+        else:
+            self.s = _glm(LogisticRegression(C=0.05, max_iter=4000)).fit(D[self.cols], y)
         return self
 
     def predict(self, D) -> pd.DataFrame:
         out = pd.DataFrame(index=D.index)
-        out["p_success"] = self.s.predict_proba(D[self.cols])[:, 1]
-        if self.kind == "glm":
-            out["exp_g"] = np.clip(self.r.predict(D[self.cols]), 0, 17 * WINDOW)   # a log link can run past 4 seasons
+        if self.kind == "mix":
+            out["p_success"] = self.s.predict(D[self.cols])
+            out["exp_g"] = 17 * WINDOW * self.r.predict(D[self.cols])
+        else:
+            out["p_success"] = self.s.predict_proba(D[self.cols])[:, 1]
         return out
 
     def coefficients(self) -> pd.Series:
-        return pd.Series(self.s[-1].coef_[0], index=self.cols).sort_values()
+        """The ridge half's weights, on standardized inputs."""
+        return pd.Series(self.s.l.coef_[0], index=self.s.cols).sort_values()
 
 
 # ------------------------------------------------------------------ backtest
@@ -446,14 +533,16 @@ def _spear(a, b):
 
 def backtest(T):
     """Forward-chained by draft: train on seasons before Y, predict season Y's board for the draft after it. ESPN's
-    pre-draft overall rank is the expert benchmark (never an input); a simple-scout logistic is the baseline."""
+    pre-draft overall rank is the expert benchmark (never an input); a simple-scout logistic is the baseline. The NFL
+    regular model learns only from classes whose first four NFL seasons were over by that draft, as it does for real, and
+    its test starts once there are three of them."""
     D = draft_rows(T)
     rows = []
     for Y in range(FIRST_TEST, current_season()):
         tr, te = D[D["season"] < Y], D[D["season"] == Y]
         if te.empty or te["drafted"].sum() == 0:
             continue
-        pm = DraftModel("hgb").fit(tr).predict(te)
+        pm = DraftModel("mix").fit(tr).predict(te)
         pb = DraftModel("logit").fit(tr).predict(te)
         g = te[["season", "athlete_id", "name", "team_id", "grp", "pick_now", "drafted", "espn_ovr"]].join(pm).join(pb.add_prefix("base_"))
         rows.append(g)
@@ -462,10 +551,10 @@ def backtest(T):
     S = success_rows(T)
     srows = []
     for Y in range(FIRST_TEST, int(S["season"].max()) + 1 if len(S) else FIRST_TEST):
-        tr, te = S[S["season"] < Y], S[S["season"] == Y]
-        if te.empty or te["success"].sum() == 0 or tr["success"].sum() < 20:
+        tr, te = S[S["season"] <= Y - WINDOW], S[S["season"] == Y]
+        if te.empty or te["success"].sum() == 0 or tr["season"].nunique() < 3:
             continue
-        pm = SuccessModel("glm").fit(tr).predict(te)
+        pm = SuccessModel("mix").fit(tr).predict(te)
         pb = SuccessModel("base").fit(tr).predict(te)
         srows.append(te[["season", "athlete_id", "name", "team_id", "grp", "pick_now", "drafted", "success", "nfl_g_now"]]
                      .join(pm).join(pb.add_prefix("base_")))
@@ -609,30 +698,32 @@ def _clean(x):
     return x
 
 
-LABELS = {"age": "Age on draft day", "ht": "Height", "wt": "Weight", "bmi": "Build (BMI)", "cls": "Class", "n_seasons": "College seasons",
-          "g": "Games", "team_net": "Team strength", "power": "Power-conference team", "fbs": "FBS team", "conf_net": "Conference strength",
-          **{f"{c}_g": f"{n} per game" for c, n in zip(PER_G, ["Passing yards", "Passing TDs", "Interceptions thrown", "Carries",
-                                                                  "Rushing yards", "Rushing TDs", "Catches", "Receiving yards", "Receiving TDs",
-                                                                  "Tackles", "Solo tackles", "Sacks", "Tackles for loss", "Passes defensed",
-                                                                  "Interceptions", "Forced fumbles", "Kick return yards", "Punt return yards",
-                                                                  "Field goals", "Punting yards"])},
+LABELS = {"ht": "Height", "wt": "Weight", "bmi": "Build (BMI)", "yrs_seen": "Years in college", "n_seasons": "Seasons played",
+          "g_share": "Share of the team's games", "team_net": "Team strength", "power": "Power-conference team", "fbs": "FBS team",
+          "conf_net": "Conference strength",
+          "pass_yds_g": "Passing yards per game", "pass_td_g": "Passing TDs per game", "pass_int_g": "Interceptions thrown per game",
+          "rush_att_g": "Carries per game", "rush_yds_g": "Rushing yards per game", "rush_td_g": "Rushing TDs per game",
+          "rec_g": "Catches per game", "rec_yds_g": "Receiving yards per game", "rec_td_g": "Receiving TDs per game",
+          "tackles_g": "Tackles per game", "sacks_g": "Sacks per game", "pd_g": "Passes defensed per game",
+          "ints_g": "Interceptions per game", "ff_g": "Forced fumbles per game", "kr_yds_g": "Kick return yards per game",
+          "pr_yds_g": "Punt return yards per game", "fgm_g": "Field goals per game", "punt_yds_g": "Punting yards per game",
           "sh_tgt": "Share of team targets", "sh_rush": "Share of team carries", "sh_rec_yds": "Share of receiving yards",
           "sh_rec_td": "Share of receiving TDs", "sh_rush_yds": "Share of rushing yards", "sh_pass_yds": "Share of passing yards",
-          "sh_tackles": "Share of team tackles", "sh_sacks": "Share of team sacks", "sh_tfl": "Share of tackles for loss",
-          "sh_pd": "Share of passes defensed", "sh_ints": "Share of interceptions", "db_n_g": "Dropbacks per game", "db_val": "EPA per dropback",
+          "sh_tackles": "Share of team tackles", "sh_sacks": "Share of team sacks", "sh_pd": "Share of passes defensed",
+          "sh_ints": "Share of interceptions", "db_n_g": "Dropbacks per game", "db_val": "EPA per dropback",
           "db_imp": "Passing impact", "rush_n_g": "Runs per game", "rush_val": "EPA per run", "rush_imp": "Rushing impact",
           "tgt_n_g": "Targets per game", "tgt_val": "EPA per target", "tgt_imp": "Receiving impact", "ypa": "Yards per pass",
           "ypc": "Yards per carry", "ypr": "Yards per catch", "int_rate": "Interception rate", "best_imp": "Best EPA impact",
           "prev_best_imp": "Last season's EPA impact", "prev_sh_main": "Last season's main share", "car_g": "Career games",
-          "car_sacks": "Career sacks", "car_tfl": "Career tackles for loss", "car_pd_ints": "Career passes defensed + INTs",
-          "car_tds": "Career touchdowns", "sh_main": "Share of the team's main job", **{f"pos_{p}": f"Position: {p}" for p in GROUPS},
+          "car_sacks": "Career sacks", "car_ints": "Career interceptions", "car_tds": "Career touchdowns",
+          "sh_main": "Share of the team's main job", **{f"pos_{p}": f"Position: {p}" for p in GROUPS},
           "ped": "School's picks per draft (last 3)", "ped100": "School's top-100 picks per draft (last 3)", "ht_z": "Height for position",
           "wt_z": "Weight for position", "bmi_z": "Build for position", "main_g": "Main stat per game",
           "main_g_pct": "Main stat per game vs position", "sh_main_pct": "Main share vs position",
           "best_imp_pct": "EPA impact vs position", "prev_main_pct": "Last season's main stat vs position",
-          "yrs_hs": "Years since high school", "ff_g": "Forced fumbles per game"}
-COMP_COLS = ["ht", "wt", "age", "cls", "team_net", "power", "sh_main", "best_imp", "sh_tgt", "sh_rush", "sh_rec_yds", "sh_tackles",
-             "sh_sacks", "sh_tfl", "sh_pd", "db_val", "ypc", "ypr"]
+          "yrs_hs": "Years since high school"}
+COMP_COLS = ["ht", "wt", "n_seasons", "team_net", "power", "sh_main", "best_imp", "sh_tgt", "sh_rush", "sh_rec_yds", "sh_tackles",
+             "sh_sacks", "sh_pd", "db_val", "ypc", "ypr"]
 
 
 def comps(hist: pd.DataFrame, rows: pd.DataFrame, k: int = 3) -> list[list[dict]]:
@@ -659,8 +750,8 @@ def _ht(x):
 
 
 def train(T):
-    dm = DraftModel("hgb").fit(draft_rows(T))
-    sm = SuccessModel("glm").fit(success_rows(T))
+    dm = DraftModel("mix").fit(draft_rows(T))
+    sm = SuccessModel("mix").fit(success_rows(T))
     MODEL_PATH.write_bytes(pickle.dumps({"draft": dm, "success": sm}))
     from .model_cards import stamp
     stamp("prospects")
@@ -699,7 +790,7 @@ def publish(st: dict, write, key: dict, retrain: bool):
         out_players.append({
             "id": r.athlete_id, "name": r["name"], "team": key.get(r.team_id), "conf": r.conf, "pos": r.grp, "bio_pos": r.bio_pos,
             "cls": {1: "Fr", 2: "So", 3: "Jr", 4: "Sr", 5: "Gr", 6: "Gr"}.get(int(r.cls)) if np.isfinite(r.cls) else None,
-            "age": r_(r.age, 1), "ht": _ht(r.ht), "wt": r_(r.wt, 0), "g": int(r.g),
+            "ht": _ht(r.ht), "wt": r_(r.wt_listed, 0), "g": int(r.g if np.isfinite(r.g) else r.team_g),
             "stats": {k: r_(r[k], 1) for k in ("pass_yds", "pass_td", "pass_int", "rush_yds", "rush_td", "rec", "rec_yds", "rec_td",
                                                   "tackles", "sacks", "tfl", "pd", "ints") if np.isfinite(r[k] if r[k] is not None else np.nan) and r[k]},
             "sh_main": r_(r.sh_main), "best_imp": r_(r.best_imp, 2), "team_net": r_(r.team_net, 1),

@@ -461,10 +461,9 @@ def test_prospect_draft_model_is_coherent():
     rng = np.random.default_rng(1)
     n = 3000
     D = pd.DataFrame({c: rng.normal(size=n) for c in prospects.FEATURES})
-    quality = D["sh_main"] + D["best_imp"]
-    pick = np.where(quality > 1.2, np.clip(260 - 70 * (quality - 1.2), 1, 260).round(), np.nan)
-    D["pick_now"], D["drafted"] = pick, ~np.isnan(pick)
-    out = prospects.DraftModel("hgb").fit(D).predict(D)
+    order = (D["sh_main"] + D["best_imp"]).rank(ascending=False)
+    D["pick_now"], D["drafted"] = order.where(order <= 262), order <= 262
+    out = prospects.DraftModel().fit(D).predict(D)
     assert (out["p10"] <= out["p32"] + 1e-12).all() and (out["p32"] <= out["p100"] + 1e-12).all() and (out["p100"] <= out["p300"] + 1e-12).all()
     top = out["draft_value"].sort_values(ascending=False).index[:50]
     assert D.loc[top, "drafted"].mean() > 0.9 and D.loc[top, "pick_now"].median() < 100

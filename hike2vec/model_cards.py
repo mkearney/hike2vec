@@ -431,7 +431,7 @@ def perf_draft(c: Ctx):
     if not d:
         return {"kind": "none"}
     m, b = d["model"], d["baseline"]
-    rows = [B("Baseline on position, weight, class, and team strength",
+    rows = [B("Baseline on position, weight, seasons played, and team strength",
               f"AUC {b['auc_drafted']:.3f}, ρ {b['spearman_pick']:.2f}")]
     ve = d.get("vs_espn") or {}
     if ve.get("espn") is not None:
@@ -897,7 +897,9 @@ CARDS = [
      "method": ("Kaplan-Meier survival curve over every absence of an above-average regular since 2008, conditioned on "
                 "weeks already missed. Injured reserve means at least four weeks."),
      "inputs": "Game starters since 2008 and the current injury report: weeks missed, injured-reserve status, and season-ending reports.",
-     "perf": perf_none(),
+     "perf": perf_none("Not a stored test. In a research check, each season's absences were forecast from earlier ones. We "
+                       "expected 57 percent of starters back within two weeks, and 55 percent were. Within four weeks it "
+                       "was 67 and 70."),
      "eval": None,
      "limits": "One curve for every injury: a sprain and a fracture look the same.",
      "trained": ("data", "refit with every update"),
@@ -905,13 +907,21 @@ CARDS = [
 
     {"id": "player_epa", "group": "players", "leagues": ALL, "name": "Player EPA",
      "purpose": "Each passer's, runner's, and receiver's production in context, in EPA per play and points per game.",
-     "method": ("EPA per play by role, shrunk toward a typical backup (prior weight of 250 dropbacks, 120 rushes, 80 "
-                "targets). Impact is points per game above that backup."),
-     "inputs": "Play-by-play and box scores since 2008: dropbacks, designed runs, targets, and the EPA of each.",
-     "perf": perf_none("A measure of production, not a forecast."),
+     "method": {"nfl": ("EPA per play by role, compared with what an average offense gets from the same defenses, and shrunk "
+                        "toward a little below average (prior weight of 140 dropbacks, 140 rushes, 100 targets). Impact is "
+                        "points per game above a typical backup."),
+                "cfb": ("EPA per play by role, compared with what an average team at the same level gets from the same "
+                        "defenses, and shrunk toward a little below average (prior weight of 100 dropbacks, 80 rushes, 60 "
+                        "targets). Impact is points per game above a typical backup.")},
+     "inputs": ("Play-by-play and box scores since 2008, and the adjusted team ratings: dropbacks, designed runs, targets, the "
+                "EPA of each, and what each defense usually allows."),
+     "perf": perf_none("A measure of production, not a forecast. The prior weights are the ones that best predict a player's "
+                       "other games of the same season."),
      "eval": None,
-     "limits": "Passers and receivers share credit, and offensive linemen get box-score lines only.",
-     "deps": ["ep"],
+     "limits": {"nfl": "Passers and receivers share credit, and offensive linemen get box-score lines only.",
+                "cfb": ("The FBS and FCS each have their own average, so a number in one doesn't mean the same in the other. "
+                        "Passers and receivers share credit.")},
+     "deps": ["ep", "adjusted"],
      "trained": ("data", "refit with every update"),
      "changes": [NEW_NFL, NEW_CFB,
                  ("minor", "2026-12-23", NFL, "The regular season and postseason are separate. A postseason Value starts "
@@ -922,7 +932,15 @@ CARDS = [
                  ("patch", "2026-12-23", CFB, "An interception returned for a touchdown now counts against the passer."),
                  ("patch", "2026-12-24", CFB, "Plays find their player when the play text and the box score write a name "
                   "differently: initials, middle names, two last names, and nicknames. About 2 percent of plays since 2014 had "
-                  "nobody.")]},
+                  "nobody."),
+                 ("minor", "2026-12-24", NFL, "The opponent comes out. Each play is compared with what that defense usually "
+                  "allows. The prior weights are now fit to the data, and Impact is measured from what backups have really "
+                  "averaged. That raises it for passers and receivers, and lowers it for runners."),
+                 ("minor", "2026-12-24", CFB, "The opponent comes out. Each play is compared with what that defense usually "
+                  "allows, and each level has its own average. The FCS had 10 of the top 25 passers before. The prior weights "
+                  "are now fit to the data, and Impact is measured from what backups have really averaged."),
+                 ("patch", "2026-12-24", CFB, "Before 2025, the play text left the receiver off many incompletions, 68 percent of "
+                  "them in 2024. They counted for nobody. Now they're shared among the receivers thrown to in that game.")]},
 
     {"id": "wpa", "group": "players", "leagues": NFL, "name": "Win probability added (WPA)",
      "purpose": "How many wins every player's plays and snaps were worth, compared with an average player at his position.",
@@ -964,10 +982,12 @@ CARDS = [
      "inputs": ("Play-by-play and box scores: NFL since 2009, college since 2025 (the first season its play text names "
                 "tacklers again)."),
      "perf": perf_none("Not a forecast. A research check, not a stored test, found that team sums of last season's "
-                       "values tracked this season's NFL team defense better than box-score counts; the tackle weight "
-                       "was picked on those same seasons."),
+                       "values tracked this season's NFL team defense better than box-score counts. The tackle weight hardly "
+                       "matters: anything from zero to half tracks about as well."),
      "eval": None,
-     "limits": "Play-by-play doesn't show coverage or blocking, so rarely targeted corners and double-teamed linemen are undersold.",
+     "limits": {"nfl": "Play-by-play doesn't show coverage or blocking, so rarely targeted corners and double-teamed linemen are undersold.",
+                "cfb": ("Play-by-play doesn't show coverage or blocking, so rarely targeted corners and double-teamed linemen are "
+                        "undersold. In 2025, the play text named tacklers in only 45 percent of games.")},
      "deps": ["ep", "adjusted"],
      "trained": ("data", "refit with every update"),
      "changes": [("new", "2026-12-01", ALL, "First release."),
@@ -1021,35 +1041,54 @@ CARDS = [
     # ------------------------------------------------------------- prospects
     {"id": "draft", "group": "prospects", "leagues": CFB, "name": "Draft model",
      "purpose": "Each player's chance of being drafted next spring, and of going top 10, in the first round, or top 100.",
-     "method": "Two stages of gradient boosting: the chance of being drafted, then the pick for drafted players.",
-     "inputs": ("College stats, play-by-play, and bios since 2008, with NFL drafts 2009–2026: age, size, class, team and "
-                "conference strength, per-game stats and shares of team production, EPA by role, and last season."),
+     "method": ("Two stages, each 70 percent gradient boosting and 30 percent ridge regression: the chance of being drafted, "
+                "scaled so a season adds up to a usual draft, then the pick for drafted players."),
+     "inputs": ("College stats, play-by-play, and bios since 2008, with NFL drafts 2009–2026: size, years since high school, "
+                "seasons played, team and conference strength, per-game stats and shares of team production, EPA by role, and "
+                "last season."),
      "perf": perf_draft,
      "eval": eval_draft,
-     "limits": "No offensive linemen (they have no individual stats), and no combine or interviews.",
+     "limits": ("No offensive linemen (they have no individual stats), no combine or interviews, and no ages (birth dates are "
+                "mostly on file for players who turned pro). First-round chances run low for the best players."),
      "trained": ("run", "prospects", "retrained monthly"),
-     "changes": [("new", "2026-11-27", CFB, "First release.")]},
+     "changes": [("new", "2026-11-27", CFB, "First release."),
+                 ("minor", "2026-12-24", CFB, "Age and class are gone. Birth dates are mostly on file for players who turned "
+                  "pro, so they gave the answer away in testing. Current players have none, so the model expected 57 draft picks "
+                  "this spring. Now it expects 199. A usual draft takes 200 of the players it ranks."),
+                 ("patch", "2026-12-24", CFB, "Defenders get credit for every game. Box scores didn't list them all until 2024, and "
+                  "that kept a third of drafted defenders out of training, Nick Bosa included."),
+                 ("minor", "2026-12-24", CFB, "Each stage mixes in a ridge regression, with settings picked on earlier drafts only. "
+                  "Picks are modeled on a bell curve, so the chances of going in the top 10 add up to 7 players a draft instead "
+                  "of 3. The real number is 8.")]},
 
     {"id": "nfl_regular", "group": "prospects", "leagues": CFB, "name": "NFL regular model",
-     "purpose": "Each player's chance of becoming an NFL regular: a box-score line in 34+ games of his first four seasons.",
-     "method": "Ridge logistic regression for the chance, and Poisson regression for expected NFL games.",
-     "inputs": "College seasons since 2008 linked to NFL box scores, with the draft model's features at a player's final college season.",
+     "purpose": ("Each player's chance of becoming an NFL regular (a box-score line in 34+ games of the first four seasons), if "
+                 "the player leaves college after this season."),
+     "method": "Half gradient boosting and half ridge regression, for the chance and for expected NFL games.",
+     "inputs": "College seasons since 2008 linked to NFL box scores, with the draft model's inputs at a player's final college season.",
      "perf": perf_regular,
      "eval": eval_regular,
      "limits": limits_regular,
      "trained": ("run", "prospects", "retrained monthly"),
-     "changes": [("new", "2026-11-27", CFB, "First release.")]},
+     "changes": [("new", "2026-11-27", CFB, "First release."),
+                 ("patch", "2026-12-24", CFB, "The table was missing 107 NFL regulars and counted 315 as busts, like J.J. Watt and "
+                  "Ja'Marr Chase. Their last college season wasn't counted, or they sat out a year or went undrafted."),
+                 ("minor", "2026-12-24", CFB, "Half the model is now gradient boosting. Its test only trains on classes whose four "
+                  "NFL seasons were already over. It used to learn from careers nobody could have known about yet, which made "
+                  "the results look better than they were.")]},
 
     {"id": "comps", "group": "prospects", "leagues": CFB, "name": "Drafted comps",
      "purpose": "The three past drafted players at the same position most like each prospect.",
      "method": "Nearest neighbors on standardized final-season features, within the position group.",
-     "inputs": ("Every drafted player's final college season since 2008: height, weight, age, class, team strength, "
+     "inputs": ("Every drafted player's final college season since 2008: height, weight, seasons played, team strength, "
                 "conference, shares of team production, and best EPA impact."),
      "perf": perf_none(),
      "eval": None,
      "limits": "Raw similarity: every feature counts the same.",
      "trained": ("run", "prospects", "retrained monthly"),
-     "changes": [("new", "2026-11-27", CFB, "First release.")]},
+     "changes": [("new", "2026-11-27", CFB, "First release."),
+                 ("patch", "2026-12-24", CFB, "Compares seasons played instead of age and class. Current players have no birth date "
+                  "on file, so age never counted for them.")]},
 
     # ------------------------------------------------------------- style
     {"id": "proe", "group": "style", "leagues": ALL, "name": "Expected pass rate",

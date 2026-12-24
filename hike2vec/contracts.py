@@ -2,8 +2,8 @@
 
 The contracts are nflverse's copy of a contract history site's data, the same file roster.py uses. A player's current
 contract is the one marked active. Its average per year (APY) is the usual way to compare NFL contracts, since base
-salary, bonuses, and cap hits move money between years. Years left counts this season. An extension starts the season
-after it's signed and runs for the years it adds, as in roster.py.
+salary, bonuses, and cap hits move money between years. Years left counts this season, through the last one that pays
+cash. The file lists a first-rounder's fifth-year option only in the season-by-season pay, so that season's pay is it.
 
 The rating asks whether a player is playing up to his contract. Within his position group, his pay ranks him among
 everyone paid, and so does his contribution this season: Impact (points per game over a backup, summed over his
@@ -34,21 +34,32 @@ TOP_PAY_Q = 0.75
 REGULAR = {"QB": 15.0, "RB": 6.0, "WR": 2.5, "TE": 2.0}
 
 
+def _cash(history) -> dict[int, float]:
+    """season -> cash paid (millions), from a player's season-by-season pay. The void years on the end pay none."""
+    rows = history if history is not None else []
+    return {int(h["year"]): float(h["cash_paid"]) for h in rows if str(h.get("year")).isdigit() and (h.get("cash_paid") or 0) > 0}
+
+
 def current(season: int) -> pd.DataFrame:
     """ESPN athlete id -> cteam (the contract's team: a name, or abbreviations like "CHI/BUF" after a trade), apy
     (millions), yrs (seasons left, counting this one), for every active contract."""
     c = pd.read_parquet(_file("contracts", "historical_contracts.parquet", fresh=True),
-                        columns=["gsis_id", "team", "is_active", "year_signed", "years", "apy", "contract_history"])
+                        columns=["gsis_id", "team", "is_active", "year_signed", "years", "apy", "contract_history", "season_history"])
     c = c[c["is_active"].fillna(False) & c["gsis_id"].notna() & c["apy"].notna()]
     rows = []
     for r in c.itertuples():
         ys, yrs = int(r.year_signed), int(r.years or 1)
         act = [h for h in (r.contract_history if r.contract_history is not None else [])
                if h.get("status") == "Active" and h.get("year_signed") == ys]
-        ext = bool(act) and "Extension" in str(act[-1].get("contract_type") or "")
-        end = ys + ext + max(yrs, 1) - 1
+        kind = str(act[-1].get("contract_type") or "") if act else ""
+        end, apy, cash = ys + ("Extension" in kind) + max(yrs, 1) - 1, float(r.apy), _cash(r.season_history)
+        if kind == "Drafted" and end < season and season in cash:
+            apy = cash[season]                    # the fifth-year option
+        # The pay by season knows the real last year: an extension signed two years early starts two years later. A deal
+        # signed this month may not be in it yet, so then the years signed for count.
+        end = max(cash) if cash and max(cash) >= season else end
         if end >= season:
-            rows.append((r.gsis_id, r.team, float(r.apy), end - season + 1))
+            rows.append((r.gsis_id, r.team, apy, end - season + 1))
     k = pd.DataFrame(rows, columns=["gsis_id", "cteam", "apy", "yrs"]).drop_duplicates("gsis_id", keep="last")
     ids = espn_ids(season)
     return k.merge(ids, on="gsis_id").drop_duplicates("id", keep="last").set_index("id")[["cteam", "apy", "yrs"]]

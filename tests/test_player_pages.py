@@ -8,10 +8,10 @@ from hike2vec import defenders, export, players
 def test_value_impact_is_the_shrunk_rate_and_points_over_a_backup():
     k, prior = players.ROLE["db"]
     val, imp = players.value_impact(0, 0.0, 10, "db")
-    assert val == pytest.approx(prior) and imp == pytest.approx(0.0)       # no plays: a typical backup
+    assert val == pytest.approx(prior) and imp == pytest.approx(0.0)       # no plays: a little below average, worth nothing
     val, imp = players.value_impact(500, 50.0, 17, "db")
     assert val == pytest.approx((50.0 + k * prior) / (500 + k))
-    assert imp == pytest.approx((val - prior) * 500 / 17)
+    assert imp == pytest.approx((val - players.BACKUP["db"]) * 500 / 17)
     assert players.value_impact(10, 1.0, 0, "rush")[1] == pytest.approx(players.value_impact(10, 1.0, 1, "rush")[1])
 
 
@@ -38,7 +38,7 @@ def test_career_line_for_a_defender_uses_each_seasons_replacement_level():
 
 
 def test_postseason_value_starts_from_the_regular_season():
-    k, backup = players.ROLE["db"]
+    k, backup = players.ROLE["db"][0], players.BACKUP["db"]
     val, imp = players.value_impact(100, 20.0, 3, "db", 0.15)
     assert val == pytest.approx((20.0 + k * 0.15) / (100 + k)) and imp == pytest.approx((val - backup) * 100 / 3)
     rep = pd.DataFrame({"athlete_id": "7", "season": 2026, "team_id": ["1", "2"], "role": "db", "n": [300, 200], "epa_rel": [30.0, 20.0]})
@@ -48,7 +48,7 @@ def test_postseason_value_starts_from_the_regular_season():
     post = pd.DataFrame({"athlete_id": ["7", "8"], "season": 2026, "team_id": "2", "role": "db", "n": 40, "epa": 9.0, "epa_rel": 8.0, "g": 1})
     t = players.season_table(box, post, 2026, v).set_index("athlete_id")
     assert t.at["7", "db_val"] == pytest.approx((8.0 + k * v.iloc[0]) / (40 + k))
-    assert t.at["8", "db_val"] == pytest.approx(players.shrunk(40, 8.0, "db"))              # no regular season: a backup
+    assert t.at["8", "db_val"] == pytest.approx(players.shrunk(40, 8.0, "db"))              # no regular season: the usual start
     total = export._career_total([{"g": 3, "db_n": 100, "_rel_db": 20.0}], 0.0, {"db_val": 0.15})
     assert total["db_val"] == round(val, 3) and total["db_imp"] == round(imp, 2)
 

@@ -53,13 +53,14 @@ lost their last game by 7.3 points more than the forecast said, 2012 to 2025 (27
 the site seeds every win/loss combination of the remaining games. A team with the same seed in all of them is
 flagged, and the flag is an input to the linear game model (`research/rest.md`).
 
-The NFL Players page has a Contracts view. Pay is a contract's average per year, from nflverse's copy of the
-[Over The Cap](https://overthecap.com) contract history. The Deal rating asks whether a player is playing up to his
-contract. Within his position group, he's ranked by pay and by this season's contribution: his Impact (points per
-game over a backup) times the share of his team's games he played. The score is his contribution percentile minus his
-pay percentile. Paid like the 5th-best quarterback and playing like the 5th-best is Fair. Five steps run from Overpaid
-to Bargain. Anyone with a starter's contract is rated, and cheaper players once they've had a regular's role.
-Offensive linemen, kickers, and punters have no rating, so they show pay only (`hike2vec/contracts.py`).
+The NFL Players page has a Contracts view. Pay is a contract's average per year, from nflverse's copy of the [Over The
+Cap](https://overthecap.com) contract history. A first-round pick on a fifth-year option gets that season's pay
+instead. The Deal rating asks whether a player is playing up to his contract. Within his position group, he's ranked by
+pay and by this season's contribution: his Impact (points per game over a backup) times the share of his team's games
+he played. The score is his contribution percentile minus his pay percentile. Paid like the 5th-best quarterback and
+playing like the 5th-best is Fair. Five steps run from Overpaid to Bargain. Anyone with a starter's contract is rated,
+and cheaper players once they've had a regular's role. Offensive linemen, kickers, and punters have no rating, so they
+show pay only (`hike2vec/contracts.py`).
 
 The site's Method page has a card for every model, with its version, how it was tested, and how it did. The text and
 change logs live in `hike2vec/model_cards.py`, and the numbers come from the stored backtests. To change a model, add
@@ -113,6 +114,28 @@ pulled toward average (`hike2vec/wpa.py`).
 One season's rates explain 4.6 percent of how an offense does in a single game the next season. That sounds small,
 but one game is mostly luck. Starting from the real pregame forecast, as our first version did, explains 3.1 percent
 (`research/wpa.md`). College has no public snap counts, so WPA is NFL only.
+
+Passers, runners, and receivers also have a Value. It's their EPA per play against what an average offense gets from the
+same defenses. In college, the average is for their own level, FBS or FCS. Small samples are pulled toward a little below
+average, by the amount that best predicts a player's other games that season. Impact turns Value into points per game over
+a typical backup (`research/prospect_audit.md`).
+
+## Prospects
+
+The college site ranks this season's players by how the NFL draft is likely to see them. One model gives each player's
+chance of being drafted next spring, and a second says how early. Each mixes decision trees with a linear model. The
+inputs are size, box scores, EPA, and the strength of the team and conference. A third model gives the chance of becoming
+an NFL regular, which means playing in 34 or more games over the first four seasons. Offensive linemen aren't ranked,
+since they have no stats of their own.
+
+In the backtest, each draft from 2013 to 2026 is predicted by models that saw only earlier ones. Our top 32 has 11
+first-round picks on average. A simple model with position, weight, seasons played, and team strength finds 3. Scouts
+still do much better. ESPN's final big board orders the drafted players with a rank correlation of 0.83, where 1 is
+perfect. Ours gets 0.44, months earlier and without the combine.
+
+Age isn't an input, because birth dates give the answer away. ESPN mostly has them for players who turned pro. An earlier
+version learned that, so it looked good on past drafts and then expected only 57 picks this spring. Now it expects about
+200, which is how many of the players it ranks a usual draft takes (`research/prospect_audit.md`).
 
 ## How it does
 
