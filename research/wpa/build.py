@@ -50,8 +50,8 @@ def main(out, versions):
     lines = pd.read_parquet(pipeline.LINES)
     G = G.drop(columns=["home_line"]).merge(lines.assign(event_id=lines["event_id"].astype(str))[["event_id", "home_line"]], on="event_id", how="left")
     P = epa.add_epa(epa.prepare(parse.load("plays", seasons), G), epa.load_model())
-    n = P.loc[(P["kind"] == "pass") & P["passer_id"].notna(), "passer_id"].value_counts()
-    D.update(P=P[P["season"] >= wpa.FIRST_SEASON], G=G, box=parse.load("players", seasons), qbs=set(n[n >= qb.MIN_QB_DROPBACKS].index))
+    D.update(P=P[P["season"] >= wpa.FIRST_SEASON], G=G, box=parse.load("players", seasons),
+             qbs=qb.quarterbacks(P[(P["kind"] == "pass") & P["passer_id"].notna()]))
     Path(out).mkdir(parents=True, exist_ok=True)
     for v in versions:                                # a fresh pool each time, since a version patches its workers
         with ProcessPoolExecutor(4) as ex:            # workers share the plays by forking

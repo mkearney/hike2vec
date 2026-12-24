@@ -2,8 +2,7 @@
 
 * Linear game model: ridge regression of the home margin on team-feature differences (Elo, the margin rating, the
   play grade, the starting quarterback, rest and travel) and home field. College adds experience, talent, weather, and
-  this season's and last season's adjusted ratings, both also scaled by how many games have been played. It has no
-  intercept, so swapping the teams flips the forecast.
+  last season's EPA rating. It has no intercept, so swapping the teams flips the forecast.
 * Matchup network: a small multilayer perceptron on both teams' full feature vectors and the context, trained
   on both orientations of every game and averaged so it is antisymmetric too. An ensemble of five seeds.
 * Blend: w * network + (1 - w) * linear. In the backtest each season's w comes only from earlier seasons.
@@ -27,6 +26,7 @@ NET_FEATS = ["pts_o", "pts_d", "epa_o", "epa_d", "p_pts_o", "p_pts_d", "p_epa_o"
              "kal", "qb_val", "qb_delta", "rest", "travel"]
 N_SEEDS = 5
 DEFAULT_SIGMA = 16.5 if COLLEGE else 13.5
+MIN_GAIN = 1e-4        # log loss the network has to save on past seasons to get a share of the blend (choose_weight)
 # training games count less the older they are: weight RECENT^(seasons before the newest training season). The NFL
 # changes (home field fell after 2019, offenses got better), and the backtest prefers 0.8 to equal weights. College
 # isn't tuned for it yet.
@@ -45,13 +45,15 @@ def g_weight(t: pd.DataFrame) -> np.ndarray:
     return np.clip((t["a_gp"].to_numpy(float) + t["b_gp"].to_numpy(float)) / 2 / 12.0, 0, 1)
 
 
-# This season's and last season's points and EPA ratings (ratings.snapshots). College only: in the NFL, the margin
-# rating and the play grade already cover them, and eight more inputs only added noise (research/play_grades.md).
-LIN_STATS = ("pts", "epa") if COLLEGE else ()
+# Ratings (ratings.snapshots) the linear model uses on top of Elo, the margin rating, and the play grade. College gets one:
+# last season's EPA. It used to get eight, this season's and last season's points and EPA, each also scaled by games
+# played ("g*"). They said nearly the same thing as each other, so their weights fought, and this one alone forecasts as
+# well as all eight (research/model_audit.md). In the NFL, none of them help.
+LIN_STATS = ("p_epa",) if COLLEGE else ()
 
 
 def lin_names(stats=LIN_STATS) -> list[str]:
-    return ([f"{g}d_{p}{s}_net" for p in ("", "p_") for s in stats for g in ("", "g*")]
+    return ([f"g*d_{s[2:]}_net" if s.startswith("g*") else f"d_{s}_net" for s in stats]
             + ["d_elo", "d_kal", "d_play", "d_qb_val", "d_qb_delta", "d_rest", "d_travel", "home", "home*playoff"])
 
 
@@ -59,16 +61,14 @@ LIN_NAMES = lin_names()
 
 
 def lin_X(t: pd.DataFrame, stats=LIN_STATS) -> np.ndarray:
-    """One column per name in lin_names, home minus away: net ratings (offense minus defense) for ``stats``, this
-    season and last, each also scaled by games played; then Elo, the margin rating, the play grade, quarterback, rest,
-    travel, and home field."""
-    g = g_weight(t)
+    """One column per name in lin_names, home minus away: net ratings (offense minus defense) for ``stats``, scaled by
+    games played if the name starts with "g*"; then Elo, the margin rating, the play grade, quarterback, rest, travel,
+    and home field."""
     d = lambda c: (t["a_" + c] - t["b_" + c]).to_numpy(float)  # noqa: E731
     cols = []
-    for p in ("", "p_"):
-        for s in stats:
-            v = d(f"{p}{s}_o") - d(f"{p}{s}_d")
-            cols += [v, g * v]
+    for s in stats:
+        v = d(f"{s.removeprefix('g*')}_o") - d(f"{s.removeprefix('g*')}_d")
+        cols.append(g_weight(t) * v if s.startswith("g*") else v)
     cols += [d("elo") / 25, d("kal"), d("play"), d("qb_val"), d("qb_delta"), d("rest"), d("travel"),
              t["home"].to_numpy(float), (t["home"] * t["playoff"]).to_numpy(float)]
     return np.column_stack(cols).astype(float)
@@ -293,10 +293,13 @@ def backtest(t: pd.DataFrame, last_season: int) -> pd.DataFrame:
 
 
 def choose_weight(bt: pd.DataFrame, sigma: float) -> float:
+    """The network's share of the blend, from past forecasts. It gets one only if that would have lowered their log loss by
+    MIN_GAIN. Without that, 0 against 0.1 comes down to the sixth decimal."""
     y = outcome(bt["margin"])
     grid = np.round(np.arange(0, 1.01, 0.1), 2)
     ll = [log_loss(y, prob(w * bt["net"] + (1 - w) * bt["linear"], sigma)).mean() for w in grid]
-    return float(grid[int(np.argmin(ll))])
+    best = int(np.argmin(ll))
+    return float(grid[best]) if ll[0] - ll[best] >= MIN_GAIN else 0.0
 
 
 def add_blend(bt: pd.DataFrame) -> tuple[pd.DataFrame, dict]:

@@ -40,7 +40,8 @@ def test_extension_covers_the_years_it_adds(tmp_path, monkeypatch):
     pd.DataFrame({"gsis_id": ["P1"], "contract_history": [hist]}).to_parquet(path)
     monkeypatch.setattr(roster, "_file", lambda *a, **k: str(path))
     s = roster.shares().set_index("season")["share"]
-    assert list(s.index) == [2016, 2017, 2018, 2019, 2020, 2021]   # rookie deal, then 2020 and 2021
+    # the rookie deal, then 2020 and 2021, and one season past the end in case the next deal isn't on file yet
+    assert sorted(s.index) == [2016, 2017, 2018, 2019, 2020, 2021, 2022]
     assert np.isclose(s[2019], 1.0 / roster.CAP[2016])            # signed in 2019, counts from 2020
     assert np.isclose(s[2021], 20.0 / roster.CAP[2019])
 

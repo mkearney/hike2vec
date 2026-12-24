@@ -313,10 +313,9 @@ def edge_inputs(c: Ctx):
     s, t = _edge(c), _edge(c, "total")
     if not s:
         return "The season-ahead backtest's games with a sportsbook line."
-    out = (f"Season-ahead forecasts for {num(s['n'])} games with a closing spread, {span(*s['seasons'])} (a median of "
-           "books through 2023, one book after)")
+    out = (f"Season-ahead forecasts for {num(s['n'])} games with a closing spread, {span(*s['seasons'])}")
     if t:
-        out += f", and {num(t['n'])} with a betting total, {span(*t['seasons'])} (a consensus total before 2025)"
+        out += f", and {num(t['n'])} with a closing total, {span(*t['seasons'])}"
     return out + ": our forecast minus the line."
 
 
@@ -581,6 +580,10 @@ WX_FORECAST_CFB = ("minor", "2026-12-08", CFB, "Past games use the day-before we
 LEVEL_FIX = ("patch", "2026-12-08", CFB, "A team that moved up from FCS starts each of its FCS seasons at the FCS "
              "level. It used to get its current level in every season, which the backtest couldn't have known.")
 
+MOVED_NFL = ("patch", "2026-12-24", NFL, "19 games moved away from the home team's city now count as neutral-site games, and "
+             "the 2008 season's Super Bowl, which was missing, counts.")
+SPRING_CFB = ("patch", "2026-12-24", CFB, "The FCS season played in spring 2021, 243 games, now counts. It was missing.")
+
 WP_METHOD = ("The average of two models, 60 percent a formula and 40 percent trees. The formula treats the rest of the game "
              "as a random walk. It expects the lead to grow by the drive's expected points and what's left of the pregame "
              "forecast, with a spread that shrinks as time runs out. The trees are 200 gradient-boosted trees with monotonic "
@@ -605,7 +608,9 @@ CARDS = [
                  ("patch", "2026-12-08", ALL, "A game's stored forecast is the last one made before kickoff. Runs "
                   "during a game used to replace it, so a finished game often showed the season-ahead forecast."),
                  ("minor", "2026-12-08", ALL, "A refresh about an hour before kickoff stores each game's forecast after "
-                  "the last injury news.")]},
+                  "the last injury news."),
+                 ("patch", "2026-12-24", ALL, "The network gets a share only if it would have improved past seasons' forecasts by "
+                  "0.0001 or more in log loss. Smaller gains are noise.")]},
 
     {"id": "network", "group": "game", "leagues": ALL, "name": "Matchup network",
      "purpose": "A game's predicted margin from both teams' full profiles.",
@@ -626,7 +631,7 @@ CARDS = [
      "method": ("Ridge regression with no intercept, so swapping the teams flips the forecast. The penalty is chosen "
                 "by cross-validation."),
      "inputs": lambda c: (f"{GAMES[c.lg]}: the dynamic rating, the play grade, "
-                          + ("experience, net points and EPA (this season and last, also scaled by games played), " if c.lg == "cfb" else "")
+                          + ("experience, last season's net EPA, " if c.lg == "cfb" else "")
                           + "Elo, quarterback value and gap, rest, travel, and home field"
                           + ("; two weather terms (how far the game's temperature is from each team's home normal, and "
                              "wind times each side's passing and running edges); and recruiting talent over the last "
@@ -653,7 +658,11 @@ CARDS = [
                  WX_FORECAST_CFB,
                  ("minor", "2026-12-22", NFL, "The play grade is an input. The points and EPA ratings came out, since the "
                   "dynamic rating and the play grade already cover them."),
-                 ("minor", "2026-12-22", CFB, "Two new inputs: the play grade and experience.")]},
+                 ("minor", "2026-12-22", CFB, "Two new inputs: the play grade and experience."),
+                 ("minor", "2026-12-24", CFB, "Last season's EPA rating replaces eight points and EPA ratings, this season's and "
+                  "last season's. They said nearly the same thing, and one alone forecasts just as well."),
+                 ("patch", "2026-12-24", NFL, "Roster value counts a player's old contract in the season an extension is signed. "
+                  "It used to count the minimum salary, for about 15 players a season.")]},
 
     {"id": "total", "group": "game", "leagues": ALL, "name": "Projected score",
      "purpose": "Each game's predicted score and total.",
@@ -709,7 +718,11 @@ CARDS = [
      "trained": ("run", "wp", "retrained monthly"),
      "changes": [("new", "2026-12-04", NFL, "First release."), ("new", "2026-12-08", CFB, "First release."),
                  ("major", "2026-12-22", ALL, "The trees are averaged with a formula that treats the rest of the game as a "
-                  "random walk. The formula also counts how often each offense's plays have worked so far.")]},
+                  "random walk. The formula also counts how often each offense's plays have worked so far."),
+                 ("patch", "2026-12-24", NFL, "Field position comes from the yard line, which is right where the listed distance "
+                  "to the end zone wasn't."),
+                 ("patch", "2026-12-24", CFB, "The model knows who really got the opening kickoff, so it's right about who gets "
+                  "the ball after halftime.")]},
 
     # ------------------------------------------------------------- team ratings
     {"id": "power", "group": "ratings", "leagues": ALL, "name": "Power",
@@ -744,7 +757,13 @@ CARDS = [
                   "timeout late in a game no longer wipes out the points before it (10 NFL games in 2026). Points the "
                   "running score shows a play early or late move to the scoring play."),
                  ("patch", "2026-12-22", CFB, "Some games list the same plays more than once. Each one now counts once. About "
-                  "1 percent of plays before 2014 were repeats.")]},
+                  "1 percent of plays before 2014 were repeats."),
+                 ("patch", "2026-12-23", ALL, "A touchdown's points now find their play from anywhere in the half, and one "
+                  "low reading of the score no longer wipes out the points before it."),
+                 ("patch", "2026-12-24", NFL, "Field position comes from the yard line. The listed distance to the end zone was "
+                  "wrong on 8 percent of plays, including most incompletions from 2021 to 2023."),
+                 ("patch", "2026-12-24", CFB, "Kickoffs no longer count as first and ten, and goal to go is no longer read as "
+                  "0 yards to go.")]},
 
     {"id": "adjusted", "group": "ratings", "leagues": ALL, "name": "Adjusted ratings",
      "purpose": "Each team's opponent-adjusted offense and defense: points, EPA per play, pass and run EPA, and success rate.",
@@ -761,7 +780,9 @@ CARDS = [
      "deps": ["ep"],
      "trained": ("data", "refit with every update"),
      "changes": [NEW_NFL, NEW_CFB, ("minor", "2026-11-27", NFL, "A game's weight halves every 4 weeks, so ratings follow form."),
-                 ("minor", "2026-12-08", CFB, "FCS teams are pulled toward the FCS average instead of the FBS one.")]},
+                 ("minor", "2026-12-08", CFB, "FCS teams are pulled toward the FCS average instead of the FBS one."),
+                 ("patch", "2026-12-24", CFB, "An FCS team with no plays on record is rated an average FCS team, not an average "
+                  "FBS one. So is a team new to Division I. The FCS season played in spring 2021 counts.")]},
 
     {"id": "kalman", "group": "ratings", "leagues": ALL, "name": "Dynamic rating (Kalman)",
      "purpose": "Each team's strength after every game, with its uncertainty.",
@@ -779,7 +800,8 @@ CARDS = [
                  ("minor", "2026-12-22", NFL, "A result also moves the ratings of both teams' past opponents, since it says "
                   "something about them too."),
                  ("minor", "2026-12-22", CFB, "A result also moves the ratings of both teams' past opponents, since it says "
-                  "something about them too. And 90 percent of a rating carries over between seasons, up from 70.")]},
+                  "something about them too. And 90 percent of a rating carries over between seasons, up from 70."),
+                 MOVED_NFL, SPRING_CFB]},
 
     {"id": "grade", "group": "ratings", "leagues": ALL, "name": "Play grade",
      "purpose": "How well each team's plays have gone, apart from the final score, in points.",
@@ -794,7 +816,8 @@ CARDS = [
      "limits": "A turnover counts as one more failed play, and kicks and penalties don't count at all.",
      "deps": ["ep", "kalman"],
      "trained": ("data", "refit with every update"),
-     "changes": [("new", "2026-12-22", ALL, "First release.")]},
+     "changes": [("new", "2026-12-22", ALL, "First release."),
+                 ("patch", "2026-12-24", ALL, "The scale that turns each gap into points is refit on the corrected plays.")]},
 
     {"id": "experience", "group": "ratings", "leagues": CFB, "name": "Experience",
      "purpose": "How much a team's current players produced in past seasons.",
@@ -819,7 +842,7 @@ CARDS = [
      "eval": lambda c: game_eval(c, "elo", "Season-ahead backtest, rating alone"),
      "limits": "Knows nothing about quarterbacks, injuries, or how a team won.",
      "trained": ("data", "refit with every update"),
-     "changes": [NEW_NFL, NEW_CFB, LEVEL_FIX]},
+     "changes": [NEW_NFL, NEW_CFB, LEVEL_FIX, MOVED_NFL, SPRING_CFB]},
 
     # ------------------------------------------------------------- players
     {"id": "qb", "group": "players", "leagues": ALL, "name": "Quarterback value",
@@ -856,7 +879,18 @@ CARDS = [
                                               "the next game is priced with both quarterbacks."),
                  ("patch", "2026-12-07", ALL, "In the backtest, the starter is the quarterback who took the first "
                                               "dropback. It used to be whoever threw the most, which is only known "
-                                              "after the game.")]},
+                                              "after the game."),
+                 ("patch", "2026-12-23", NFL, "About 3,800 dropbacks since 2009 had no passer, mostly touchdown passes "
+                  "and pick sixes, and now they count. A center who botched a dozen snaps is no longer taken for a "
+                  "starter."),
+                 ("patch", "2026-12-23", CFB, "An interception returned for a touchdown now counts against the passer."),
+                 ("patch", "2026-12-24", ALL, "Plays are compared with the league's average so far that season, not the whole "
+                  "season's, which wasn't known yet."),
+                 ("patch", "2026-12-24", NFL, "The starter is now known for every game since 2009. 40 were missing, because the "
+                  "play text wrote their names some other way."),
+                 ("patch", "2026-12-24", CFB, "Quarterbacks who go by initials, like C.J. Stroud, get credit for their plays. "
+                  "Their names never matched the box score's. That finds the starter in 581 more games since 2009, and corrects "
+                  "413 that had a backup.")]},
 
     {"id": "qb_return", "group": "players", "leagues": NFL, "name": "Quarterback return odds",
      "purpose": "The chance an injured regular starter is back by a given week, for the playoff odds.",
@@ -881,15 +915,22 @@ CARDS = [
      "trained": ("data", "refit with every update"),
      "changes": [NEW_NFL, NEW_CFB,
                  ("minor", "2026-12-23", NFL, "The regular season and postseason are separate. A postseason Value starts "
-                  "from the player's regular-season one instead of a backup's.")]},
+                  "from the player's regular-season one instead of a backup's."),
+                 ("patch", "2026-12-23", NFL, "Receivers are charged for interceptions thrown to them, as on any other "
+                  "target. About 3,800 dropbacks, 8,200 runs, and 25,000 targets since 2009 had no name on them, and now "
+                  "they count."),
+                 ("patch", "2026-12-23", CFB, "An interception returned for a touchdown now counts against the passer."),
+                 ("patch", "2026-12-24", CFB, "Plays find their player when the play text and the box score write a name "
+                  "differently: initials, middle names, two last names, and nicknames. About 2 percent of plays since 2014 had "
+                  "nobody.")]},
 
     {"id": "wpa", "group": "players", "leagues": NFL, "name": "Win probability added (WPA)",
      "purpose": "How many wins every player's plays and snaps were worth, compared with an average player at his position.",
      "method": ("The change in win probability on each play, with every game scored as if the teams were even at kickoff, "
                 "and measured against what the opponent usually allows. Players named on a play get a set share: a "
-                "passer half, his receiver a quarter, a runner half, a sacker all of it. The rest is split by snaps "
-                "among the offensive line, or the whole defense. Small samples are pulled toward average, and a ridge "
-                "regression on who played together sorts out teammates."),
+                "passer half, his receiver a quarter, a runner half, a quarterback who keeps the ball three quarters, "
+                "a sacker all of it. The rest is split by snaps among the offensive line, or the whole defense. Small "
+                "samples are pulled toward average, and a ridge regression on who played together sorts out teammates."),
      "inputs": "Every NFL play since 2013, the in-game win probability model, and game-by-game snap counts.",
      "perf": perf_wpa,
      "eval": eval_wpa,
@@ -903,8 +944,16 @@ CARDS = [
                   "totals are smaller than before."),
                  ("patch", "2026-12-23", NFL, "The regular season and postseason are separate. The Super Bowls of the "
                   "2014, 2015, and 2018 seasons no longer list each team's players under the other."),
+                 ("patch", "2026-12-23", NFL, "Every play goes to the players on it. About 1,450 touchdown passes since "
+                  "2013 and every pick six were missing the passer, and most interceptions were missing the receiver."),
+                 ("patch", "2026-12-23", NFL, "Every touchdown's points are on its own play. About 300 touchdowns since "
+                  "2013 had the score posted on another play, nearly half of them in 2013."),
+                 ("minor", "2026-12-23", NFL, "A quarterback gets three quarters of his own scrambles and runs, the same "
+                  "as a sack. He used to get half, and tests on past seasons showed that was too low."),
                  ("minor", "2026-12-24", NFL, "Built on the new win probability model. A player's season typically moves by "
-                  "0.02 wins.")]},
+                  "0.02 wins."),
+                 ("patch", "2026-12-24", NFL, "Field position is right on every play now, so win probability is too. A "
+                  "quarterback's season typically moves by 0.1 wins.")]},
 
     {"id": "defender_epa", "group": "players", "leagues": ALL, "name": "Defender EPA",
      "purpose": "Which defenders make the most valuable plays, in EPA per game and points per game above replacement.",
@@ -925,7 +974,9 @@ CARDS = [
                  ("patch", "2026-12-04", ALL, "Teammates who share an initial and last name, like Quinnen and Quincy "
                   "Williams, get their own plays. They used to get none."),
                  ("minor", "2026-12-23", NFL, "The regular season and postseason are separate. A postseason Value starts "
-                  "from the player's regular-season one.")]},
+                  "from the player's regular-season one."),
+                 ("patch", "2026-12-23", NFL, "An interception returned for a touchdown now counts for the defender who "
+                  "caught it.")]},
 
     # ------------------------------------------------------------- playoffs
     {"id": "playoffs", "group": "post", "leagues": NFL, "name": "Playoff odds",
@@ -1038,7 +1089,11 @@ CARDS = [
                  ("patch", "2026-12-08", ALL, "The season-by-season replay takes its cap from earlier seasons too, "
                   "like b and sd."),
                  ("minor", "2026-12-15", NFL, "A market-aware total: the current total line, moved b of the way "
-                  "toward ours. It's graded on games with an opening and a closing total.")]},
+                  "toward ours. It's graded on games with an opening and a closing total."),
+                 ("patch", "2026-12-24", ALL, "Closing spreads and totals now cover every season through 2025. Most of 2024 and "
+                  "2025 had none."),
+                 ("patch", "2026-12-24", NFL, "Lines for 2012 and 2013 are the real closes. The ones we had named the wrong "
+                  "favorite in 86 of 534 games, so those seasons were left out.")]},
 ]
 
 

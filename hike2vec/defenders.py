@@ -24,7 +24,7 @@ import pandas as pd
 
 from .config import COLLEGE
 from .epa import offense_plays
-from .parse import Roster, name_key, text_key
+from .parse import RE_PICK_SIX, Roster, name_key, text_key
 
 NAME = r"[A-Z][A-Za-z'\.\-]*(?:\s(?:[A-Z][A-Za-z'\.\-]*|Jr\.?|Sr\.?|II|III|IV))*"
 
@@ -64,7 +64,9 @@ def nfl_credits(text: str, sack: bool, interception: bool) -> list[tuple[str, st
         if m:
             out.append((m.group(1).strip().rstrip("."), "int"))
             out += [(n, "pd") for n in _names(m.group(3))]
-        body = body[:m.start()] if m else body       # the return's tacklers are offensive players
+            body = body[:m.start()]                  # the return's tacklers are offensive players
+        elif m := RE_PICK_SIX.match(body):           # a return for a touchdown names only the interceptor, in full
+            out.append((m.group(1), "int"))
     else:
         m = N_INC.search(body)
         out += [(n, "pd") for n in _names(m.group(1) if m else None)]
@@ -144,12 +146,15 @@ def rosters_for(box: pd.DataFrame, extra: pd.DataFrame | None = None) -> dict[tu
     return R
 
 
+ABBR = re.compile(r"^[A-Z][A-Za-z]{0,3}\.(?![A-Z]\.)")      # "T.Watt", but not "T.J. Watt", which is a name in full
+
+
 def _find(R: Roster | None, nm: str):
     """The one player on this roster the name fits, or None when none or several do (two Williamses with the
     same initial on one team is common enough that guessing would hand one brother the other's tackles)."""
     if R is None or not nm:
         return None
-    if re.match(r"^[A-Z][A-Za-z]{0,3}\.", nm):
+    if ABBR.match(nm):
         ini, last = text_key(nm)
         hit = {aid for f, aid in R.by_last.get(last, []) if f.startswith(ini)}
     else:
@@ -159,7 +164,6 @@ def _find(R: Roster | None, nm: str):
     return next(iter(hit)) if len(hit) == 1 else None
 
 
-ABBR = re.compile(r"^[A-Z][A-Za-z]{0,3}\.")
 SHARED_MARGIN = 0.7     # the best mapping's box-score mismatch must be under this share of the next best's
 
 

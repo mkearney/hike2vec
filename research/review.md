@@ -68,6 +68,7 @@ Four leaks are real but too small to matter. The expected points model is fit on
 included, and EPA feeds the ratings and in-game win probability. Quarterback EPA is measured against the whole
 season's league average, not the average so far. A passer counts as a quarterback (not a trick-play passer) by career
 dropbacks, future ones included. A game with no roster value takes its season's average, future weeks included.
+(All four were checked again in `research/model_audit.md`. The quarterback one is fixed, and the others don't matter.)
 
 Nothing else turned up. The adjusted ratings, Elo, and Kalman use only games from earlier weeks. Last season's final
 ratings are shifted a season forward. Recruiting classes are signed before the season they count in. The locked-seed

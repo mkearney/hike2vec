@@ -16,16 +16,29 @@ from .config import CFB_GROUPS, COLLEGE, ESPN_BASE, ESPN_SLUG, RAW, current_seas
 from .http import cached_json, get_json, read_gz, write_gz
 
 # The compact summary's format. 2 added each play's wall-clock time ("wc"), yards after catch ("yac") and ESPN's
-# penalty details ("pd"). A summary saved in an older format is fetched again (upgrade_summaries).
-COMPACT_VERSION = 2
-# ESPN has no wall-clock times before 2014 (yards after catch and penalty details start in 2025, NFL only), so
-# older seasons gain nothing from a refetch.
-UPGRADE_FROM = 2014
+# penalty details ("pd"). 3 added the yard line ("yardLine", counted from the home team's goal line) to the end of each
+# play's start and end, because ESPN's distance to the end zone is wrong on many NFL plays (parse.spot). A summary
+# saved in an older format is fetched again (upgrade_summaries).
+COMPACT_VERSION = 3
+# The first season worth fetching again. The yard line fixes field goals back to 2008 in the NFL. In college it only
+# fills blank spots, which start in 2014. So do the wall-clock times that version 2 added.
+UPGRADE_FROM = 2014 if COLLEGE else 2008
 # Old-format summaries fetched again per run, so the one-time upgrade of every season fits in a few daily runs.
 UPGRADE_PER_RUN = 2500
 
-# postseason week numbers on ESPN: 1 wild card, 2 divisional, 3 conference championships, 4 Pro Bowl, 5 Super Bowl
-POST_ROUND = {1: "Wild Card", 2: "Divisional", 3: "Conference", 5: "Super Bowl"}
+# A game this many plays short of its box score asks the core API for a fuller list (fill_plays).
+FILL_FROM = 8
+
+# postseason week numbers on ESPN: 1 wild card, 2 divisional, 3 conference championships, 4 Pro Bowl, 5 Super Bowl. The
+# 2008 season's Super Bowl is filed under week 4, and that season's Pro Bowl isn't listed.
+POST_ROUND = {1: "Wild Card", 2: "Divisional", 3: "Conference", 4: "Super Bowl", 5: "Super Bowl"}
+
+# Most of the FCS played its 2020 season in the spring of 2021. ESPN files it under season types of its own: 5 for the
+# regular season's weeks, then 3, 6, and 4 for the playoffs. Here those games are weeks 21 and up of the 2020 season, in
+# order of date, after everything played in the fall.
+SPRING_SEASON = 2020
+SPRING_WEEKS = [(5, w, "81") for w in range(2, 12)] + [(6, 1, "81"), (4, 1, "81")]
+SPRING_START = dt.date(2021, 2, 8)
 
 
 def cfb_round(note: str | None, stype) -> str | None:
@@ -105,13 +118,16 @@ def _event_row(e: dict, season: int, stype: int, week: int) -> dict | None:
 
 def schedule(season: int, refresh: bool | None = None) -> list[dict]:
     """Every regular-season and postseason game of a season (preseason and the Pro Bowl skipped). College: every
-    game on the FBS and FCS scoreboards (all of ESPN's postseason sits in its "week 1")."""
+    game on the FBS and FCS scoreboards (all of ESPN's postseason sits in its "week 1"), and the spring 2021 FCS season
+    as part of 2020."""
     if refresh is None:
         refresh = season >= current_season()
     if COLLEGE:
         weeks = [(2, w, g) for g in CFB_GROUPS for w in range(1, regular_weeks(season) + 1)] + [(3, 1, g) for g in CFB_GROUPS]
+        weeks += SPRING_WEEKS if season == SPRING_SEASON else []
     else:
-        weeks = [(2, w, None) for w in range(1, regular_weeks(season) + 1)] + [(3, w, None) for w in (1, 2, 3, 5)]
+        weeks = ([(2, w, None) for w in range(1, regular_weeks(season) + 1)]
+                 + [(3, w, None) for w in (1, 2, 3, 4 if season == 2008 else 5)])
 
     def one(sw):
         stype, week, group = sw
@@ -128,11 +144,97 @@ def schedule(season: int, refresh: bool | None = None) -> list[dict]:
     for r in rows:
         if r["event_id"] not in seen:
             seen.add(r["event_id"])
-            out.append(r)
+            out.append(_spring(r) if COLLEGE and season == SPRING_SEASON else r)
     return out
 
 
+def _spring(r: dict) -> dict:
+    """A game of the spring 2021 season becomes a regular-season week from 21 on; other games stay as they are."""
+    day = dt.date.fromisoformat(str(r["date"])[:10])
+    return {**r, "stype": 2, "week": 21 + (day - SPRING_START).days // 7} if day >= SPRING_START else r
+
+
 # ------------------------------------------------------------------ compact summaries
+def _tid(x: dict | None) -> str:
+    """A team's id: listed outright in a summary, or as a link in the core API."""
+    x = x or {}
+    return str(x.get("id") or (x["$ref"].split("/teams/")[-1].split("?")[0] if "/teams/" in x.get("$ref", "") else None))
+
+
+def _play(p: dict, drive: int, team: str, result: str | None) -> dict:
+    """One play in the compact format. ``drive`` numbers the game's drives, and ``team`` and ``result`` are that drive's."""
+    s, e = p.get("start") or {}, p.get("end") or {}
+    extra = {}
+    if p.get("wallclock"):
+        extra["wc"] = p["wallclock"]
+    if p.get("yardsAfterCatch") is not None:
+        extra["yac"] = p["yardsAfterCatch"]
+    pen = p.get("penalty")
+    if pen:
+        extra["pd"] = {"type": (pen.get("type") or {}).get("text"), "yds": pen.get("yards"),
+                       "status": (pen.get("status") or {}).get("slug")}
+    return {"d": drive, "dt": team, "dr": result,
+            "seq": p.get("sequenceNumber"), "type": (p.get("type") or {}).get("id"),
+            "ttext": (p.get("type") or {}).get("text"), "text": p.get("text"),
+            "q": (p.get("period") or {}).get("number"), "clk": (p.get("clock") or {}).get("displayValue"),
+            "hs": p.get("homeScore"), "as": p.get("awayScore"), "score": p.get("scoringPlay"),
+            "sv": p.get("scoreValue"), "yds": p.get("statYardage"), "pen": p.get("isPenalty"),
+            "to": p.get("isTurnover"),
+            "s": [s.get("down"), s.get("distance"), s.get("yardsToEndzone"), _tid(s.get("team")), s.get("yardLine")],
+            "e": [e.get("down"), e.get("distance"), e.get("yardsToEndzone"), _tid(e.get("team")), e.get("yardLine")],
+            **extra}
+
+
+# passes (by result), sacks, runs, and fumbles: the plays a box score counts
+SCRIMMAGE_T = {"5", "68", "24", "3", "4", "6", "7", "26", "36", "51", "63", "67", "9", "29", "39"}
+
+
+def missing_plays(c: dict) -> int:
+    """How many of the box score's passes and runs a compact summary's plays don't have. A game with no team box score
+    is short a typical game's worth when it has no plays."""
+    want = 0
+    for t in c.get("box_teams") or []:
+        st = t.get("stats") or {}
+        try:
+            want += int(str(st["completionAttempts"]).replace("-", "/").split("/")[-1]) + int(st["rushingAttempts"])
+        except (KeyError, ValueError):
+            pass
+    have = sum(str(p.get("type")) in SCRIMMAGE_T for p in c.get("plays") or [])
+    return (want or (0 if c.get("plays") else 130)) - have
+
+
+def core_plays(event_id: str) -> list[dict]:
+    """A game's plays from ESPN's core API, in the compact format. Some games have their full play list only there.
+    A few list the whole game several times over, so a repeat of the same quarter, clock, and text is dropped."""
+    out, seen, drives, page, pages = [], set(), {}, 1, 1
+    while page <= pages:
+        d = get_json(f"https://sports.core.api.espn.com/v2/sports/football/leagues/{ESPN_SLUG}/events/{event_id}"
+                     f"/competitions/{event_id}/plays?limit=1000&page={page}")
+        pages = int(d.get("pageCount") or 1)
+        page += 1
+        for p in d.get("items") or []:
+            key = ((p.get("period") or {}).get("number"), (p.get("clock") or {}).get("displayValue"), p.get("text"))
+            if key in seen:
+                continue
+            seen.add(key)
+            off = next((str(t["id"]) for t in p.get("teamParticipants") or [] if t.get("type") == "offense"), _tid(p.get("team")))
+            out.append(_play(p, drives.setdefault((p.get("drive") or {}).get("$ref"), len(drives)), off, None))
+    return out
+
+
+def fill_plays(c: dict) -> dict:
+    """If a finished game's summary is short on plays (FILL_FROM or more), use the core API's list when it has more."""
+    gap = missing_plays(c)
+    if gap >= FILL_FROM:
+        try:
+            plays = core_plays(c["id"])
+        except requests.HTTPError:        # no list for this game
+            plays = []
+        if missing_plays({**c, "plays": plays}) < gap:
+            c["plays"] = plays
+    return c
+
+
 def _compact(js: dict) -> dict:
     hdr = js.get("header", {})
     comp = (hdr.get("competitions") or [{}])[0]
@@ -155,30 +257,8 @@ def _compact(js: dict) -> dict:
                              "athletes": [{"id": str(a["athlete"].get("id")), "name": a["athlete"].get("displayName"),
                                            "short": a["athlete"].get("shortName"), "jersey": a["athlete"].get("jersey"),
                                            "stats": a.get("stats")} for a in cat.get("athletes", [])]})
-    plays = []
-    for di, drv in enumerate((js.get("drives") or {}).get("previous", []) or []):
-        dteam = str((drv.get("team") or {}).get("id"))
-        for p in drv.get("plays", []):
-            s, e = p.get("start") or {}, p.get("end") or {}
-            extra = {}
-            if p.get("wallclock"):
-                extra["wc"] = p["wallclock"]
-            if p.get("yardsAfterCatch") is not None:
-                extra["yac"] = p["yardsAfterCatch"]
-            pen = p.get("penalty")
-            if pen:
-                extra["pd"] = {"type": (pen.get("type") or {}).get("text"), "yds": pen.get("yards"),
-                               "status": (pen.get("status") or {}).get("slug")}
-            plays.append({"d": di, "dt": dteam, "dr": drv.get("result") or drv.get("displayResult"),
-                          "seq": p.get("sequenceNumber"), "type": (p.get("type") or {}).get("id"),
-                          "ttext": (p.get("type") or {}).get("text"), "text": p.get("text"),
-                          "q": (p.get("period") or {}).get("number"), "clk": (p.get("clock") or {}).get("displayValue"),
-                          "hs": p.get("homeScore"), "as": p.get("awayScore"), "score": p.get("scoringPlay"),
-                          "sv": p.get("scoreValue"), "yds": p.get("statYardage"), "pen": p.get("isPenalty"),
-                          "to": p.get("isTurnover"),
-                          "s": [s.get("down"), s.get("distance"), s.get("yardsToEndzone"), str((s.get("team") or {}).get("id"))],
-                          "e": [e.get("down"), e.get("distance"), e.get("yardsToEndzone"), str((e.get("team") or {}).get("id"))],
-                          **extra})
+    plays = [_play(p, di, str((drv.get("team") or {}).get("id")), drv.get("result") or drv.get("displayResult"))
+             for di, drv in enumerate((js.get("drives") or {}).get("previous", []) or []) for p in drv.get("plays", [])]
     line = {}
     for pc in js.get("pickcenter") or []:
         sp, ou = pc.get("spread"), pc.get("overUnder")
@@ -213,8 +293,7 @@ def summary(season: int, event_id: str, refresh: bool = False) -> dict:
     p = summary_path(season, event_id)
     if p.exists() and not refresh:
         return read_gz(p)
-    js = get_json(f"{ESPN_BASE}/summary?event={event_id}")
-    c = _compact(js)
+    c = fill_plays(_compact(get_json(f"{ESPN_BASE}/summary?event={event_id}")))
     write_gz(p, c)
     return c
 
@@ -254,8 +333,8 @@ def upgrade_summaries(season: int, budget: int, workers: int = 6) -> int:
     """Fetch again, up to `budget` of them, the season's summaries saved in an older compact format, so old games gain
     the play fields added since. Only the plays are replaced: for an old game ESPN now serves today's injury report,
     and the box score and line stay as first saved. If ESPN now has fewer plays for a game than the copy on disk, or no
-    longer serves it, the old plays are kept. A marker file records a season with none left, so later runs skip the
-    scan. Returns how many summaries were fetched."""
+    longer serves it, the old plays are kept. A game short on plays also tries the core API (fill_plays). A marker file
+    records a season with none left, so later runs skip the scan. Returns how many summaries were fetched."""
     sdir = RAW / "summaries" / str(season)
     if season < UPGRADE_FROM or budget <= 0 or not sdir.is_dir() or _upgraded_marker(season).exists():
         return 0
@@ -273,6 +352,7 @@ def upgrade_summaries(season: int, budget: int, workers: int = 6) -> int:
             return 0
         if len(plays) >= len(old.get("plays") or []):
             old["plays"] = plays
+        old = fill_plays(old)
         old["cv"] = COMPACT_VERSION
         write_gz(path, old)
         return 1
@@ -387,4 +467,7 @@ def members(season: int, refresh: bool | None = None) -> dict[str, dict]:
                 tid = str((e.get("team") or {}).get("id"))
                 if tid and tid != "None":
                     out[tid] = {"level": lvl, "conf_id": cid, "conf": CONF_NAME.get(name, name)}
+    if season == SPRING_SEASON:     # ESPN's standings leave out seven Missouri Valley teams that played in the spring
+        before, after = members(season - 1, refresh=False), members(season + 1, refresh=False)
+        out = {t: m for t, m in before.items() if t in after} | out
     return out

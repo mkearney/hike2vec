@@ -22,6 +22,11 @@ forecast goes out. Counting only the game-day actives looked better in a first t
 the 53-man roster (0.0018), and most of that gap was the leak. The input uses the 53-man roster. Before 2016 the
 files list only game-day actives, so the input starts in 2016 and earlier seasons get the league average.
 
+Two fixes came on 2026-12-24 (`research/model_audit.md`). In the season an extension is signed, the contract before it
+counts now. The file ends that contract a year early, so about 15 players a season had none and counted at the minimum
+salary. And 2016's first two weekly files list everyone since the summer, up to 94 names a team. A team with more than 60
+names gets no value that week.
+
 ## Final week: seeds that can't change
 
 Before the last regular-season week, every win/loss combination of the final-week games is seeded with the site's

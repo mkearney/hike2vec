@@ -86,7 +86,7 @@ the trees alone in all ten seasons tested (`research/play_grades.md`).
 and its change in win probability right in the browser. `tests/test_winprob.py` checks that the browser's answers
 match the fitted models.
 
-In a season-ahead backtest from 2016 to 2025 (405,154 plays), the model's log loss is 0.449 per play, against 0.452 for
+In a season-ahead backtest from 2016 to 2025 (405,207 plays), the model's log loss is 0.449 per play, against 0.452 for
 the trees alone. Holding the pregame forecast all game scores 0.619, and the same model without the pregame forecast
 scores 0.480. The forecast matters most early: in the first quarter the model scores 0.590, against 0.617 for the
 forecast alone.
@@ -99,7 +99,7 @@ matched by name. Overtime has no clock and each team gets the ball at the 25, so
 flip. Overtime plays get a small logistic regression instead, on the score, expected points, and the pregame forecast.
 
 In the same kind of backtest, 2016 to 2025, the college model's log loss is 0.357 per play. Holding the pregame
-forecast all game scores 0.499, and the model without the forecast scores 0.417. In overtime it's 0.662, against 0.693
+forecast all game scores 0.501, and the model without the forecast scores 0.415. In overtime it's 0.668, against 0.693
 for a coin flip.
 
 ## Players
@@ -111,7 +111,7 @@ defense. Games are scored as if the teams started even, the opponent's strength 
 pulled toward average (`hike2vec/wpa.py`).
 
 One season's rates explain 4.6 percent of how an offense does in a single game the next season. That sounds small,
-but one game is mostly luck. Starting from the real pregame forecast, as our first version did, explains 3.0 percent
+but one game is mostly luck. Starting from the real pregame forecast, as our first version did, explains 3.1 percent
 (`research/wpa.md`). College has no public snap counts, so WPA is NFL only.
 
 ## How it does
@@ -120,20 +120,26 @@ Season-ahead backtest, 2012 to 2025, on games with a closing line. Each season i
 on earlier seasons. Log loss scores each win probability, and confident misses cost the most. Lower is better, and a
 coin flip scores 0.693.
 
-| | NFL (3,361 games) | College (12,287 games) |
+| | NFL (3,825 games) | College (15,295 games) |
 |---|---|---|
-| hike2vec | 0.6204 | 0.4861 |
-| Elo | 0.6341 | 0.5261 |
-| Closing line | 0.6167 | 0.4825 |
+| hike2vec | 0.6178 | 0.4852 |
+| Elo | 0.6321 | 0.5257 |
+| Closing line | 0.6089 | 0.4839 |
 
-The line still wins, by 0.004 in both leagues. For 2014 to 2023 the closing line is the median of
-the sportsbooks in ESPN's odds list, because ESPN's consensus line in those years is sometimes the opener. Across all games the model picks the winner 65
-percent of the time in the NFL and 75 percent in college.
+The line still wins, by 0.009 in the NFL and 0.001 in college. The closing line is the median of the
+sportsbooks in ESPN's odds list, because ESPN's consensus line is sometimes the opener. That list names no sportsbooks
+for 2012 and 2013, so the NFL's lines for those seasons come from nflverse. Across all games the model picks the winner
+65 percent of the time in the NFL and 75 percent in college.
 
 Stacking the five models differently, other ways of turning margins into probabilities, and ratings shrunk toward
 last season all scored within 0.0006 of the blend when they were tested (`research/architecture.md`). The neural
-network's share of the blend has been zero since 2014 in the NFL and since 2015 in college, so both forecasts are the
-linear model's. 2024 has no closing lines yet, and 2025 has about a hundred games' worth in each league.
+network's share of the blend is zero now, so both forecasts are the linear model's.
+
+About 20 of the models' settings, like how fast a rating moves, were picked by people looking at this same backtest.
+When earlier seasons pick the settings instead, the score is 0.002 worse in the NFL and 0.0004 better in college. So
+the NFL table flatters us by about that much, and the college one doesn't. Every input was also checked for hindsight
+by replacing everything after a date with noise and rebuilding. No earlier game's inputs changed
+(`research/model_audit.md`).
 
 A home-built version of DVOA didn't help either. It grades every play against the league average for its down,
 distance, field position, score, and time left, counts every fumble the same whoever recovers it, and adjusts for
@@ -162,15 +168,15 @@ and the Kalman rating already handled this, but the points rating alone misses b
 
 `hike2vec/edge.py` asks whether the forecasts know anything the line doesn't. On the backtest it fits one slope per
 market: result minus line, on our forecast minus line. A slope of 0 means the line already knows everything we do.
-It's 0.21 for NFL spreads and 0.30 for college spreads. Replayed season by season at −110, the bets it flags won 50.3
-percent in the NFL and 54.5 percent in college. A bettor needs 52.4 percent to break even. The college number is too
+It's 0.22 for NFL spreads and 0.35 for college spreads. Replayed season by season at −110, the bets it flags won 50.7
+percent in the NFL and 54.6 percent in college. A bettor needs 52.4 percent to break even. The college number is too
 rosy, since some of the model's settings were picked on those same seasons. On 2026's games, which nothing was picked
-on, the college bets would have won 52.3 percent. For NFL totals, the slope is 0.06.
-The market-aware total starts from the current total line and moves 6 percent of the way toward ours. On games with an
-opening and closing total, it misses the final by 12.90 points, the same as the close and less than our own total
-(13.05) (`research/totals.md`). The game models never see a line, and this layer doesn't change that. A public record
-of simulated bets, with no money involved, tests it going forward at [hoop2vec.net/bets](https://hoop2vec.net/bets/).
-`research/edge.md` has the details.
+on, the college bets would have won 53.0 percent, which could easily be luck. For NFL totals, the slope is 0.18, and
+the bets won 49.8 percent. The market-aware total starts from the current total line and moves 18 percent of the way
+toward ours. On games with an opening and closing total, it misses the final by 12.89 points, about the same as the
+close (12.90) and less than our own total (13.04) (`research/totals.md`). The game models never see a line, and this
+layer doesn't change that. A public record of simulated bets, with no money involved, tests it going forward at
+[hoop2vec.net/bets](https://hoop2vec.net/bets/). `research/edge.md` has the details.
 
 Each league's Track record tab grades our forecasts against the line on games we haven't seen yet. A forecast is
 locked two days before kickoff and never edited, so later model changes can't touch it. The tab shows how often our
@@ -180,11 +186,12 @@ record is kept in hoop2vec's `bets` branch, which saves football picks too, and 
 ## Data
 
 Almost all of it comes from ESPN's public API, and live game pages read its game and scoreboard feeds straight from
-the browser: schedules, play-by-play, box scores, rosters, depth charts, injury
-reports, standings, Total QBR, closing lines, NFL drafts, and recruiting classes. ESPN's prospect big board is a
-benchmark, never an input. Each recruit's ESPN page says where he signed. nflverse injury reports (2016 to 2025)
-show how often a quarterback listed Questionable actually started. nflverse also has the contract history, weekly
-rosters, and injury reports behind the NFL roster value, and the snap counts behind WPA. The
+the browser: schedules, play-by-play, box scores, rosters, depth charts, injury reports, standings, Total QBR, closing
+lines, NFL drafts, and recruiting classes. When a game's play-by-play is short, ESPN's second play feed often has the
+rest. ESPN's prospect big board is a benchmark, never an input. Each recruit's ESPN page says where he signed.
+nflverse injury reports (2016 to 2025) show how often a quarterback listed Questionable actually started. nflverse
+also has the contract history, weekly rosters, and injury reports behind the NFL roster value, the snap counts behind
+WPA, and the NFL's closing lines for 2012 and 2013. The
 [US Cities Database](https://github.com/kelvins/US-Cities-Database) gives coordinates for travel distance.
 
 Weather for past games comes from the [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/request/download.phtml)

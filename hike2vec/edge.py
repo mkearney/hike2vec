@@ -98,21 +98,21 @@ def fit_market(gap, resid, season, price: float = PRICE) -> dict | None:
 
 
 def table(bt: pd.DataFrame, lines: pd.DataFrame, close: pd.DataFrame | None) -> pd.DataFrame:
-    """The backtest's games with a sportsbook line: gaps and residuals for the spread and the total. A spread counts
-    when it's in lines_close.parquet (the books' median close, 2014-2023) or its provider is a sportsbook. Totals have
-    no multi-book close, so they use the stored total unless another model posted it. Before 2025 that's a consensus
-    number, which is sometimes the opener."""
+    """The backtest's games with a sportsbook line: gaps and residuals for the spread and the total. A line counts when
+    it's in lines_close.parquet (the books' median close, 2014-2025, and the NFL's closes for 2012 and 2013) or its
+    provider is a sportsbook."""
     bt = bt.drop(columns=[c for c in ("home_line", "total_line", "line_provider") if c in bt]).assign(event_id=bt["event_id"].astype(str))
     ln = lines.assign(event_id=lines["event_id"].astype(str)).drop_duplicates("event_id", keep="last")
     t = bt.merge(ln[["event_id", "home_line", "total_line", "line_provider"]], on="event_id", how="left")
     prov = t["line_provider"].fillna("").str.lower()
     book = (prov != "") & ~prov.apply(lambda s: any(k in s for k in NOT_BOOKS))
-    hl = t["home_line"].astype(float).where(book)
+    hl, tl = t["home_line"].astype(float).where(book), t["total_line"].astype(float).where(book)
     if close is not None and len(close):       # the books' median close wins wherever there is one
-        c = close.dropna(subset=["home_line"]).assign(event_id=lambda x: x["event_id"].astype(str)).drop_duplicates("event_id")
-        hl = t["event_id"].map(dict(zip(c["event_id"], c["home_line"].astype(float)))).fillna(hl)
-    tl = t["total_line"].astype(float).where((t["total_line"].astype(float) > 20)
-                                             & ~prov.apply(lambda s: any(k in s for k in MODELS)))
+        c = close.assign(event_id=close["event_id"].astype(str)).drop_duplicates("event_id").set_index("event_id")
+        hl = t["event_id"].map(c["home_line"]).astype(float).fillna(hl)
+        if "total_line" in c:
+            tl = t["event_id"].map(c["total_line"]).astype(float).fillna(tl)
+    tl = tl.where(tl > 20)
     t["gap_spread"], t["resid_spread"] = t["blend"] + hl, t["margin"] + hl
     t["gap_total"], t["resid_total"] = t["total_pred"] - tl, t["total"] - tl
     return t

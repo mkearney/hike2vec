@@ -968,7 +968,7 @@ def _players(st, key, TM) -> pd.DataFrame:
 def _teams(st, key, TM, rows, results, upcoming, PH, pl, sty):
     S = st["S_now"]
     G = st["G"]
-    fin = st["finals"]
+    fin = st["finals"][st["finals"]["gp"] > 0]      # ratings.fill_finals adds teams that didn't play
     by_season = {s: d for s, d in G.groupby("season")}
     fin_by = {t: d for t, d in fin.groupby("team")}
     games_by: dict[str, list] = {}

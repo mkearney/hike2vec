@@ -21,6 +21,7 @@ import pandas as pd
 
 from .config import COLLEGE, regular_weeks
 from .epa import offense_plays
+from .grades import MIN_PLAYS
 
 POST_WK = {"Wild Card": 1, "Divisional": 2, "Conference": 3, "Super Bowl": 4}
 STATS = ["pts", "epa", "pass", "rush", "sr"]
@@ -44,8 +45,9 @@ def week_index(games: pd.DataFrame) -> pd.Series:
 
 
 def team_games(games: pd.DataFrame, plays: pd.DataFrame, fcs: set[tuple[int, str]] | None = None) -> pd.DataFrame:
-    """One row per team per finished game: points for and against, and the offense's EPA by play type. ``fcs``:
-    college (season, team) pairs below FBS, flagged so the adjusted ratings give them their own average."""
+    """One row per team per finished game: points for and against, and the offense's EPA by play type. An offense with
+    too few listed plays has no EPA: some older college games list little but the scoring plays, worth 2 to 4 points
+    each. ``fcs``: college (season, team) pairs below FBS, flagged so the adjusted ratings give them their own average."""
     g = games[games["home_pts"].notna()].copy()
     g["wk"] = week_index(g)
     o = offense_plays(plays)
@@ -54,7 +56,7 @@ def team_games(games: pd.DataFrame, plays: pd.DataFrame, fcs: set[tuple[int, str
         n_pass=("kind", lambda k: (k == "pass").sum()))
     ps = o[o["kind"] == "pass"].groupby(["event_id", "off"])["epa"].mean().rename("pass")
     rs = o[o["kind"] == "rush"].groupby(["event_id", "off"])["epa"].mean().rename("rush")
-    agg = agg.join(ps).join(rs).reset_index().rename(columns={"off": "team"})
+    agg = agg[agg["n"] > MIN_PLAYS].join(ps).join(rs).reset_index().rename(columns={"off": "team"})
     rows = []
     for side, opp, sgn in (("home", "away", 1), ("away", "home", -1)):
         x = pd.DataFrame({"event_id": g["event_id"], "season": g["season"], "wk": g["wk"], "stype": g["stype"],
@@ -69,12 +71,14 @@ def team_games(games: pd.DataFrame, plays: pd.DataFrame, fcs: set[tuple[int, str
     return tg.sort_values(["date", "event_id", "team"]).reset_index(drop=True)
 
 
-def _ridge(tg: pd.DataFrame, teams: list[str], col: str, wcol: str | None, lam: float) -> tuple[dict, dict, float, float]:
+def _ridge(tg: pd.DataFrame, teams: list[str], col: str, wcol: str | None, lam: float,
+           low: set[str] | None = None) -> tuple[dict, dict, float, float]:
     """value ~ mu + off[team] + def[opp] + hfa*home, ridge on off/def. Returns off, def (allowed, + = worse), hfa, mu.
     With FCS flags (college), two unpenalized level terms move FCS offenses and defenses as a group, so the ridge
     shrinks each FCS team toward the FCS average. Their returned ratings include the level term. In the margin
     backtest (ratings before each week predicting FBS games, 2015-2026) this cut the typical miss from 17.18 to 16.99
-    points, mostly in weeks 3 to 6 (research/college_epa.md)."""
+    points, mostly in weeks 3 to 6 (research/college_epa.md). ``low`` lists every FCS team, so one with no plays or no
+    games yet is rated an average FCS team and not an average FBS one."""
     d = tg[tg[col].notna()]
     if not len(d):
         return {t: 0.0 for t in teams}, {t: 0.0 for t in teams}, 0.0, 0.0
@@ -103,11 +107,15 @@ def _ridge(tg: pd.DataFrame, teams: list[str], col: str, wcol: str | None, lam: 
     off = {t: float(beta[i]) for t, i in idx.items()}
     de = {t: float(beta[T + i]) for t, i in idx.items()}
     if lv:
-        low = set(d.loc[d["fcs"], "team"]) | set(d.loc[d["opp_fcs"], "opp"])
-        for t in low & set(idx):
+        for t in (fcs_teams(d) if low is None else low) & set(idx):
             off[t] += float(beta[k])
             de[t] += float(beta[k + 1])
     return off, de, float(beta[2 * T]), float(beta[2 * T + 1])
+
+
+def fcs_teams(tg: pd.DataFrame) -> set[str]:
+    """College: every team below FBS in a set of team-games (none in the NFL)."""
+    return set(tg.loc[tg["fcs"], "team"]) | set(tg.loc[tg["opp_fcs"], "opp"]) if "fcs" in tg else set()
 
 
 LAMBDA = {"pts": 2.5, "epa": 2.5, "pass": 3.0, "rush": 3.0, "sr": 2.5}
@@ -124,17 +132,18 @@ def decay(wk, now) -> np.ndarray | None:
     return 0.5 ** ((now - np.asarray(wk, float)) / HALF_LIFE)
 
 
-def solve(tg: pd.DataFrame, teams: list[str], dw=None) -> pd.DataFrame:
-    """Adjusted offense and defense for every stat from one set of team-games (``dw``: optional recency weights)."""
+def solve(tg: pd.DataFrame, teams: list[str], dw=None, low: set[str] | None = None) -> pd.DataFrame:
+    """Adjusted offense and defense for every stat from one set of team-games (``dw``: optional recency weights,
+    ``low``: college, every FCS team in ``teams``)."""
     out = pd.DataFrame({"team": teams})
     if dw is not None:
         tg = tg.assign(_dw=np.asarray(dw, float))
     for s in STATS:
         if dw is None:
-            off, de, hfa, mu = _ridge(tg, teams, s, WEIGHT[s], LAMBDA[s])
+            off, de, hfa, mu = _ridge(tg, teams, s, WEIGHT[s], LAMBDA[s], low)
         else:
             tg = tg.assign(_w=tg["_dw"] * (tg[WEIGHT[s]].fillna(0) if WEIGHT[s] else 1.0))
-            off, de, hfa, mu = _ridge(tg, teams, s, "_w", LAMBDA[s])
+            off, de, hfa, mu = _ridge(tg, teams, s, "_w", LAMBDA[s], low)
         out[f"{s}_o"] = out["team"].map(off)
         out[f"{s}_d"] = out["team"].map(de)
         if s == "pts":
@@ -150,17 +159,31 @@ def snapshots(tg: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     final ratings (the prior for the next season)."""
     snaps, finals = [], []
     for s, d in tg.groupby("season"):
-        teams = sorted(set(d["team"]) | set(d["opp"]))
+        teams, low = sorted(set(d["team"]) | set(d["opp"])), fcs_teams(d)
         for wk in sorted(d["wk"].unique()):
             past = d[d["wk"] < wk]
-            r = solve(past, teams, decay(past["wk"], wk)) if len(past) else pd.DataFrame({"team": teams, **{f"{x}_{k}": 0.0 for x in STATS for k in "od"}, "gp": 0})
+            r = solve(past, teams, decay(past["wk"], wk), low) if len(past) else pd.DataFrame({"team": teams, **{f"{x}_{k}": 0.0 for x in STATS for k in "od"}, "gp": 0})
             r["season"], r["wk"] = s, wk
             snaps.append(r)
-        f = solve(d, teams, decay(d["wk"], d["wk"].max() + 1))
+        f = solve(d, teams, decay(d["wk"], d["wk"].max() + 1), low)
         f["season"] = s
         f.attrs.clear()
         finals.append(f)
     return pd.concat(snaps, ignore_index=True), pd.concat(finals, ignore_index=True)
+
+
+def fill_finals(finals: pd.DataFrame, members: dict[int, dict[str, dict]]) -> pd.DataFrame:
+    """College: a team that didn't play last season (new to Division I, or sitting out 2020) gets its level's average
+    as its last-season rating. Left empty it would read as 0, an average FBS team. ``members``: season -> team -> level."""
+    cols = [f"{x}_{k}" for x in STATS for k in "od"]
+    rows = []
+    for s, f in finals.groupby("season"):
+        level = f["team"].map({t: m["level"] for t, m in (members.get(s) or {}).items()})
+        mean = f[cols].groupby(level).mean()
+        for t, m in (members.get(s + 1) or {}).items():
+            if t not in set(f["team"]) and m["level"] in mean.index:
+                rows.append({"season": s, "team": t, "gp": 0, **mean.loc[m["level"]]})
+    return pd.concat([finals, pd.DataFrame(rows)], ignore_index=True) if rows else finals
 
 
 # ------------------------------------------------------------------ Elo
