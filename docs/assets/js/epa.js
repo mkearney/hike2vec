@@ -1,5 +1,5 @@
-// EPA per play: every team's offense against its defense on one chart, a logo per team and four quadrants. The Ratings
-// page links here. The numbers are the ratings table's (ratings.json): EPA per play compared with the league average
+// EPA per play: every team's offense against its defense on one chart, a logo per team and four quadrants. The Teams
+// page links here. The numbers are the teams table's (ratings.json): EPA per play compared with the league average
 // (FBS in college) and adjusted for opponents. Defense runs upside down, so up and to the right is better on both.
 //
 // The chart is drawn at the box's real width in pixels (a phone gets a taller one) and again when that width changes.

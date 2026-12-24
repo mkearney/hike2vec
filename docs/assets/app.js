@@ -72,7 +72,7 @@ document.addEventListener("visibilitychange", async () => {
 // route() returns to it when the back button brings that entry back. A new page opens at the top.
 if ("scrollRestoration" in history) history.scrollRestoration = "manual";
 const keepY = () => { try { history.replaceState({ ...(history.state || {}), y: window.scrollY }, ""); } catch (e) { /* ignore */ } };
-// a path in this league's app ("" is ratings), not a data file or the top 25 page
+// a path in this league's app ("" is teams), not a data file or the top 25 page
 const inApp = (path) => path.startsWith(BASE) && (path.slice(BASE.length).split("/")[0] in routes || path === BASE);
 document.addEventListener("click", (e) => {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -104,7 +104,7 @@ async function route() {
     nav.scrollLeft += on.getBoundingClientRect().left - nav.getBoundingClientRect().left - (nav.clientWidth - on.offsetWidth) / 2;
   }
   const fn = routes[name] || viewRatings;
-  const sec = { ratings: "Ratings", epa: "EPA per play", players: "Players", prospects: "Prospects", playoffs: CFB ? "CFP" : "Playoffs", matchup: "Matchups", games: "Games", record: "Track record", styles: "Styles", method: "Method" }[name];
+  const sec = { ratings: "Teams", epa: "EPA per play", players: "Players", prospects: "Prospects", playoffs: CFB ? "CFP" : "Playoffs", matchup: "Matchups", games: "Games", record: "Track record", styles: "Styles", method: "Method" }[name];
   document.title = [name === "team" && arg ? decodeURIComponent(arg).replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : sec, LG, "hike2vec"].filter(Boolean).join(" · ");
   // Go to the top as the placeholder goes in, not after the data arrives: the placeholder is a screen tall (#app in
   // style.css), so from the top the footer stays out of view while it loads and nothing visible jumps when it lands.
