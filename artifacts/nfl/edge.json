@@ -1,91 +1,91 @@
 {
  "league": "nfl",
- "fit": "2026-12-22",
+ "fit": "2026-12-24",
  "price": -110.0,
  "what": "residual = b * (our forecast - the line), fit on the season-ahead backtest against sportsbook lines",
  "spread": {
-  "b": 0.2074,
-  "b_se": 0.11,
+  "b": 0.2142,
+  "b_se": 0.0932,
   "sd": 12.92,
   "cap": 7.0,
-  "n": 2827,
+  "n": 3825,
   "seasons": [
-   2014,
+   2012,
    2025
   ],
   "replay": {
    "seasons": [
-    2017,
+    2015,
     2025
    ],
    "bets": {
-    "n": 501,
-    "w": 252,
-    "l": 249,
-    "win": 0.503,
-    "roi": -0.0397
+    "n": 413,
+    "w": 207,
+    "l": 206,
+    "win": 0.5012,
+    "roi": -0.0431
    },
    "picks": {
-    "n": 1983,
-    "w": 963,
-    "l": 1020,
-    "win": 0.4856,
-    "roi": -0.0729
+    "n": 2964,
+    "w": 1465,
+    "l": 1499,
+    "win": 0.4943,
+    "roi": -0.0564
    }
   }
  },
  "total": {
-  "b": 0.0557,
-  "b_se": 0.1276,
-  "sd": 13.46,
+  "b": 0.1778,
+  "b_se": 0.0871,
+  "sd": 13.24,
   "cap": 7.0,
-  "n": 1738,
+  "n": 3825,
   "seasons": [
-   2017,
+   2012,
    2025
   ],
   "replay": {
    "seasons": [
-    2020,
+    2015,
     2025
    ],
    "bets": {
-    "n": 0,
-    "w": 0,
-    "l": 0,
-    "win": null,
-    "roi": null
+    "n": 307,
+    "w": 153,
+    "l": 154,
+    "win": 0.4984,
+    "roi": -0.0486
    },
    "picks": {
-    "n": 946,
-    "w": 471,
-    "l": 475,
-    "win": 0.4979,
-    "roi": -0.0495
+    "n": 2992,
+    "w": 1496,
+    "l": 1496,
+    "win": 0.5,
+    "roi": -0.0455
    }
   }
  },
  "total_market": {
   "what": "the current total line + b * (our total - the line), b from the total market",
-  "b": 0.0557,
+  "b": 0.1778,
   "n": 1562,
   "seasons": [
    2014,
    2025
   ],
-  "b_close": 0.1885,
-  "b_close_se": 0.1294,
-  "b_open": 0.4057,
-  "b_open_se": 0.1211,
+  "b_close": 0.2115,
+  "b_close_se": 0.1308,
+  "b_open": 0.4306,
+  "b_open_se": 0.1213,
   "move_from_open": 0.902,
   "move_from_open_se": 0.197,
   "move_after_close": -0.098,
   "move_after_close_se": 0.197,
   "rmse": {
-   "ours": 13.05,
+   "ours": 13.037,
    "open": 13.0,
    "close": 12.9,
-   "market_aware": 12.895
+   "market_aware": 12.892
   }
  }
 }

@@ -1,16 +1,16 @@
 {
  "r2": {
-  "forecast": 3.04,
-  "schedule": 4.63,
-  "raw": 4.12,
-  "no_ridge": 4.34,
-  "site": 4.59
+  "forecast": 3.12,
+  "schedule": 4.65,
+  "raw": 4.33,
+  "no_ridge": 4.38,
+  "site": 4.61
  },
- "off": 0.38,
- "def": 0.24,
- "off_moved": 0.05,
- "def_moved": 0.1,
- "games": 3517,
+ "off": 0.39,
+ "def": 0.26,
+ "off_moved": 0.07,
+ "def_moved": 0.13,
+ "games": 3519,
  "seasons": [
   2014,
   2026
