@@ -34,12 +34,12 @@ from . import defenders, parse, qb, swings, winprob
 from .config import HIST, current_season
 
 FIRST_SEASON = 2013
-VERSION = 2                     # raise it when code here or in swings.py changes the numbers, so past seasons are redone
+VERSION = 3                     # raise it when code here or in swings.py changes the numbers, so past seasons are redone
 HIST_FILE = HIST / "wpa.parquet"
 
 # Share of a play's change that goes to each player named on it. The rest goes to his unit's pool.
 SHARES = {
-    "pass": 0.5, "sack": 0.75, "scramble": 0.5, "qb_run": 0.5,   # the quarterback's
+    "pass": 0.5, "sack": 0.75, "scramble": 0.75, "qb_run": 0.75,   # the quarterback's: more of it when he keeps the ball
     "qb_flag": 0.5,             # a foul that wiped out his dropback or run: one the defense committed, or his own
     "rush": 0.5, "target": 0.25,
     "flag": 0.25,               # the player flagged on a play that didn't count, on either side
@@ -71,7 +71,7 @@ ABBR = {**winprob.ABBR_ALIAS, "HST": "HOU", "BLT": "BAL", "ARZ": "ARI", "CLV": "
 
 # ------------------------------------------------------------------ who's named on a play
 RE_PENALTY = re.compile(r"penalty on ([A-Z]{2,4})(?:-([^,]+))?,\s*([^,.]+)", re.I)
-DROPBACK = ("pass", "sacked", "scrambles", "spiked")     # parse.RE_ACTOR's verbs for a dropback
+DROPBACK = ("pass", "sacked", "scrambles", "spiked")     # parse.nfl_actor's verbs for a dropback
 # fouls only a defense commits, for the rare penalty whose team abbreviation matches neither side
 DEF_FOULS = re.compile(r"^(defensive|roughing the passer|neutral zone|encroachment|illegal contact)", re.I)
 NAME = r"([A-Z][\w'-]*\.\s?(?:St\. ?)?[A-Z][\w'-]+(?: (?:Jr|Sr|II|III|IV|V)\b\.?)?)"
@@ -102,7 +102,7 @@ def penalty(text: str, off: str | None, de: str | None) -> tuple[str | None, str
     if "REVERSED." in pre:
         pre = pre.split("REVERSED.", 1)[-1]
     body = parse.LEAD.sub("", parse.NOISE.sub("", parse.LEAD.sub("", pre))).strip()
-    m = parse.RE_ACTOR.match(body)
+    m = parse.nfl_actor(body)
     actor = m.group(1) if m else None
     action = None if not m else "dropback" if m.group(2) in DROPBACK else "run"
     fouls = []
@@ -128,8 +128,8 @@ def penalty(text: str, off: str | None, de: str | None) -> tuple[str | None, str
 
 def quarterback(P: pd.DataFrame, games: pd.DataFrame, qbs: set | None = None) -> pd.DataFrame:
     """The quarterback's job on every play, on ``P``'s index: ``qb_id`` and ``job`` (one of ``QB_JOBS``), both missing
-    when no quarterback acted. ``qbs`` are the players who count as quarterbacks: by default anyone with enough
-    dropbacks in ``P`` (a running back's trick pass doesn't make him one)."""
+    when no quarterback acted. ``qbs`` are the players who count as quarterbacks: by default ``qb.quarterbacks`` in ``P``
+    (a running back's trick pass doesn't make him one)."""
     g = games.assign(event_id=games["event_id"].astype(str)).drop_duplicates("event_id").set_index("event_id")
     ev = P["event_id"].astype(str)
     alias = lambda a: winprob.ABBR_ALIAS.get(a, a)      # noqa: E731
@@ -140,8 +140,7 @@ def quarterback(P: pd.DataFrame, games: pd.DataFrame, qbs: set | None = None) ->
     flag = lambda c: P[c].fillna(False).astype(bool).to_numpy()      # noqa: E731
     passer, rusher, kind, text = who("passer_id"), who("rusher_id"), who("kind"), P["text"].fillna("").to_numpy()
     if qbs is None:
-        n = P.loc[(P["kind"] == "pass") & P["passer_id"].notna(), "passer_id"].value_counts()
-        qbs = set(n[n >= qb.MIN_QB_DROPBACKS].index)
+        qbs = qb.quarterbacks(P[(P["kind"] == "pass") & P["passer_id"].notna()])
     # names in the text -> athlete id, within a team's game, for plays the parser didn't tag (penalties)
     ids = {}
     for name_c, id_c in (("rusher", "rusher_id"), ("passer", "passer_id")):
@@ -473,8 +472,8 @@ def season_table(P: pd.DataFrame, games: pd.DataFrame, box: pd.DataFrame, snaps:
 
 # ------------------------------------------------------------------ every season
 def fingerprint() -> str:
-    """Changes when the win probability model or any rule here does, so past seasons get recomputed."""
-    rules = repr((VERSION, SHARES, POOL, AVG_LEV, PAD, PULL, SCHED, FG, XP, PUNT, swings.GO_PRIOR))
+    """Changes when the win probability model, the play parser, or any rule here does, so past seasons get recomputed."""
+    rules = repr((VERSION, parse.PARSE_VERSION, SHARES, POOL, AVG_LEV, PAD, PULL, SCHED, FG, XP, PUNT, swings.GO_PRIOR))
     return hashlib.sha1(winprob.WP_PATH.read_bytes() + rules.encode()).hexdigest()[:12]
 
 
@@ -485,8 +484,7 @@ def table(P: pd.DataFrame, games: pd.DataFrame, box: pd.DataFrame) -> pd.DataFra
     cols = ["season", *COLS, "rules"]
     old = pd.read_parquet(HIST_FILE) if HIST_FILE.exists() else pd.DataFrame(columns=cols)
     old = old[old["rules"] == fp]
-    n = P.loc[(P["kind"] == "pass") & P["passer_id"].notna(), "passer_id"].value_counts()
-    qbs = set(n[n >= qb.MIN_QB_DROPBACKS].index)
+    qbs = qb.quarterbacks(P[(P["kind"] == "pass") & P["passer_id"].notna()])
     have = set(old["season"]) - {now}
     new = [season_table(P[P["season"] == s], games, box[box["season"] == s], snap_counts(s, games), qbs=qbs).assign(season=s, rules=fp)
            for s in sorted(int(x) for x in P["season"].unique()) if FIRST_SEASON <= s <= now and s not in have]

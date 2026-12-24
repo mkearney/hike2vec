@@ -29,6 +29,8 @@ from hike2vec import swings, wpa
     ("(Shotgun) Penalty on IND, Delay of Game, declined.", (None, None, None)),
     ("(12:04) (Shotgun) L.Jackson right end to BLT 40 for 8 yards. PENALTY on CIN-B.Hill, Defensive Holding, 5 yards, "
      "enforced at BLT 32 - No Play.", ("run", "defense", "L.Jackson")),
+    ("(3:04) #7 T.Hill at quarterback. (Shotgun) T.Hill right end to KC 40 for 8 yards. PENALTY on KC-N.Bolton, Defensive "
+     "Holding, 5 yards, enforced at KC 48 - No Play.", ("run", "defense", "T.Hill")),       # a note before the play
     ("(Shotgun) J.Allen pass short left to S.Diggs for 9 yards.", (None, None, None)),      # no flag at all
 ])
 def test_penalty_reads_the_flag_and_the_play_it_wiped_out(text, want):
@@ -235,16 +237,19 @@ def test_strengths_find_the_good_offense_and_its_schedule():
 
 
 def test_named_shares_never_add_up_to_more_than_the_play():
-    Q = pd.DataFrame({"event_id": "9", "i": [0, 1, 2], "unit": True, "no_play": [False, False, True], "kind": ["pass", "rush", "penalty"],
-                      "job": ["sack", None, None], "qb_id": ["15", None, None], "rusher_id": [None, "22", None], "target_id": None,
-                      "sack": [True, False, False], "pen_status": [None, None, "accepted"], "pen_team": [None, None, "2"],
-                      "pen_player_id": [None, None, "77"], "off": "1", "def": "2"})
+    Q = pd.DataFrame({"event_id": "9", "i": range(5), "unit": True, "no_play": [False, False, True, False, False],
+                      "kind": ["pass", "rush", "penalty", "pass", "rush"], "job": ["sack", None, None, "scramble", "qb_run"],
+                      "qb_id": ["15", None, None, "15", "15"], "rusher_id": [None, "22", None, None, "15"], "target_id": None,
+                      "sack": [True, False, False, False, False], "pen_status": [None, None, "accepted", None, None],
+                      "pen_team": [None, None, "2", None, None], "pen_player_id": [None, None, "77", None, None], "off": "1", "def": "2"})
     credits = pd.DataFrame({"event_id": "9", "i": [0, 0, 1, 1], "athlete_id": ["90", "90", "50", "51"], "share": [1.0, 1.0, 0.5, 0.5],
                             "role": ["sack", "ff", "tkl", "tkl"], "made": [True, True, True, False]})
     from unittest import mock
     with mock.patch.object(wpa.defenders, "credits", return_value=credits):
         C = wpa.named(Q, None, None).set_index(["i", "side", "athlete_id", "job"])["share"]
     assert C[(0, "off", "15", "sack")] == wpa.SHARES["sack"] and C[(1, "off", "22", "rush")] == wpa.SHARES["rush"]
+    # he keeps the ball on a sack, a scramble, and a run, so his share is the same, and a run isn't also a handoff
+    assert C[3].to_dict() == {("off", "15", "scramble"): wpa.SHARES["sack"]} and C[4].to_dict() == {("off", "15", "qb_run"): wpa.SHARES["sack"]}
     assert C[0].loc["def"].sum() == pytest.approx(1.0)              # a strip sack: 1 + 1/2, scaled to the whole play
     assert C[(1, "def", "50", "d_stop")] == wpa.SHARES["d_stop"] / 2 and (1, "def", "51", "d_stop") not in C.index
     assert C[(2, "def", "77", "flag")] == wpa.SHARES["flag"]
@@ -316,7 +321,7 @@ def test_past_seasons_come_from_history_until_the_rules_change(tmp_path, monkeyp
         ran.append(snaps)
         return pd.DataFrame([["7", "1", "A B", "QB", 17, 1000, 1.23456, 1, 60, 0.2]], columns=wpa.COLS)
     monkeypatch.setattr(wpa, "season_table", season_table)
-    P = pd.DataFrame({"season": [2012, 2024, 2025, 2026], "kind": "pass", "passer_id": "7"})
+    P = pd.DataFrame({"season": [2012, 2024, 2025, 2026], "event_id": list("abcd"), "kind": "pass", "passer_id": "7"})
     box = pd.DataFrame({"season": [2024]})
     t = wpa.table(P, None, box)
     assert ran == [2024, 2025, 2026] and sorted(t["season"]) == ran and t["wpa"].tolist() == [1.2346] * 3

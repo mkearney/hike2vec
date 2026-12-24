@@ -16,6 +16,7 @@ def test_nfl_credits():
           "yards (M.Crabtree).", False, True)
     assert c == [("J.Bates", "int")]
     assert f("S.Darnold pass incomplete deep left to J.Addison [D.Walker].", False, False) == [("D.Walker", "hit")]
+    assert f("T.J. Watt 46 Yrd Interception Return C.Boswell extra point is GOOD, Center-C.Kuntz.", False, True) == [("T.J. Watt", "int")]
 
 
 def test_college_credits():
@@ -41,6 +42,7 @@ def test_shared_initial_is_not_guessed():
     R.add("C.J. Mosley", "3")
     assert defenders._find(R, "Q.Williams") is None
     assert defenders._find(R, "C.Mosley") == "3"
+    assert defenders._find(R, "C.J. Mosley") == "3"      # a full name, not an initial
 
 
 def _game_rosters(players):

@@ -744,7 +744,9 @@ CARDS = [
                   "timeout late in a game no longer wipes out the points before it (10 NFL games in 2026). Points the "
                   "running score shows a play early or late move to the scoring play."),
                  ("patch", "2026-12-22", CFB, "Some games list the same plays more than once. Each one now counts once. About "
-                  "1 percent of plays before 2014 were repeats.")]},
+                  "1 percent of plays before 2014 were repeats."),
+                 ("patch", "2026-12-23", ALL, "A touchdown's points now find their play from anywhere in the half, and one "
+                  "low reading of the score no longer wipes out the points before it.")]},
 
     {"id": "adjusted", "group": "ratings", "leagues": ALL, "name": "Adjusted ratings",
      "purpose": "Each team's opponent-adjusted offense and defense: points, EPA per play, pass and run EPA, and success rate.",
@@ -856,7 +858,11 @@ CARDS = [
                                               "the next game is priced with both quarterbacks."),
                  ("patch", "2026-12-07", ALL, "In the backtest, the starter is the quarterback who took the first "
                                               "dropback. It used to be whoever threw the most, which is only known "
-                                              "after the game.")]},
+                                              "after the game."),
+                 ("patch", "2026-12-23", NFL, "About 3,800 dropbacks since 2009 had no passer, mostly touchdown passes "
+                  "and pick sixes, and now they count. A center who botched a dozen snaps is no longer taken for a "
+                  "starter."),
+                 ("patch", "2026-12-23", CFB, "An interception returned for a touchdown now counts against the passer.")]},
 
     {"id": "qb_return", "group": "players", "leagues": NFL, "name": "Quarterback return odds",
      "purpose": "The chance an injured regular starter is back by a given week, for the playoff odds.",
@@ -881,15 +887,19 @@ CARDS = [
      "trained": ("data", "refit with every update"),
      "changes": [NEW_NFL, NEW_CFB,
                  ("minor", "2026-12-23", NFL, "The regular season and postseason are separate. A postseason Value starts "
-                  "from the player's regular-season one instead of a backup's.")]},
+                  "from the player's regular-season one instead of a backup's."),
+                 ("patch", "2026-12-23", NFL, "Receivers are charged for interceptions thrown to them, as on any other "
+                  "target. About 3,800 dropbacks, 8,200 runs, and 25,000 targets since 2009 had no name on them, and now "
+                  "they count."),
+                 ("patch", "2026-12-23", CFB, "An interception returned for a touchdown now counts against the passer.")]},
 
     {"id": "wpa", "group": "players", "leagues": NFL, "name": "Win probability added (WPA)",
      "purpose": "How many wins every player's plays and snaps were worth, compared with an average player at his position.",
      "method": ("The change in win probability on each play, with every game scored as if the teams were even at kickoff, "
                 "and measured against what the opponent usually allows. Players named on a play get a set share: a "
-                "passer half, his receiver a quarter, a runner half, a sacker all of it. The rest is split by snaps "
-                "among the offensive line, or the whole defense. Small samples are pulled toward average, and a ridge "
-                "regression on who played together sorts out teammates."),
+                "passer half, his receiver a quarter, a runner half, a quarterback who keeps the ball three quarters, "
+                "a sacker all of it. The rest is split by snaps among the offensive line, or the whole defense. Small "
+                "samples are pulled toward average, and a ridge regression on who played together sorts out teammates."),
      "inputs": "Every NFL play since 2013, the in-game win probability model, and game-by-game snap counts.",
      "perf": perf_wpa,
      "eval": eval_wpa,
@@ -903,6 +913,12 @@ CARDS = [
                   "totals are smaller than before."),
                  ("patch", "2026-12-23", NFL, "The regular season and postseason are separate. The Super Bowls of the "
                   "2014, 2015, and 2018 seasons no longer list each team's players under the other."),
+                 ("patch", "2026-12-23", NFL, "Every play goes to the players on it. About 1,450 touchdown passes since "
+                  "2013 and every pick six were missing the passer, and most interceptions were missing the receiver."),
+                 ("patch", "2026-12-23", NFL, "Every touchdown's points are on its own play. About 300 touchdowns since "
+                  "2013 had the score posted on another play, nearly half of them in 2013."),
+                 ("minor", "2026-12-23", NFL, "A quarterback gets three quarters of his own scrambles and runs, the same "
+                  "as a sack. He used to get half, and tests on past seasons showed that was too low."),
                  ("minor", "2026-12-24", NFL, "Built on the new win probability model. A player's season typically moves by "
                   "0.02 wins.")]},
 
@@ -925,7 +941,9 @@ CARDS = [
                  ("patch", "2026-12-04", ALL, "Teammates who share an initial and last name, like Quinnen and Quincy "
                   "Williams, get their own plays. They used to get none."),
                  ("minor", "2026-12-23", NFL, "The regular season and postseason are separate. A postseason Value starts "
-                  "from the player's regular-season one.")]},
+                  "from the player's regular-season one."),
+                 ("patch", "2026-12-23", NFL, "An interception returned for a touchdown now counts for the defender who "
+                  "caught it.")]},
 
     # ------------------------------------------------------------- playoffs
     {"id": "playoffs", "group": "post", "leagues": NFL, "name": "Playoff odds",
