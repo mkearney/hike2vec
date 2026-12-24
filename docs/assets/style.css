@@ -91,12 +91,12 @@ p { margin: 0 0 .8em; }
 .brand { display: flex; align-items: center; flex: none; border-radius: 6px; }
 .brand:hover { text-decoration: none; }
 .brand:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
-.brand-logo { height: 30px; width: auto; }
+.brand-logo { height: 28px; width: auto; }
 
 /* ------------------------------------------------------------------ logo + spot art (hike2vec/brand.py)
    The SVGs carry classes, not colors, so they follow the theme. --art-cut is whatever sits behind the art. The
    ball's stripes and laces are that color too, or cream in the dark theme, like a real ball's. */
-.art { --art-cut: var(--bg); display: block; }
+.art { --art-cut: var(--bg); display: block; overflow: visible; }   /* visible: an edge at a part of a pixel would be cut flat */
 .art .s-ink { stroke: var(--text); } .art .f-ink { fill: var(--text); }
 .art .f-brand { fill: var(--brand); } .art .s-brand { stroke: var(--brand); }
 .art .s-cut { stroke: var(--art-cut); } .art .f-cut { fill: var(--art-cut); }
@@ -494,7 +494,7 @@ h2.day { margin: 22px 0 10px; font-size: 16px; }
 .leagues a.on { background: var(--ctl-on); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
 .chooser main { min-height: calc(100vh - 140px); }
 .choose-hero { text-align: center; max-width: 760px; margin: 56px auto 32px; }
-.hero-mark { height: 72px; width: auto; margin: 0 auto 20px; }
+.hero-mark { height: 58px; width: auto; margin: 0 auto 20px; }
 .choose-hero h1 { font-size: clamp(28px, 5vw, 42px); letter-spacing: -.02em; margin: 0; }
 .choices { display: grid; grid-template-columns: 1fr; gap: 28px; max-width: 1180px; margin: 0 auto 56px; }
 .group-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
@@ -640,7 +640,7 @@ table.zones td:first-child { min-width: 128px; }
 @keyframes h2v-live { 50% { opacity: .35; } }
 .nav a.has-live::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 0 1px 6px; border-radius: 50%;
   background: var(--bad); vertical-align: middle; animation: h2v-live 1.8s ease-in-out infinite; }
-svg.poss { display: inline-block; width: 18.5px; height: 11.9px; flex: none; margin-left: 6px; vertical-align: -1px; }
+svg.poss { display: inline-block; width: 17.5px; height: 11.3px; flex: none; margin-left: 6px; vertical-align: -1px; }
 
 /* live and final cards on the Games page open the game: the link stretches over the card, team links stay on top */
 .game { position: relative; }
@@ -932,7 +932,7 @@ h3.def { width: fit-content; text-underline-offset: 4px; }
 .fx-field .t0 { stop-opacity: .1; } .fx-field .t1 { stop-opacity: .95; }
 .fx-field .t0.a, .fx-field .t1.a { stop-color: var(--ta, var(--accent)); } .fx-field .t0.b, .fx-field .t1.b { stop-color: var(--tb, var(--hot)); }
 .fx-field .t0.one, .fx-field .t1.one { stop-color: var(--tc, var(--accent)); }
-.fx-ball { --lace: #fff; position: absolute; width: clamp(19.5px, 5cqw, 35px); aspect-ratio: 112 / 72; transform: translate(-50%, -66%); z-index: 1; }
+.fx-ball { --lace: #fff; position: absolute; width: clamp(18.5px, 4.75cqw, 33px); aspect-ratio: 112 / 72; transform: translate(-50%, -66%); z-index: 1; }
 .fx-ball svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .25)); }
 .fx-shadow { position: absolute; width: clamp(15px, 3.8cqw, 26px); height: clamp(4px, 1cqw, 7px); transform: translate(-48%, 40%); border-radius: 50%; background: rgba(0, 20, 0, .28); filter: blur(1.5px); }
 .fd { max-width: 880px; margin: 0 auto; }
@@ -1042,7 +1042,7 @@ h3.def { width: fit-content; text-underline-offset: 4px; }
 .t25 { display: flex; flex-direction: column; max-width: 460px; min-height: 100vh; min-height: 100svh; margin: 0 auto;
   padding: 10px 12px 6px; font-size: clamp(11.5px, 2svh, 15px); line-height: 1.25; }
 .t25-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.t25-top .brand-logo { height: 29px; }
+.t25-top .brand-logo { height: 27px; }
 .t25-top .stamp { border: 0; padding: 0; text-align: right; font-size: 11.5px; line-height: 1.35; }
 .t25-head, .t25-row { display: grid; grid-template-columns: 1.6em 1.45em minmax(0, 1fr) 3.3em 3.5em; align-items: center;
   column-gap: .6em; padding: 0 .5em; }
