@@ -608,7 +608,9 @@ CARDS = [
                  ("patch", "2026-12-08", ALL, "A game's stored forecast is the last one made before kickoff. Runs "
                   "during a game used to replace it, so a finished game often showed the season-ahead forecast."),
                  ("minor", "2026-12-08", ALL, "A refresh about an hour before kickoff stores each game's forecast after "
-                  "the last injury news.")]},
+                  "the last injury news."),
+                 ("patch", "2026-12-24", ALL, "The network gets a share only if it would have improved past seasons' forecasts by "
+                  "0.0001 or more in log loss. Smaller gains are noise.")]},
 
     {"id": "network", "group": "game", "leagues": ALL, "name": "Matchup network",
      "purpose": "A game's predicted margin from both teams' full profiles.",
@@ -658,7 +660,9 @@ CARDS = [
                   "dynamic rating and the play grade already cover them."),
                  ("minor", "2026-12-22", CFB, "Two new inputs: the play grade and experience."),
                  ("minor", "2026-12-24", CFB, "Last season's EPA rating replaces eight points and EPA ratings, this season's and "
-                  "last season's. They said nearly the same thing, and one alone forecasts just as well.")]},
+                  "last season's. They said nearly the same thing, and one alone forecasts just as well."),
+                 ("patch", "2026-12-24", NFL, "Roster value counts a player's old contract in the season an extension is signed. "
+                  "It used to count the minimum salary, for about 15 players a season.")]},
 
     {"id": "total", "group": "game", "leagues": ALL, "name": "Projected score",
      "purpose": "Each game's predicted score and total.",
@@ -883,7 +887,9 @@ CARDS = [
                  ("patch", "2026-12-24", ALL, "Plays are compared with the league's average so far that season, not the whole "
                   "season's, which wasn't known yet."),
                  ("patch", "2026-12-24", NFL, "The starter is now known for every game since 2009. 40 were missing, because the "
-                  "play text wrote their names some other way.")]},
+                  "play text wrote their names some other way."),
+                 ("patch", "2026-12-24", CFB, "Quarterbacks who go by initials, like C.J. Stroud, get credit for their plays. "
+                  "Their names never matched the box score's. That finds the starter in 613 more games since 2009.")]},
 
     {"id": "qb_return", "group": "players", "leagues": NFL, "name": "Quarterback return odds",
      "purpose": "The chance an injured regular starter is back by a given week, for the playoff odds.",
@@ -912,7 +918,10 @@ CARDS = [
                  ("patch", "2026-12-23", NFL, "Receivers are charged for interceptions thrown to them, as on any other "
                   "target. About 3,800 dropbacks, 8,200 runs, and 25,000 targets since 2009 had no name on them, and now "
                   "they count."),
-                 ("patch", "2026-12-23", CFB, "An interception returned for a touchdown now counts against the passer.")]},
+                 ("patch", "2026-12-23", CFB, "An interception returned for a touchdown now counts against the passer."),
+                 ("patch", "2026-12-24", CFB, "Plays find their player when the play text and the box score write a name "
+                  "differently: initials, middle names, two last names, and nicknames. About 2 percent of plays since 2014 had "
+                  "nobody.")]},
 
     {"id": "wpa", "group": "players", "leagues": NFL, "name": "Win probability added (WPA)",
      "purpose": "How many wins every player's plays and snaps were worth, compared with an average player at his position.",

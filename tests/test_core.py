@@ -122,6 +122,34 @@ def test_nicknames_are_matched_through_the_box_score():
     assert [x if pd.notna(x) else None for x in got] == ["5", "6", "6", "2", None]
 
 
+def test_college_names_find_the_player_the_box_score_has(monkeypatch):
+    monkeypatch.setattr(parse, "COLLEGE", True)
+    R = parse.Roster()
+    for aid, name in enumerate(("C.J. Stroud", "John Alan Richter", "Jalen Moreno-Cropper", "Kai Colon", "Thomas Von Grote", "Rashad Williams",
+                                "Ryan Coleman-Williams", "Bert Emanuel Jr.", "T.J. Yates")):
+        R.add(name, str(aid))
+    look = lambda t: (R.find if parse.C_INITIAL.match(t) else R.find_full)(t)      # noqa: E731
+    text = ("C.J. Stroud", "J.Richter", "Jalen Cropper", "K.Colón", "T.von Grote", "R.Williams", "Ryan Williams", "Jr. Bert Emanuel", "T.J. Yates middle", "C.J.Stroud")
+    assert [look(parse._cname(t)) for t in text] == ["0", "1", "2", "3", "4", "5", "6", "7", "8", "0"]
+    assert parse._cname("N/A") is None and look("John Adams") is None
+
+
+def test_college_nicknames_are_matched_on_passes_runs_and_catches(monkeypatch):
+    monkeypatch.setattr(parse, "COLLEGE", True)
+    n = 6
+    plays = pd.DataFrame({"off": "A", "kind": ["pass"] * n + ["rush"] * 2, "no_play": False, "sack": [False] * (n - 1) + [True, False, False],
+                          "complete": [True] * 3 + [False] * 5, "passer": ["Sneed Dalton"] * n + [None] * 2, "passer_id": None,
+                          "rusher": [None] * n + ["Zonovan Knight"] * 2, "rusher_id": None,
+                          "target": ["Isaiah Jones"] * 4 + [None] * 4, "target_id": None})
+    box = pd.DataFrame([("1", "Dalton Sneed", 5, None, None), ("2", "Bam Knight", None, 2, None), ("3", "Zay Jones", None, None, 3), ("4", " Team", None, 2, None)],
+                       columns=["athlete_id", "name", "pass_att", "rush_att", "rec"]).assign(team_id="A")
+    got = parse.fix_nicknames(plays, box)
+    assert got["passer_id"][:n].eq("1").all() and got["rusher_id"][n:].eq("2").all() and got["target_id"][:4].eq("3").all()
+    # a name settled in one game holds in the next, where the box score left him out
+    more = parse.settle_names(pd.concat([got, plays.assign(passer_id=None).head(1), plays.assign(off="B", passer_id=None).head(1)], ignore_index=True))
+    assert more["passer_id"].iloc[-2] == "1" and pd.isna(more["passer_id"].iloc[-1])
+
+
 def test_a_pick_six_is_charged_to_the_passer():
     six = "T.J. Watt 46 Yrd Interception Return C.Boswell extra point is GOOD, Center-C.Kuntz, Holder-C.Waitman."
     p = _nfl_game([six, "C.Henne pass incomplete short left to T.Kelce.", "P.Mahomes sacked at KC 20 for -5 yards (T.Watt).", six],

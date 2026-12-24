@@ -13,6 +13,7 @@ PARSE_VERSION re-parses every season once, for a fix that changes already-parsed
 from __future__ import annotations
 
 import re
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -26,7 +27,8 @@ from .playtext import add_details
 # Raise when a parsing fix changes tables already on disk. 2: home-team punt spots (fix_punt_spots). 3: wall-clock
 # time, penalties, air yards and yards after catch. 4: NFL names on scoring plays, direct snaps, reversed calls,
 # interceptions (the receiver), and games that spell every name out, plus fix_pick_sixes and fix_nicknames. 5: field
-# position from the yard line (spot), goal-to-go distances listed as 0, and no down on a kickoff.
+# position from the yard line (spot), goal-to-go distances listed as 0, no down on a kickoff, and college names the text
+# and the box score write differently.
 PARSE_VERSION = 5
 
 PASS_T = {"24", "3", "67", "7", "26", "36", "80", "51"}
@@ -81,10 +83,14 @@ C_FORMATION = re.compile(r"^(?:No Huddle-Shotgun|No Huddle|Shotgun|Pistol)\s+", 
 C_JERSEY = re.compile(r"#\d+\s*")
 C_TD_PASS = re.compile(r"^(.+?) \d+ (?:Yd|Yard|Yds) [Pp]ass [Ff]rom (.+?)(?= \(|,|\.?\s*$)")
 C_TD_RUSH = re.compile(r"^(.+?) \d+ (?:Yd|Yard|Yds) (?:Run|Rush)\b")
-C_INITIAL = re.compile(r"^[A-Z][A-Za-z]?\.\s?[A-Z]")
+# a short name is one initial and a last name ("R. Becht", "T.von Grote"). Two initials are a first name ("C.J. Stroud").
+C_INITIAL = re.compile(r"^[A-Z][A-Za-z]?\.\s?(?![A-Z]\.)[A-Za-z]")
+C_INITIALS = re.compile(r"^((?:[A-Z]\.){2,})(?=[A-Z][a-z'])")      # "C.J.Stroud", with no space before the last name
+C_SUFFIX_FIRST = re.compile(r"^(Jr|Sr|II|III|IV)\b\.?\s*(\S.*)$")      # "Jr. Bert Emanuel"
 RE_NAME = re.compile(r"[A-Z][A-Za-z]{0,3}\.\s?[A-Z][A-Za-z'\-]+")      # a short name, up to the first word of the last name
 NAME_INITIAL = re.compile(r"^[A-Z][A-Za-z]{0,3}\.\s?[A-Z]")    # "A.St. Brown", "Aa.Rodgers": a box-score short name
 C_LASTFIRST = re.compile(r"^([A-Z][\w'\-]+(?: (?:Jr\.|Sr\.|II|III|IV|[A-Z][\w'\-]+))*), ?([A-Z][\w'.\-]+(?: [A-Z][\w'.\-]+)*)$")
+SMALL_WORDS = {"van", "von", "der", "den", "del", "dos", "las", "los"}      # too common in last names to match on
 
 
 def _clock(s) -> float:
@@ -102,8 +108,19 @@ def _num(x):
         return np.nan
 
 
+def _plain(s: str) -> str:
+    """Lowercase, without accents or a suffix: "Colón Jr." -> "colon "."""
+    return SUFFIX.sub("", unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower())
+
+
 def _key_last(s: str) -> str:
-    return re.sub(r"[^a-z]", "", SUFFIX.sub("", s.lower()))
+    return re.sub(r"[^a-z]", "", _plain(s))
+
+
+def _words(last: str) -> set[str]:
+    """The words of a last name: "Alan Richter" -> alan and richter, "Moreno-Cropper" -> moreno and cropper."""
+    w = {re.sub(r"[^a-z]", "", x) for x in re.split(r"[\s\-]+", _plain(last))}
+    return {x for x in w if len(x) > 2 and x not in SMALL_WORDS}
 
 
 def name_key(display: str) -> tuple[str, str]:
@@ -120,13 +137,17 @@ def text_key(abbr: str) -> tuple[str, str]:
 
 
 def _cname(x: str | None) -> str | None:
-    """Tidy a college name from play text: "Becht, Rocco" -> "Rocco Becht"; drop trailing punctuation."""
-    if not x:
+    """Tidy a college name from play text: "Becht, Rocco" -> "Rocco Becht"; drop trailing punctuation, and the kind of pass
+    ("T.J. Yates middle", in 2009 to 2013)."""
+    if not x or x.strip() == "N/A":
         return None
     x = x.strip().rstrip(".,")
+    if COLLEGE:
+        x = re.sub(r"(?: [a-z]+)+$", "", x)
     m = C_LASTFIRST.match(x)
     if m:
         x = f"{m.group(2)} {m.group(1)}"
+    x = C_INITIALS.sub(r"\1 ", C_SUFFIX_FIRST.sub(r"\2 \1", x))
     if not x or not x[0].isupper() or len(x) > 40 or x.lower().startswith(("team", "penalty")):
         return None
     return x
@@ -202,12 +223,22 @@ class Roster:
 
     def __init__(self):
         self.by_last: dict[str, list[tuple[str, str]]] = {}
+        self.by_word: dict[str, list[tuple[str, str, str]]] = {}
 
     def add(self, display: str, aid: str):
         f, last = name_key(display)
         lst = self.by_last.setdefault(last, [])
         if (f, aid) not in lst:
             lst.append((f, aid))
+            for w in _words(str(display).partition(" ")[2]):
+                self.by_word.setdefault(w, []).append((f, last, aid))
+
+    def _shared(self, first: str, last: str) -> list[str]:
+        """The one college player whose last name shares a word with this one and whose first name starts the same. Box
+        scores have John Alan Richter, Jalen Moreno-Cropper, and Matt Quinn Johnson where the text has J.Richter, Jalen
+        Cropper, and Matt Johnson."""
+        c = [x for w in _words(last) for x in self.by_word.get(w, []) if first and x[0].startswith(first)] if COLLEGE else []
+        return [c[0][2]] if len({x[:2] for x in c}) == 1 else []
 
     def find_full(self, display: str | None):
         if not display:
@@ -216,19 +247,23 @@ class Roster:
         c = self.by_last.get(last, [])
         if " " not in display.strip():                  # a last name alone: only if one teammate has it
             return c[0][1] if len({aid for _, aid in c}) == 1 else None
-        hit = [aid for ff, aid in c if ff == f] or [aid for ff, aid in c if ff[:1] == f[:1]]
+        rest = display.strip().partition(" ")[2]
+        hit = ([aid for ff, aid in c if ff == f] or self._shared(f, rest) or [aid for ff, aid in c if ff[:1] == f[:1]]
+               or self._shared(f[:1], rest))
         return hit[0] if hit else None
 
     def find(self, abbr: str | None):
         """The player a short name fits. The pattern can't always tell where a name ends ("T.Gerhart INTERCEPTED by",
         "A.Brown. Coverage by"), so words come off the end until the rest is a name on the roster."""
+        first, _, rest = (abbr or "").partition(".")
         while abbr and "." in abbr:
             ini, last = text_key(abbr)
             hit = [aid for f, aid in self.by_last.get(last, []) if f.startswith(ini)]
             if hit:
                 return hit[0]
             abbr = re.sub(r"[.\s]+[^.\s]*[.\s]*$", "", abbr)
-        return None
+        hit = self._shared(first.lower(), rest)
+        return hit[0] if hit else None
 
 
 def _box_players(js: dict) -> pd.DataFrame:
@@ -400,7 +435,7 @@ def parse_game(js: dict, rosters: dict[str, Roster]) -> tuple[dict, pd.DataFrame
             nm = (_cname(name) or name) if name else None
             if not R or not nm:
                 return None
-            return (R.find if re.match(NAME_INITIAL, nm) else R.find_full)(nm)
+            return (R.find if re.match(C_INITIAL if COLLEGE else NAME_INITIAL, nm) else R.find_full)(nm)
         plays = add_details(plays, {h["id"]: h, a["id"]: a}, find)
     return game, plays, box
 
@@ -472,31 +507,53 @@ def fix_pick_sixes(plays: pd.DataFrame) -> pd.DataFrame:
 
 
 def fix_nicknames(plays: pd.DataFrame, box: pd.DataFrame) -> pd.DataFrame:
-    """Name the runners and receivers the play text and the box score call by different names.
+    """Name the players the play text and the box score call by different names.
 
     The box score has Hollywood Brown and Robbie Chosen, and the text has M.Brown and R.Anderson. A name that fits nobody
     goes to the one teammate with that last name who has more runs or targets in the box score than in the plays. Without
-    one, it goes to the only teammate with that first initial who has none in the plays, if the counts agree.
+    one, it goes to the only teammate with that first initial who has none in the plays, if the counts agree. College adds
+    passers, counts catches (its box scores have no targets), and with five or more plays takes any first initial, since
+    some of its text has names backwards ("Sneed Dalton").
     """
-    if COLLEGE or not len(box):
+    if not len(box):
         return plays
-    for role, count in (("rusher", "rush_att"), ("target", "targets")):
-        use = plays["kind"].isin(["pass", "rush"]) & ~plays["no_play"]
+    use = plays["kind"].isin(["pass", "rush"]) & ~plays["no_play"]
+    roles = [("rusher", "rush_att", use), ("target", "targets", use)]
+    if COLLEGE:
+        roles = [("passer", "pass_att", use & ~plays["sack"]), ("rusher", "rush_att", use), ("target", "rec", use & plays["complete"])]
+        box = box[box["name"].str.strip() != "Team"]
+    for role, count, counted in roles:
         lost = plays[use & plays[role].notna() & plays[f"{role}_id"].isna()]
         if count not in box or not len(lost):
             continue
         b = box.assign(n=pd.to_numeric(box[count], errors="coerce"), first=box["name"].map(lambda x: name_key(x)[0]),
                        last=box["name"].map(lambda x: name_key(x)[1]),
-                       named=box["athlete_id"].map(plays.loc[use, f"{role}_id"].value_counts()).fillna(0))
+                       named=box["athlete_id"].map(plays.loc[counted, f"{role}_id"].value_counts()).fillna(0))
         b = b[b["n"] > b["named"]]
         key = lost[role].map(lambda x: text_key(m.group()) if (m := RE_NAME.match(x)) else name_key(x))
         for (off, ini, last), idx in lost.groupby(["off", key.str[0].str[:1], key.str[1]]).groups.items():
-            mine = b[b["team_id"] == off]
+            n, mine = int(counted[idx].sum()), b[b["team_id"] == off]
             hit = mine[mine["last"] == last]
-            if len(hit) != 1:
-                hit = mine[(mine["named"] == 0) & (mine["first"].str[:1] == ini) & ((mine["n"] - len(idx)).abs() <= 1)]
+            if len(hit) != 1 and n:
+                fits = mine[(mine["named"] == 0) & ((mine["n"] - n).abs() <= 1)]
+                hit = fits[fits["first"].str[:1] == ini]
+                if COLLEGE and n >= 5 and not len(hit):
+                    hit = fits.drop_duplicates("name")
             if len(hit) == 1:
                 plays.loc[idx, f"{role}_id"] = hit["athlete_id"].iloc[0]
+    return plays
+
+
+def settle_names(plays: pd.DataFrame) -> pd.DataFrame:
+    """A name that fits one player in some of a college team's games is his in the rest, too. A few box scores leave out the
+    quarterback, and a receiver without a catch isn't in one."""
+    roles = ("passer", "rusher", "target")
+    x = pd.concat([plays[["off", r, f"{r}_id"]].set_axis(["off", "name", "id"], axis=1) for r in roles]).dropna()
+    who = x.groupby(["off", "name"])["id"].agg(["nunique", "first"])
+    who = who.loc[who["nunique"] == 1, "first"]
+    for r in roles:
+        lost = plays[r].notna() & plays[f"{r}_id"].isna() & plays["off"].notna()
+        plays.loc[lost, f"{r}_id"] = who.reindex(pd.MultiIndex.from_frame(plays.loc[lost, ["off", r]])).to_numpy()
     return plays
 
 
@@ -551,6 +608,8 @@ def parse_season(season: int, events: list[dict] | None = None, force: bool = Fa
             B.append(b)
     games = pd.DataFrame(G)
     plays = pd.concat(P, ignore_index=True)
+    if COLLEGE:
+        plays = settle_names(plays)
     box = pd.concat(B, ignore_index=True)
     for c in ("passer_id", "rusher_id", "target_id", "passer", "rusher", "target", "run_dir", "e_team", "off", "def",
               "pen_team", "pen_type", "pen_status", "pen_player", "pen_player_id"):

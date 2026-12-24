@@ -26,6 +26,7 @@ NET_FEATS = ["pts_o", "pts_d", "epa_o", "epa_d", "p_pts_o", "p_pts_d", "p_epa_o"
              "kal", "qb_val", "qb_delta", "rest", "travel"]
 N_SEEDS = 5
 DEFAULT_SIGMA = 16.5 if COLLEGE else 13.5
+MIN_GAIN = 1e-4        # log loss the network has to save on past seasons to get a share of the blend (choose_weight)
 # training games count less the older they are: weight RECENT^(seasons before the newest training season). The NFL
 # changes (home field fell after 2019, offenses got better), and the backtest prefers 0.8 to equal weights. College
 # isn't tuned for it yet.
@@ -292,10 +293,13 @@ def backtest(t: pd.DataFrame, last_season: int) -> pd.DataFrame:
 
 
 def choose_weight(bt: pd.DataFrame, sigma: float) -> float:
+    """The network's share of the blend, from past forecasts. It gets one only if that would have lowered their log loss by
+    MIN_GAIN. Without that, 0 against 0.1 comes down to the sixth decimal."""
     y = outcome(bt["margin"])
     grid = np.round(np.arange(0, 1.01, 0.1), 2)
     ll = [log_loss(y, prob(w * bt["net"] + (1 - w) * bt["linear"], sigma)).mean() for w in grid]
-    return float(grid[int(np.argmin(ll))])
+    best = int(np.argmin(ll))
+    return float(grid[best]) if ll[0] - ll[best] >= MIN_GAIN else 0.0
 
 
 def add_blend(bt: pd.DataFrame) -> tuple[pd.DataFrame, dict]:

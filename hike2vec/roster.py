@@ -9,7 +9,8 @@ The data are nflverse's weekly rosters, injury reports, and schedules, and its c
 contracts. The contracts carry the year signed but no date. So a contract counts from the season it was signed in,
 except for extensions signed that same year: teams extend players who are playing well, often during the season, and
 counting those early leaked results into the backtest. An extension counts from the next season, for the number of
-years it adds (an extension signed in 2020 for 2 years covers 2021 and 2022).
+years it adds (an extension signed in 2020 for 2 years covers 2021 and 2022). In the season it's signed, the contract
+before it counts, though the file often ends that one a year early.
 
 Season files are cached under data/nfl/raw/nflverse/ (the current season and the contracts are refreshed daily);
 the team-week table for finished seasons is committed as history/nfl/roster_value.parquet. research/roster.md has
@@ -32,6 +33,7 @@ FIRST = 2016                  # earlier weekly rosters list only game-day active
 # The 53-man roster. From 2019 the files split game-day actives (ACT) from inactives (INA), which are named 90
 # minutes before kickoff, after a forecast goes out; before 2016 inactives aren't there at all.
 ROSTER = ("ACT", "INA")
+MAX_LISTED = 60               # 2016's first two weekly files list everyone since the summer, up to 94 names a team
 TOP = 30
 MIN_SHARE = 0.004             # a player with no contract on file: about a minimum salary
 OUT = ("Out", "Doubtful")
@@ -78,7 +80,10 @@ def shares() -> pd.DataFrame:
             for s in range(ys + ext, ys + ext + max(int(yrs), 1)):
                 rows.append((gid, s, ys, apy / CAP.get(ys, CAP.get(s, 200.0))))
     p = pd.DataFrame(rows, columns=["gsis_id", "season", "ys", "share"])
-    return p.sort_values("ys").groupby(["gsis_id", "season"])["share"].last().reset_index()
+    p = p.sort_values("ys").groupby(["gsis_id", "season"])["share"].last().reset_index()
+    # The file ends a contract the year before its extension is signed, and it has no fifth-year options. So a contract
+    # also covers the season after it ends, when no other one does. That's about 15 players a season, some of them stars.
+    return pd.concat([p, p.assign(season=p["season"] + 1)], ignore_index=True).drop_duplicates(["gsis_id", "season"])
 
 
 def season_values(season: int, sh: pd.DataFrame) -> pd.DataFrame:
@@ -87,7 +92,9 @@ def season_values(season: int, sh: pd.DataFrame) -> pd.DataFrame:
     R = pd.read_parquet(_file("weekly_rosters", f"roster_weekly_{season}.parquet", fresh),
                         columns=["season", "team", "week", "status", "gsis_id", "position"])
     R["team"] = R["team"].replace(ABBR)
-    R = R[R["status"].isin(ROSTER) & (R["position"] != "QB")].merge(sh, on=["gsis_id", "season"], how="left")
+    R = R[R["status"].isin(ROSTER)]
+    R = R[(R.groupby(["team", "week"])["gsis_id"].transform("size") <= MAX_LISTED) & (R["position"] != "QB")]
+    R = R.merge(sh, on=["gsis_id", "season"], how="left")
     R["share"] = R["share"].fillna(MIN_SHARE)
     R = R.sort_values("share", ascending=False)
     v = R.groupby(["team", "week"]).head(TOP).groupby(["team", "week"])["share"].sum().rename("roster")
