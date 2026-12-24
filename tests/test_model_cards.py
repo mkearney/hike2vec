@@ -118,8 +118,9 @@ def test_quoted_settings_match_the_code():
     assert f"with that listing, {round(100 * qb.P_RETURN_QUESTIONABLE)} percent" in q
     assert qb.W_QBR == 0.5 and "Half EPA per play" in q
     assert round(100 * qb.DECAY) == 60 and "60 percent" in q
-    r = players.ROLE
-    assert f"{r['db'][0]:g} dropbacks, {r['rush'][0]:g} rushes, {r['tgt'][0]:g} targets" in cards["player_epa"]["method"]
+    for lg, r in players.ROLES.items():
+        card = next(m for m in MC.build(lg)["models"] if m["id"] == "player_epa")
+        assert f"{r['db'][0]:g} dropbacks, {r['rush'][0]:g} rushes, {r['tgt'][0]:g} targets" in card["method"]
     from hike2vec import wpa
     words = {1: "all of it", .5: "half", .25: "a quarter"}
     w, s = cards["wpa"]["method"], wpa.SHARES
