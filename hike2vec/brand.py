@@ -57,10 +57,10 @@ def _xy(p) -> str:
 # ------------------------------------------------------------------ the mark: ⟨football⟩
 # Drawn on a grid 100 units tall, centred on (0, 0). Each bracket is a solid chevron with flat, level ends. Its arms
 # run 0.65 across for every unit down and are 12.45 units thick measured across. The outer corners of the ends are
-# rounded, the outer point a little, and the inner corners barely. The brackets are the same as hoop2vec's, set 2.6
+# rounded, the outer point a little, and the inner corners barely. The brackets are the same as hoop2vec's, set 3.6
 # units further apart for the longer ball.
 SLOPE, ARM = 0.65, 12.45
-OUTER = 78.5                                   # centre to the outer point, before rounding
+OUTER = 79.5                                   # centre to the outer point, before rounding
 RADII = (3.6, 0.8, 1.0, 0.8, 3.6, 2.4)          # end (outer, inner), inner point, end (inner, outer), outer point
 
 
@@ -106,14 +106,15 @@ _LEFT, _RIGHT = _chevron(-1), _chevron(1)
 BRACKETS = _round_path(_LEFT) + _round_path(_RIGHT)
 HALF_W = RADII[5] - _LEFT[5][2][0]              # the rounded outer point: the mark is 2 x HALF_W wide, 100 tall
 MARK_VIEWBOX = f"{_n(-HALF_W)} -50 {_n(2 * HALF_W)} 100"
+BALL_W = 106                                   # length of the ball between the brackets
 
 
 # ------------------------------------------------------------------ the ball
-# Two cubic curves meeting in points at each end, 109.6 long and 69.6 tall on the mark's grid, centred on (0, 0). Its
-# stripes and laces take the color behind the ball in the light theme, cream in the dark one, and white on a field.
-# Each stripe is a straight band that stops 3.4 units short of the edge, so its ends follow the ball's curve. The laces
-# are a bar crossed by four stitches. At 17 pixels or so the stitches would run together, so "the dot" is the same ball
-# with three thicker ones.
+# Two cubic curves meeting in points at each end, 109.6 long and 69.6 tall, centred on (0, 0). Its stripes and laces
+# take the color behind the ball in the light theme, cream in the dark one, and white on a field. Each stripe is a
+# straight band that stops 3.4 units short of the edge, so its ends follow the ball's curve. The laces are a bar crossed
+# by four stitches. At 17 pixels or so the stitches would run together, so "the dot" is the same ball with three
+# thicker ones.
 FB_A, FB_K, FB_H = 54.8, 28.0, 46.4            # half-length; control points' inset from the tips and height
 _FB_TOP = ((-FB_A, 0), (-FB_A + FB_K, -FB_H), (FB_A - FB_K, -FB_H), (FB_A, 0))
 STRIPE, STRIPE_INSET = (29.5, 37.1), 3.4         # each stripe's inner and outer x
@@ -174,7 +175,7 @@ def _defs(*kinds: str) -> str:
             f'y2="{_n(top)}">{stops}</linearGradient>{balls}</defs>')
 
 
-def _ball(cx: float = 0, cy: float = 0, w: float = 2 * FB_A, turn: float = 0, which: str = "ball") -> str:
+def _ball(cx: float = 0, cy: float = 0, w: float = BALL_W, turn: float = 0, which: str = "ball") -> str:
     """The ball inside another drawing, w units long, centred on (cx, cy) and turned ``turn`` degrees. ``which`` is
     "ball" or "dot"."""
     move = " ".join(([f"translate({_r(cx)} {_r(cy)})"] if cx or cy else []) + ([f"rotate({_n(turn)})"] if turn else [])
@@ -199,10 +200,10 @@ def mark(cls: str = "brand-mark") -> str:
 
 
 # ------------------------------------------------------------------ the logo: ⟨football⟩ hike2vec
-# Laid out in font units (1,000 to the em). The mark is 1.3 em tall and centred on the cap height (730), 0.24 em
+# Laid out in font units (1,000 to the em). The mark is 1.215 em tall and centred on the cap height (730), 0.24 em
 # before the first letter. Letters advance 0.6 em less 0.028 em of tracking.
 WORD = "hike2vec"
-EM, MARK_EM, CAP_MID, GAP, ADVANCE, LAST_INK = 1000, 1300, 365, 240, 572, 552
+EM, MARK_EM, CAP_MID, GAP, ADVANCE, LAST_INK = 1000, 1215, 365, 240, 572, 552
 # JetBrains Mono ExtraBold 2.304 (SIL OFL, fonts/OFL.txt): outlines in font units, y down, origin on the baseline.
 GLYPHS = {
     "h": "M66 0V-730H216V-550L211-451Q224-501 263.5-530.5Q303-560 359-560Q439-560 487.5-504Q536-448 536-355V0H386V-340Q386-383 363.5-406.5Q341-430 301-430Q261-430 238.5-406.5Q216-383 216-340V0Z",
@@ -239,7 +240,7 @@ _INK_WORD = "".join(_shift(GLYPHS[c], TEXT_X + i * ADVANCE) for i, c in enumerat
 _TWO = _shift(GLYPHS["2"], TEXT_X + WORD.index("2") * ADVANCE)
 
 
-def logo(height: int = 30) -> str:
+def logo(height: int = 28) -> str:
     """The logo for the top bar: mark and wordmark in one SVG, sized by its height. It also carries the page's one
     copy of the ball."""
     top = -CAP_MID - MARK_EM / 2
@@ -263,7 +264,7 @@ def favicon() -> str:
 # ------------------------------------------------------------------ spot illustrations (120 x 120)
 def _vector() -> str:
     """Ratings: the ball, with a vector arrow leaving its nose."""
-    return (_ball(44, 60, 78) + '<path class="s-ink" d="M87 60H104" stroke-width="5" stroke-linecap="round"/>'
+    return (_ball(44, 60, 76) + '<path class="s-ink" d="M86 60H104" stroke-width="5" stroke-linecap="round"/>'
             '<path class="f-ink s-ink" d="M99 49L113 60L99 71Z" stroke-width="3" stroke-linejoin="round"/>')
 
 
@@ -311,13 +312,13 @@ def _arc() -> str:
         f = i / (n - 1)
         dots += f'<circle class="f-ink" cx="{_r(x)}" cy="{_r(y)}" r="{1.9 + 1.9 * f:.2f}" opacity="{0.45 + 0.55 * f:.2f}"/>'
     return (dots + '<path class="s-ink" d="M98 106V72M84 72H112M84 72V28M112 72V28" stroke-width="5" stroke-linecap="round" fill="none"/>'
-            + _ball(63, 37, 33, -20, "dot"))
+            + _ball(64, 37, 31, -20, "dot"))
 
 
 def _latent() -> str:
     """Team styles: teams scattered across the ball, as points in a style space."""
     pts = [(24, 52, 3.6), (32, 72, 3), (50, 38, 3), (88, 50, 3.6), (96, 66, 3), (72, 82, 3.6)]
-    return (_ball(60, 60, 116)
+    return (_ball(60, 60, 112)
             + "".join(f'<circle class="f-ink s-cut" cx="{x}" cy="{y}" r="{r}" stroke-width="2"/>' for x, y, r in pts))
 
 
@@ -360,15 +361,17 @@ def draw_mark(img, x: float, y: float, height: float, ink: str = INK) -> int:
     d = ImageDraw.Draw(layer)
     for cs in (_LEFT, _RIGHT):
         d.polygon([tx(p) for p in _round_points(cs)], fill=ink)
+    q = BALL_W / (2 * FB_A)
+    bx = lambda p: tx((p[0] * q, p[1] * q))  # noqa: E731  the ball's units -> layer pixels
     ball = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(ball).polygon([tx(p) for p in _FB_POINTS], fill=255)
-    top = max(y for _, y in _FB_POINTS)
+    ImageDraw.Draw(ball).polygon([bx(p) for p in _FB_POINTS], fill=255)
+    top = max(y for _, y in _FB_POINTS) * q
     layer.paste(_gradient((W, H), (50 - top) * k, (50 + top) * k), (0, 0), ball)
     for poly in _STRIPES:
-        d.polygon([tx(p) for p in poly], fill=BG)
-    for a, b, w in _laces(dot=2 * FB_A * height / 100 <= 24):
-        (ax, ay), (bx, by), r = tx(a), tx(b), w * k / 2
-        d.rounded_rectangle((ax - r, ay - r, bx + r, by + r), radius=r, fill=BG)
+        d.polygon([bx(p) for p in poly], fill=BG)
+    for a, b, w in _laces(dot=BALL_W * height / 100 <= 24):
+        (x0, y0), (x1, y1), r = bx(a), bx(b), w * q * k / 2
+        d.rounded_rectangle((x0 - r, y0 - r, x1 + r, y1 + r), radius=r, fill=BG)
     layer = layer.resize((max(1, round(W / 8)), max(1, round(H / 8))), Image.LANCZOS)
     img.alpha_composite(layer, (round(x), round(y)))
     return layer.width
@@ -398,7 +401,7 @@ def icons(out_dir):
     for name, size in ICONS.items():
         solid = name.startswith("apple")
         img = Image.new("RGBA", (size, size), BG if solid else (0, 0, 0, 0))
-        w = size * (0.84 if solid else 0.98)
+        w = size * (0.8 if solid else 0.98)
         h = w * 100 / (2 * HALF_W)
         draw_mark(img, (size - w) / 2, (size - h) / 2, h)
         img.save(out_dir / name, optimize=True)
