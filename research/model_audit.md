@@ -143,7 +143,8 @@ the backtest flatters us by about 0.002 there.
 
 College goes the other way. The search picks the same set every year, and it scores 0.4940 against our 0.4944. In 2026, it's
 0.4989 against 0.5013. Over all ten seasons that's 0.0006 better than ours (0.0001 to 0.0011). So college's settings don't
-flatter us, and a proper search has a little to gain.
+flatter us, and a proper search has a little to gain. That search came next. It gained 0.003, and college uses its settings
+now (`research/college_settings.md`).
 
 2026 is the cleaner test of ours, since nothing was picked on it. They still beat most random sets there (64 percent in the
 NFL and 74 in college), but no longer nearly all of them.

@@ -292,6 +292,23 @@ def test_qb_value_blends_epa_and_qbr():
     assert n == 500 and np.isclose(v, (1 - qb.W_QBR) * epa_v + qb.W_QBR * qbr_v)
 
 
+def test_new_quarterbacks_count_as_unproven():
+    assert qb.unproven(0) == 1 and np.isclose(qb.unproven(qb.UNPROVEN), 0.5)
+    g = pd.DataFrame([(str(w), 2026, f"2026-09-{7 * w:02d}T17:00Z", "H", "V", 21.0, 20.0) for w in (1, 2, 3)],
+                     columns=["event_id", "season", "date", "home_id", "away_id", "home_pts", "away_pts"])
+    who = {"1": "S", "2": "S", "3": "N"}                # H plays S twice, then someone new. V plays the same one throughout
+    qg = pd.DataFrame([dict(season=2026, event_id=e, off=t, passer_id=p, db=60, runs=0, epa_rel=0.0, run_rel=0.0, qbr_n=0.0, qbr_rel=0.0, first_i=i)
+                       for e in who for i, (t, p) in enumerate((("H", who[e]), ("V", "R")))])
+    pre, book, hist = qb.pregame(qg, g)
+    new = pre.set_index(["team", "event_id"])["qb_new"]
+    half = qb.unproven(60)
+    assert new["H"].tolist() == [1.0, half, 1.0] and new["V"].tolist() == [1.0, half, qb.unproven(120)]
+    _, usual = qb.baseline_now(book, hist, "H", 2026)   # S, S, and N: the team's recent starters, on average
+    w = qb.BASE_DECAY ** np.array([2, 1, 0])
+    assert np.isclose(usual, (w * [qb.unproven(120), qb.unproven(120), half]).sum() / w.sum())
+    assert qb.baseline_now(book, hist, "nobody", 2026) == (qb.PRIOR, 1.0)
+
+
 def test_qb_games_counts_designed_runs_and_box_score_qbr():
     base = dict(season=2026, event_id="1", off="H", kneel=False, spike=False, no_play=False, scramble=False,
                 passer=None, rusher=None, passer_id=None, rusher_id=None)
@@ -454,6 +471,21 @@ def test_cfp_title_game_note_and_bracket():
     assert abs(sum(t["p_champ"] for t in sim["teams"]) - 1) < 1e-9
     assert by["0"]["p_champ"] > by["11"]["p_champ"]
     assert len(sim["today"]) == 12 and sim["today"][0] == "0"
+
+
+def test_doubt_about_a_team_doesnt_change_one_games_odds():
+    """Each simulated team is a little better or worse than its rating. That's part of a game's usual uncertainty, not extra, so the
+    final comes out at the game forecast's odds however much doubt there is."""
+    from scipy.stats import norm
+    teams = [str(i) for i in range(12)]
+    none = pd.DataFrame(columns=["home_id", "away_id", "neutral", "margin"])
+    earlier = [*cfp.FIRST, *((k, cfp.FIRST[3 - k][0]) for k in range(4)), (0, 3), (1, 2)]      # the better seed won them all
+    for tau in (0.0, 7.0):
+        sim = cfp.simulate(teams, teams, dict.fromkeys(teams, "SEC"), none, none, {}, lambda h, a, n, p: 10.0 if h == "0" else -10.0, 15.0,
+                           dict.fromkeys(teams, tau), {t: -float(t) for t in teams}, 6.0, n_sims=8000, official=list(range(12)),
+                           played_post={frozenset(g): g[0] for g in earlier})
+        champ = {t["id"]: t["p_champ"] for t in sim["teams"]}
+        assert abs(champ["0"] - norm.cdf(10 / 15)) < 0.012 and abs(champ["0"] + champ["1"] - 1) < 1e-9
 
 
 def test_prospect_draft_model_is_coherent():
@@ -659,7 +691,7 @@ def test_questionable_mix_prices_the_next_game_only():
     t = pd.DataFrame({"date": ["2026-12-06", "2026-12-13"], "a_team": ["34", "34"], "b_team": ["2", "2"],
                       "a_qb_val": [0.1, 0.1], "a_qb_delta": [0.0, 0.0], "b_qb_val": [0.0, 0.0], "b_qb_delta": [0.0, 0.0]})
     t["pred"] = QBOnly().predict(t)
-    st = {"34": {"p_alt": 0.4, "alt_val": -0.2, "alt_delta": -0.3}}
+    st = {"34": {"p_alt": 0.4, "alt_val": -0.2, "alt_delta": -0.3, "alt_new": 0.5}}
     m = export._mix_questionable(M, meta, t, st)
     assert np.isclose(m["pred"].iloc[0], 0.6 * 1.0 + 0.4 * -2.0) and np.isclose(m["pred"].iloc[1], 1.0)
     assert m["p_qb_a"].tolist() == [0.6, 1.0] and m["p_qb_b"].tolist() == [1.0, 1.0]

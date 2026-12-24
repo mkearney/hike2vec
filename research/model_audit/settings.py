@@ -48,8 +48,9 @@ def draw(job):
     for n, v in pick.items():
         setattr(module, n, v)
     try:
-        if name == "elo":
-            return job, [home(ratings.elo(G, prior)[0], "elo_h", "elo_a") / 25]
+        if name == "elo":                 # college's game model uses the season Elo
+            own = ratings.SEASON_ELO if COLLEGE and not k else {}
+            return job, [home(ratings.elo(G, prior, **own)[0], "elo_h", "elo_a") / 25]
         o = qb.pregame(D["qg"], G, qb.draft_priors())[0].set_index(["event_id", "team"])
         h, a = (o.loc[list(zip(T["event_id"], T[c]))] for c in ("home_id", "away_id"))
         return job, [h[c].to_numpy(float) - a[c].to_numpy(float) for c in ("qb_val", "qb_delta")]
@@ -61,7 +62,8 @@ def draw(job):
 def score(set_):
     """A set's summed log loss in each test season, forecast season-ahead by the linear model."""
     X, y, S, names, recent = D["X"].copy(), D["y"], D["S"], D["names"], set_["recent"]
-    for name, inputs in {"elo": ["d_elo"], "kal": ["d_kal"], "play": ["d_play"], "qb": ["d_qb_val", "d_qb_delta"]}.items():
+    for name, inputs in {"elo": ["d_elo_season" if COLLEGE else "d_elo"], "kal": ["d_kal"], "play": ["d_play"],
+                         "qb": ["d_qb_val", "d_qb_delta"]}.items():
         for c, v in zip(inputs, D["drawn"][name, set_[name]]):
             X[:, names.index(c)] = v
     p, loss = np.full(len(y), np.nan), []

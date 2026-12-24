@@ -40,6 +40,23 @@ def test_elo_home_edge_and_season_reversion():
     assert ratings.elo_now({"A": R["A"]}, season_rolled=False)["A"] == R["A"]
 
 
+def test_season_elo_starts_over_every_season():
+    from hike2vec import features, pipeline
+    prior = {"C": {2025: -25.0, 2026: 0.0}}                    # C moved up from FCS for 2026
+    g = games([(2025, 1, "A", "B", 40, 0), (2025, 2, "C", "A", 3, 30), (2026, 1, "A", "C", 20, 17), (2026, 2, "B", "A", 7, 24)])
+    pre, S = ratings.season_elo(g, prior)
+    assert pre["a"].iloc[1] > 0 and pre["h"].iloc[1] == -25.0
+    assert pre[["h", "a"]].iloc[2].tolist() == [0.0, 0.0]      # last season's wins are gone, and C starts as an FBS team
+    assert pre["a"].iloc[3] > 0 == pre["h"].iloc[3]            # one 2026 game in, only A's has moved
+    snap = pd.DataFrame({"team": ["A", "D"], "gp": 0, **{c: 0.0 for c in features.CUR}})
+    finals = snap.assign(season=2025)
+    kal = ratings.kalman(g, prior=prior)[1]
+    form = {**{k: kal for k in ("play", "scoring", "pace")}, "elo_season": S}
+    now = lambda s: pipeline.team_states(snap, finals, s, {}, kal, {}, 1, ["A", "D"], form=form).set_index("team")["elo_season"]  # noqa: E731
+    assert now(2026)["A"] == S["now"]["A"] > 0 == now(2026)["D"]
+    assert now(2027).tolist() == [0.0, 0.0]                    # before next season's first game, everyone's back to the start
+
+
 def test_kalman_tracks_margin_and_widens_between_seasons():
     g = games([(2025, w, "A", "B", 30, 10) for w in range(1, 9)])
     pre, S = ratings.kalman(g)

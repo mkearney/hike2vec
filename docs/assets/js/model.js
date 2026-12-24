@@ -26,7 +26,8 @@ const miles = (a, b) => {
 // one input per name in MODEL.lin.names (Linear.names in model.py); made-up games get zero weather and no seed lock
 function linX(A, B, home, playoff, wk) {
   const g = Math.min(Math.max((A.gp + B.gp) / 2 / MODEL.g_div, 0), 1), d = (k) => (A[k] || 0) - (B[k] || 0);
-  const x = { d_elo: d("elo") / 25, d_kal: d("kal"), d_play: d("play"), d_qb_val: d("qb_val"), d_qb_delta: d("qb_delta"),
+  const x = { d_elo: d("elo") / 25, d_elo_season: d("elo_season"), d_kal: d("kal"), d_play: d("play"),
+    d_qb_val: d("qb_val"), d_qb_delta: d("qb_delta"), d_qb_new: d("qb_new"),
     d_rest: d("rest"), d_travel: d("travel"), home, "home*playoff": home * playoff, d_talent: d("talent") / 100,
     "d_talent/wk": d("talent") / 100 / Math.max(wk, 1), d_roster: d("roster"),
     d_exp: A.exp == null || B.exp == null ? 0 : d("exp") };   // experience counts once both teams have played
@@ -60,8 +61,8 @@ function predict(a, b, site, playoff) {
   const names = MODEL.lin.names, contrib = lx.map((v, i) => v * MODEL.lin.coef[i]);
   // these ratings overlap, so the model's weights on them only make sense together: one of them can pull against the
   // team it rates higher. One bar for all of them.
-  const strength = names.filter((n) => n.endsWith("_net") || ["d_elo", "d_kal", "d_play"].includes(n));
-  const grp = [["Team strength", strength], ["Quarterbacks", ["d_qb_val", "d_qb_delta"]], ["Rest and travel", ["d_rest", "d_travel"]],
+  const strength = names.filter((n) => n.endsWith("_net") || ["d_elo", "d_elo_season", "d_kal", "d_play"].includes(n));
+  const grp = [["Team strength", strength], ["Quarterbacks", ["d_qb_val", "d_qb_delta", "d_qb_new"]], ["Rest and travel", ["d_rest", "d_travel"]],
     ["Home field", ["home", "home*playoff"]], ["Recruiting talent", ["d_talent", "d_talent/wk"]], ["Experience", ["d_exp"]], ["Roster value", ["d_roster"]]]
     .map(([l, ns]) => [l, ns.map((n) => names.indexOf(n)).filter((i) => i >= 0)]).filter(([, ix]) => ix.length)
     .map(([l, ix]) => [l, (1 - MODEL.w_net) * ix.reduce((s, i) => s + contrib[i], 0)]);

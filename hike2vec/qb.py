@@ -16,7 +16,8 @@ by how often such starters have played (``P_START_QUESTIONABLE``, ``P_RETURN_QUE
 
 The game models get ``qb_delta``: the starter's value minus the average value of the team's recent starters, in
 EPA per play. A team's ratings are built from games its usual quarterback played, so the delta is what
-changes when someone else takes the snaps.
+changes when someone else takes the snaps. College's linear model also gets ``qb_new``, how unproven the starter is
+(``unproven``).
 """
 from __future__ import annotations
 
@@ -87,9 +88,19 @@ def draft_priors() -> dict[str, float]:
         out[str(i)] = next((v for k, v in DRAFT_PRIOR if pk <= k), PRIOR)
     return out
 # the recent-starter baseline: the team's last 12 starts, each one before weighing 0.85 as much (8 and 0.8 before
-# December 2026; the longer memory was a little better in the backtest, in both leagues)
+# December 2026; the longer memory was a little better in the backtest, in both leagues). In college all 12 count the same.
 BASELINE_GAMES = 12
-BASE_DECAY = 0.85
+BASE_DECAY = 1.0 if COLLEGE else 0.85
+# Plays until a quarterback counts as half proven (``unproven``). College teams with a new quarterback did about 2.5 points
+# worse than their ratings and the quarterback's value said (research/college_settings.md). A much lower PRIOR would say the
+# same thing, but then a freshman's value would be a number nobody plays like. In the NFL, draft position covers this.
+UNPROVEN = 120.0
+
+
+def unproven(n: float) -> float:
+    """1 for a quarterback who has never played, a half after UNPROVEN plays, and toward 0 from there. ``n``: the
+    quarterback's plays so far, with past seasons counting less (QBBook.value)."""
+    return UNPROVEN / (n + UNPROVEN)
 
 
 LEAGUE_N = 2000        # each season's running league average starts from this many plays at last season's average
@@ -217,7 +228,7 @@ def starters(qg: pd.DataFrame, by: str = "first") -> pd.DataFrame:
 
 
 def pregame(qg: pd.DataFrame, games: pd.DataFrame, priors: dict | None = None) -> tuple[pd.DataFrame, QBBook, dict]:
-    """For every team-game: the starter, the starter's pre-game value, the recent-starter baseline and qb_delta.
+    """For every team-game: the starter, the starter's pre-game value, the recent-starter baseline, qb_delta, and qb_new.
     Also returns the book (values as of now) and each team's recent starter history."""
     book = QBBook(priors)
     st = {(r.event_id, r.off): r.passer_id for r in starters(qg).itertuples()}               # known at kickoff
@@ -232,14 +243,8 @@ def pregame(qg: pd.DataFrame, games: pd.DataFrame, priors: dict | None = None) -
             for team in (r.home_id, r.away_id):
                 pid = st.get((r.event_id, team))
                 v, n = book.value(pid, r.season)
-                h = hist[team][-BASELINE_GAMES:]
-                if h:
-                    w = np.array([BASE_DECAY ** (len(h) - 1 - i) for i in range(len(h))])
-                    vals = np.array([book.value(p, r.season)[0] for _, p in h])
-                    base = float((w * vals).sum() / w.sum())
-                else:
-                    base = v
-                rows.append({"event_id": r.event_id, "team": team, "qb_id": pid, "qb_val": v, "qb_n": n,
+                base = _recent(book, hist[team], r.season)[0] if hist[team] else v
+                rows.append({"event_id": r.event_id, "team": team, "qb_id": pid, "qb_val": v, "qb_n": n, "qb_new": unproven(n),
                              "qb_base": base, "qb_delta": v - base if pid else 0.0})
         for r in today.itertuples():
             for x in by_game.get(r.event_id, pd.DataFrame()).itertuples():
@@ -251,13 +256,18 @@ def pregame(qg: pd.DataFrame, games: pd.DataFrame, priors: dict | None = None) -
     return pd.DataFrame(rows), book, hist
 
 
-def baseline_now(book: QBBook, hist: dict, team: str, season: int) -> float:
-    h = hist.get(team, [])[-BASELINE_GAMES:]
-    if not h:
-        return PRIOR
+def _recent(book: QBBook, h: list, season: int) -> tuple[float, float]:
+    """The average value of a team's recent starters, and how unproven they are on average. ``h``: its history, (season,
+    starter) for every start, oldest first."""
+    h = h[-BASELINE_GAMES:]
     w = np.array([BASE_DECAY ** (len(h) - 1 - i) for i in range(len(h))])
-    vals = np.array([book.value(p, season)[0] for _, p in h])
-    return float((w * vals).sum() / w.sum())
+    v = np.array([book.value(p, season) for _, p in h])
+    return float((w * v[:, 0]).sum() / w.sum()), float((w * unproven(v[:, 1])).sum() / w.sum())
+
+
+def baseline_now(book: QBBook, hist: dict, team: str, season: int) -> tuple[float, float]:
+    """``_recent`` as of now. A team with no history gets the prior and a quarterback who has never played."""
+    return _recent(book, hist[team], season) if hist.get(team) else (PRIOR, 1.0)
 
 
 # ------------------------------------------------------------------ injured starters coming back

@@ -491,7 +491,7 @@ def _mix_questionable(M, meta, t: pd.DataFrame, starters: dict) -> pd.DataFrame:
         if not q.get("p_alt"):
             continue
         alt = t.loc[[i]].copy()
-        alt[f"{side}_qb_val"], alt[f"{side}_qb_delta"] = q["alt_val"], q["alt_delta"]
+        alt[f"{side}_qb_val"], alt[f"{side}_qb_delta"], alt[f"{side}_qb_new"] = q["alt_val"], q["alt_delta"], q["alt_new"]
         shift[i] += q["p_alt"] * (float(blend_predict(M, meta, alt)[0]) - t.at[i, "pred"])
         t.at[i, f"p_qb_{side}"] = 1 - q["p_alt"]
     t["pred"] = t["pred"] + shift
@@ -514,8 +514,7 @@ def _qb_points(M, meta, states, team, stq, ref) -> float:
         return 0.0
     s = states.copy()
     alt = s.copy()
-    alt.loc[alt["team"] == team, "qb_delta"] = 0.0
-    alt.loc[alt["team"] == team, "qb_val"] = stq.get("qb_base", stq.get("qb_val"))
+    alt.loc[alt["team"] == team, ["qb_val", "qb_delta", "qb_new"]] = [stq["qb_base"], 0.0, stq["base_new"]]
     opp = [t for t in ref if t != team]
     pairs = [(team, o) for o in opp]
     a = blend_predict(M, meta, pair_table(s, pairs, 0.0, 0, 10)).mean()
@@ -670,7 +669,9 @@ def _cfp(st, TEAMS, TM, P, states, margin_fn, sigma, n_sims):
     for r in G[(G["season"] == S) & (G["stype"] == 3) & G["round"].astype(str).str.startswith("CFP")].itertuples():
         if r.home_id in idx and r.away_id in idx:
             played[frozenset((idx[r.home_id], idx[r.away_id]))] = idx[r.home_id] if r.home_pts > r.away_pts else idx[r.away_id]
-    tau = {t: float(np.clip(0.8 * s, 2.0, 7.0)) for t, s in zip(states["team"], states["kal_sd"])}
+    # how far a team's true strength can be from its rating: the margin rating's own sd. With 0.8 of it, as in the NFL, simulated
+    # win totals came out too narrow (research/college_settings.md).
+    tau = {t: float(np.clip(s, 2.0, 7.0)) for t, s in zip(states["team"], states["kal_sd"])}
     sim = cfp.simulate(TEAMS, fbs, conf, done, rem, ccgs, margin_fn, sigma, tau, P, loss_pts, n_sims=n_sims,
                        official=official, played_post=played)
     sim["official"] = official

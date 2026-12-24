@@ -13,9 +13,9 @@ import pytest
 from hike2vec import model
 
 APP = Path(__file__).resolve().parents[1] / "docs" / "assets" / "js" / "model.js"
-STATS = ["pts_o", "pts_d", "epa_o", "epa_d", "p_pts_o", "p_pts_d", "p_epa_o", "p_epa_d", "elo", "kal", "play", "scoring",
-         "pace", "exp", "qb_val", "qb_delta", "rest", "travel", "talent", "roster", "locked", "gp"]
-NFL, COLLEGE = {"ros": True, "lock": True}, {"stats": ("pts", "epa"), "tal": True, "exp": True}
+STATS = ["pts_o", "pts_d", "epa_o", "epa_d", "p_pts_o", "p_pts_d", "p_epa_o", "p_epa_d", "elo", "elo_season", "kal", "play",
+         "scoring", "pace", "exp", "qb_val", "qb_delta", "qb_new", "rest", "travel", "talent", "roster", "locked", "gp"]
+NFL, COLLEGE = {"ros": True, "lock": True}, {"stats": ("pts", "p_epa"), "tal": True, "exp": True, "new": True}
 
 
 def js_function(name: str) -> str:
@@ -30,10 +30,17 @@ def in_browser(model_json: dict, name: str, *args):
     return json.loads(subprocess.run(["node", "-e", js], check=True, capture_output=True, text=True).stdout)
 
 
+@pytest.fixture(autouse=True)
+def league(request, monkeypatch):
+    """Use the league's own list of inputs, whichever league the tests run in."""
+    flags = request.node.callspec.params.get("flags") if hasattr(request.node, "callspec") else None
+    monkeypatch.setattr(model, "COLLEGE", flags is COLLEGE or "experience" in request.node.name)
+
+
 def linear(**flags) -> model.Linear:
     lin = model.Linear()
     lin.stats, lin.wx = flags.get("stats", ()), flags.get("wx", [])
-    lin.tal, lin.exp, lin.ros, lin.lock = (flags.get(k, False) for k in ("tal", "exp", "ros", "lock"))
+    lin.tal, lin.exp, lin.new, lin.ros, lin.lock = (flags.get(k, False) for k in ("tal", "exp", "new", "ros", "lock"))
     return lin
 
 
@@ -51,6 +58,7 @@ def test_names_match_columns(flags):
     lin = linear(**flags)
     _, _, t = matchup(0, home=1.0, playoff=0.0, wk=9)
     assert len(lin.names()) == lin._X(t).shape[1]
+    assert ("d_elo_season" in lin.names()) == ("d_qb_new" in lin.names()) == (flags is COLLEGE)
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")
