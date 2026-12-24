@@ -70,6 +70,10 @@ the right players.
 | No opponent adjustment | 4.7 percent |
 | On the site | 4.6 percent |
 
+These numbers come from the win probability model WPA was built on. Two days later that model became the average of a
+formula and trees (`research/play_grades.md`), and the test was run again on 3,517 games. The five versions explain 3.0,
+4.1, 4.3, 4.6, and 4.6 percent. The old model scores 4.7 on the same games, so the switch changes little.
+
 The even start matters most. It also wins when the target is expected points, which don't depend on the forecast at
 all (5.1 percent against 3.3 for 2014 to 2020, and 5.3 against 3.8 since 2021).
 

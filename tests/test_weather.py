@@ -63,55 +63,34 @@ def test_college_towns_without_a_city_record(monkeypatch):
     assert geo.geocode("USAF Academy", "CO") and geo.geocode("Moon Township", "PA")
 
 
-def _table(n=400, wx=True, seed=0):
+def _table(n=400, seed=0):
     rng = np.random.default_rng(seed)
-    t = pd.DataFrame({c: rng.normal(0, 3, n) for s in "ab" for c in (f"{s}_pts_o", f"{s}_pts_d", f"{s}_p_pts_o", f"{s}_p_pts_d")})
-    for s in "ab":
-        t[f"{s}_epa_o"] = rng.normal(0, 0.1, n)
-        t[f"{s}_epa_d"] = rng.normal(0, 0.1, n)
-        t[f"{s}_gp"] = rng.integers(0, 17, n).astype(float)
+    t = pd.DataFrame({f"{s}_{c}": rng.normal(0, sd, n) for s in "ab" for c, sd in
+                      (("scoring", 3), ("pace", 3), ("kal", 5), ("epa_o", 0.1), ("epa_d", 0.1), ("qb_val", 0.1))})
     t["lg_total"] = 44.0
     t["season"] = 2020
     raw = pd.DataFrame({"indoor": rng.random(n) < 0.3, "temp": rng.normal(55, 15, n), "wind": rng.gamma(3, 3, n),
                         "rain": (rng.random(n) < 0.15).astype(float), "snow": 0.0, "elev": 500.0})
     f = weather.features(raw)
-    t["total"] = 44 + t["a_pts_o"] + t["b_pts_o"] - 4 * f["wind"] - 3 * f["rain"] + rng.normal(0, 5, n)
-    return pd.concat([t, f], axis=1) if wx else t
+    t["total"] = (44 + t["a_scoring"] + t["b_scoring"] + 20 * (t["a_qb_val"] + t["b_qb_val"]) - 4 * f["wind"]
+                  - 3 * f["rain"] + rng.normal(0, 3, n))
+    return pd.concat([t, f], axis=1)
 
 
-def test_total_learns_wind_and_old_models_still_predict():
+def test_total_learns_its_inputs_and_exports_them_by_name():
     t = _table()
     m = model.Total().fit(t)
-    assert m.wx and m.m.coef_[6 + weather.WX.index("wind")] < -2
-    # a model saved before weather was added has no wx attribute: it uses the first six inputs only
-    old = model.Total().fit(t.drop(columns=weather.WX))
-    del old.wx
-    old = pickle.loads(pickle.dumps(old))
-    assert len(old.predict(t)) == len(t)
-    # the Matchups page gets six coefficients and an intercept with average conditions folded in
+    coef = dict(zip(model.TOTAL_NAMES + weather.WX, m.m.coef_ / m.sd))
+    assert coef["wind"] < -2 and coef["scoring"] > 0.7 and coef["qbs"] > 10
+    # the Matchups page gets the named inputs without the weather, and average conditions folded into the intercept
     e = m.export()
-    assert len(e["coef"]) == 6
-    assert np.isclose(e["b"], m.m.intercept_ + m.m.coef_[6:] @ t[weather.WX].mean().to_numpy())
-
-
-def test_total_uses_both_quarterbacks_and_exports_them_last():
-    t = _table()
-    rng = np.random.default_rng(1)
-    t["a_qb_val"], t["b_qb_val"] = rng.normal(0, 0.1, len(t)), rng.normal(0, 0.1, len(t))
-    t["total"] += 20 * (t["a_qb_val"] + t["b_qb_val"])
-    m = model.Total().fit(t)
-    assert m.qb and m.m.coef_[-1] > 10
-    # the Matchups page: six team-strength coefficients, then the quarterbacks; average conditions in the intercept
-    e = m.export()
-    assert len(e["coef"]) == 7 and np.isclose(e["coef"][-1], m.m.coef_[-1], atol=1e-5)
+    assert e["names"] == model.TOTAL_NAMES and len(e["coef"]) == len(e["names"])
     avg = t.assign(**{c: t[c].mean() for c in weather.WX})
-    X = model.Total._X(m, avg)
-    browser = np.column_stack([X[:, :6], X[:, -1]]) @ np.array(e["coef"]) + e["b"]
+    browser = m._X(avg)[:, :len(e["names"])] @ np.array(e["coef"]) + e["b"]
     assert np.allclose(browser, m.predict(avg), atol=1e-3)
-    # a model saved before the quarterbacks were added has no qb attribute and still predicts
-    old = model.Total().fit(t.drop(columns=["a_qb_val", "b_qb_val"]))
-    del old.qb
-    assert len(pickle.loads(pickle.dumps(old)).predict(t)) == len(t) and len(old.export()["coef"]) == 6
+    # without weather in the table, the model does without it
+    dry = model.Total().fit(t.drop(columns=weather.WX))
+    assert dry.wx == [] and len(dry.predict(t)) == len(t)
 
 
 def test_attach_adds_inputs_and_raw_conditions():
@@ -151,23 +130,22 @@ def test_matchup_inputs():
 def test_linear_weather_inputs(monkeypatch):
     monkeypatch.setattr(model, "LIN_WX", weather.MATCHUP)
     rng = np.random.default_rng(1)
-    n = 400
+    n, k = 400, len(model.LIN_NAMES)
     t = pd.DataFrame({f"{s}_{c}": rng.normal(size=n) for s in "ab" for c in
-                      ["pts_o", "pts_d", "epa_o", "epa_d", "p_pts_o", "p_pts_d", "p_epa_o", "p_epa_d", "elo", "kal",
-                       "qb_val", "qb_delta", "rest", "travel"]})
+                      ["elo", "kal", "play", "qb_val", "qb_delta", "rest", "travel"]})
     t["a_gp"] = t["b_gp"] = 8.0
     t["home"] = t["playoff"] = 0.0
     for c in weather.MATCHUP:
         t[c] = rng.normal(size=n)
-    t["margin"] = 3 * (t["a_pts_o"] - t["b_pts_o"]) - 2 * t["d_coldshock"] + rng.normal(size=n)
+    t["margin"] = 3 * (t["a_kal"] - t["b_kal"]) - 2 * t["d_coldshock"] + rng.normal(size=n)
     m = model.Linear().fit(t)
-    assert m.wx == weather.MATCHUP and len(m.coef) == 20 and m.coef[16] < -1
+    assert m.wx == weather.MATCHUP and m.names()[k:] == weather.MATCHUP and m.coef[m.names().index("d_coldshock")] < -1
     # swapping the teams flips every input, so the forecast flips too
     swap = t.rename(columns={c: ("b" + c[1:] if c.startswith("a_") else "a" + c[1:]) for c in t.columns if c[:2] in ("a_", "b_")})
     swap[weather.MATCHUP] = -t[weather.MATCHUP]
     assert np.allclose(m.predict(t), -m.predict(swap))
     # made-up games (Matchups, simulations) have no weather columns: no weather effect
-    assert np.allclose(m.predict(t.drop(columns=weather.MATCHUP)), model.lin_X(t) @ m.coef[:16])
+    assert np.allclose(m.predict(t.drop(columns=weather.MATCHUP)), model.lin_X(t) @ m.coef[:k])
     # a model saved before weather was added predicts from lin_X alone
     old = model.Linear().fit(t.drop(columns=weather.MATCHUP))
     del old.wx

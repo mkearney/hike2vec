@@ -5,8 +5,9 @@
   week from that season's games so far, and once at the end of each season (the prior for the next one).
 * Elo: the classic football version (K = 20, margin-of-victory multiplier, a third of the way back to average
   between seasons), on the points scale (25 Elo points = 1 point).
-* Dynamic (Kalman) rating: one number per team that drifts a little each week and a lot between seasons,
-  updated by every margin.
+* Dynamic (Kalman) ratings: one number per team that drifts a little each week and a lot between seasons, updated by
+  every game (``track``). There are four: the margin's, the play grade's (grades.py), and two for the totals model,
+  how many points and how many plays a team's games run above average.
 
 College football spreads much wider than the NFL, so its Elo and Kalman settings differ, and each team starts from
 and regresses toward the average of its level (FCS teams start about 25 points below an average FBS team). The
@@ -220,36 +221,100 @@ def elo_now(R: dict, season_rolled: bool, prior: dict | None = None, season: int
 
 
 # ------------------------------------------------------------------ Kalman
-KAL = ({"obs_sd": 15.5, "week_sd": 1.2, "carry": 0.7, "season_sd": 6.0, "hfa": 2.5, "init_sd": 10.0} if COLLEGE else
+# obs_sd: how far one game lands from the ratings. week_sd: drift per week. carry and season_sd: how much of a rating
+# lasts into the next season, and the new doubt. init_sd: doubt about a team's first game.
+KAL = ({"obs_sd": 15.5, "week_sd": 1.2, "carry": 0.9, "season_sd": 6.0, "hfa": 2.5, "init_sd": 10.0} if COLLEGE else
        {"obs_sd": 13.0, "week_sd": 0.9, "carry": 0.65, "season_sd": 3.0, "hfa": 2.0, "init_sd": 5.0})
+# How a team plays lasts longer than its results do, so more of the play grade carries over between seasons
+PLAY = ({"obs_sd": 10.0, "week_sd": 1.5, "carry": 0.95, "season_sd": 7.0, "init_sd": 10.0} if COLLEGE else
+        {"obs_sd": 10.0, "week_sd": 1.0, "carry": 0.8, "season_sd": 3.0, "init_sd": 5.0})
+# Totals: a game's points and its plays, against last season's average
+SCORING = ({"obs_sd": 16.0, "week_sd": 1.2, "carry": 0.7, "season_sd": 6.0, "init_sd": 9.0} if COLLEGE else
+           {"obs_sd": 13.0, "week_sd": 0.9, "carry": 0.65, "season_sd": 3.5, "init_sd": 5.0})
+PACE = ({"obs_sd": 12.8, "week_sd": 1.0, "carry": 0.7, "season_sd": 4.8, "init_sd": 7.2} if COLLEGE else
+        {"obs_sd": 8.7, "week_sd": 0.6, "carry": 0.65, "season_sd": 2.3, "init_sd": 3.3})
+
+
+def track(games: pd.DataFrame, y, P: dict, prior: dict | None = None, sign: int = -1) -> tuple[pd.DataFrame, dict]:
+    """One rating per team from one number per game (``y``, aligned with ``games``; missing values are skipped).
+    ``sign`` -1 rates a difference, home minus away, such as the margin. +1 rates a sum, such as the total. ``prior``
+    holds each team's level (see ``level``), which its rating starts from and regresses toward.
+
+    The filter keeps the covariance between every pair of teams, so a result also moves the teams' past opponents: when
+    a team you beat in September turns out to be good, your rating goes up. A day's games are all rated from the
+    results through the day before.
+
+    Returns each game's ratings before it (h, a, and their sds) and the state after the last game (see ``latest``)."""
+    from scipy.linalg.blas import dger
+    done = games["home_pts"].notna().to_numpy()
+    g = games[done].assign(_y=np.asarray(y, float)[done]).sort_values("date")
+    teams = sorted(set(g["home_id"]) | set(g["away_id"]))
+    ix = {t: i for i, t in enumerate(teams)}
+    h, a = g["home_id"].map(ix).to_numpy(), g["away_id"].map(ix).to_numpy()
+    season, wk, obs = g["season"].to_numpy(), week_index(g), g["_y"].to_numpy()
+    day = pd.to_datetime(g["date"], utc=True).dt.tz_convert("America/New_York").dt.date.to_numpy()
+    n = len(teams)
+    M, C, known, diag = np.zeros(n), np.zeros((n, n), order="F"), np.zeros(n, bool), np.diag_indices(n)
+    pre = np.zeros((len(g), 4))
+    s, w, i = None, 0, 0
+    while i < len(g):
+        j = i
+        while j < len(g) and day[j] == day[i]:
+            j += 1
+        if season[i] != s:           # a new season: part of the way back to the team's level, with more doubt
+            s, w = season[i], wk[i]
+            mu = np.array([level(prior, t, s) for t in teams])
+            M = np.where(known, mu + (M - mu) * P["carry"], mu)
+            C *= P["carry"] ** 2
+            C[diag] += np.where(known, P["season_sd"] ** 2, 0.0)
+        elif wk[i] > w:
+            C[diag] += np.where(known, P["week_sd"] ** 2 * (wk[i] - w), 0.0)
+            w = wk[i]
+        for t in {*h[i:j], *a[i:j]}:
+            if not known[t]:
+                known[t], C[t, t] = True, P["init_sd"] ** 2
+        sd = np.sqrt(C[diag])
+        pre[i:j] = np.column_stack([M[h[i:j]], M[a[i:j]], sd[h[i:j]], sd[a[i:j]]])
+        for k in range(i, j):
+            if np.isnan(obs[k]):
+                continue
+            c = C[:, h[k]] + sign * C[:, a[k]]
+            s2 = c[h[k]] + sign * c[a[k]] + P["obs_sd"] ** 2
+            M += c * ((obs[k] - M[h[k]] - sign * M[a[k]]) / s2)
+            C = dger(-1.0 / s2, c, c, a=C, overwrite_a=1)      # C -= outer(c, c) / s2, in place
+        i = j
+    out = pd.DataFrame(pre, columns=["h", "a", "sd_h", "sd_a"])
+    out.insert(0, "event_id", g["event_id"].to_numpy())
+    return out, {"M": {t: float(M[i]) for t, i in ix.items()}, "V": {t: float(C[i, i]) for t, i in ix.items()},
+                 "last": (s, w), "prior": dict(prior or {}), "P": P}
+
+
+def latest(S: dict, t: str, season: int, wk: int) -> tuple[float, float]:
+    """A team's rating and its sd going into week ``wk`` of ``season``, from the state ``track`` returns."""
+    P, mu = S["P"], level(S["prior"], t, season)
+    if t not in S["M"]:
+        return mu, P["init_sd"]
+    m, v = S["M"][t], S["V"][t]
+    if S["last"][0] != season:
+        return mu + (m - mu) * P["carry"], float(np.sqrt(v * P["carry"] ** 2 + P["season_sd"] ** 2))
+    return m, float(np.sqrt(v + P["week_sd"] ** 2 * max(0, wk - S["last"][1])))
 
 
 def kalman(games: pd.DataFrame, P: dict = KAL, prior: dict | None = None) -> tuple[pd.DataFrame, dict]:
-    g = games[games["home_pts"].notna()].sort_values("date")
-    M: dict[str, float] = {}
-    V: dict[str, float] = {}
-    last: dict[str, tuple[int, int]] = {}
-    pre = []
-    wk = week_index(g)
-    for (r, w) in zip(g.itertuples(), wk):
-        for t in (r.home_id, r.away_id):
-            mu = level(prior, t, r.season)
-            if t not in M:
-                M[t], V[t] = mu, P["init_sd"] ** 2
-            elif last[t][0] != r.season:
-                M[t] = mu + (M[t] - mu) * P["carry"]
-                V[t] = V[t] * P["carry"] ** 2 + P["season_sd"] ** 2
-            else:
-                V[t] += P["week_sd"] ** 2 * max(1, w - last[t][1])
-            last[t] = (r.season, w)
-        h, a = r.home_id, r.away_id
-        pre.append((r.event_id, M[h], M[a], np.sqrt(V[h]), np.sqrt(V[a])))
-        y = r.home_pts - r.away_pts - (0 if r.neutral else P["hfa"])
-        s2 = V[h] + V[a] + P["obs_sd"] ** 2
-        e = y - (M[h] - M[a])
-        M[h] += V[h] / s2 * e
-        M[a] -= V[a] / s2 * e
-        V[h] -= V[h] ** 2 / s2
-        V[a] -= V[a] ** 2 / s2
-    return pd.DataFrame(pre, columns=["event_id", "kal_h", "kal_a", "kal_sd_h", "kal_sd_a"]), {"M": M, "V": V, "last": last,
-                                                                                         "prior": dict(prior or {})}
+    """The margin's rating, with home field taken out."""
+    y = games["home_pts"] - games["away_pts"] - np.where(games["neutral"].fillna(False).astype(bool), 0.0, P["hfa"])
+    pre, S = track(games, y, P, prior)
+    return pre.rename(columns={"h": "kal_h", "a": "kal_a", "sd_h": "kal_sd_h", "sd_a": "kal_sd_a"}), S
+
+
+def from_plays(games: pd.DataFrame, grades: pd.DataFrame, prior: dict | None = None) -> dict[str, tuple[pd.DataFrame, dict]]:
+    """The other three ratings, by name: ``play`` (the play grade), and ``scoring`` and ``pace`` (the points and plays
+    in a team's games, above last season's average). ``grades``: grades.game_grades."""
+    g = games.merge(grades, on="event_id", how="left")
+
+    def above(x):
+        m = x.groupby(g["season"]).mean()
+        return x - g["season"].map(lambda s: m.get(s - 1, m.get(s, np.nan)))
+    return {"play": track(g, g["play"], PLAY, prior),
+            "scoring": track(g, above((g["home_pts"] + g["away_pts"]).astype(float)), SCORING, sign=1),
+            "pace": track(g, above(g["plays"]), PACE, sign=1)}

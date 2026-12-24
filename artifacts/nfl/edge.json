@@ -1,11 +1,11 @@
 {
  "league": "nfl",
- "fit": "2026-12-15",
+ "fit": "2026-12-22",
  "price": -110.0,
  "what": "residual = b * (our forecast - the line), fit on the season-ahead backtest against sportsbook lines",
  "spread": {
-  "b": 0.1241,
-  "b_se": 0.1058,
+  "b": 0.2074,
+  "b_se": 0.11,
   "sd": 12.92,
   "cap": 7.0,
   "n": 2827,
@@ -19,26 +19,26 @@
     2025
    ],
    "bets": {
-    "n": 382,
-    "w": 193,
-    "l": 189,
-    "win": 0.5052,
-    "roi": -0.0355
+    "n": 501,
+    "w": 252,
+    "l": 249,
+    "win": 0.503,
+    "roi": -0.0397
    },
    "picks": {
     "n": 1983,
-    "w": 942,
-    "l": 1041,
-    "win": 0.475,
-    "roi": -0.0931
+    "w": 963,
+    "l": 1020,
+    "win": 0.4856,
+    "roi": -0.0729
    }
   }
  },
  "total": {
-  "b": 0.072,
-  "b_se": 0.1116,
+  "b": 0.0557,
+  "b_se": 0.1276,
   "sd": 13.46,
-  "cap": 8.0,
+  "cap": 7.0,
   "n": 1738,
   "seasons": [
    2017,
@@ -58,34 +58,34 @@
    },
    "picks": {
     "n": 946,
-    "w": 478,
-    "l": 468,
-    "win": 0.5053,
-    "roi": -0.0354
+    "w": 471,
+    "l": 475,
+    "win": 0.4979,
+    "roi": -0.0495
    }
   }
  },
  "total_market": {
   "what": "the current total line + b * (our total - the line), b from the total market",
-  "b": 0.072,
+  "b": 0.0557,
   "n": 1562,
   "seasons": [
    2014,
    2025
   ],
-  "b_close": 0.1197,
-  "b_close_se": 0.1154,
-  "b_open": 0.3133,
-  "b_open_se": 0.1076,
+  "b_close": 0.1885,
+  "b_close_se": 0.1294,
+  "b_open": 0.4057,
+  "b_open_se": 0.1211,
   "move_from_open": 0.902,
   "move_from_open_se": 0.197,
   "move_after_close": -0.098,
   "move_after_close_se": 0.197,
   "rmse": {
-   "ours": 13.13,
+   "ours": 13.05,
    "open": 13.0,
    "close": 12.9,
-   "market_aware": 12.898
+   "market_aware": 12.895
   }
  }
 }

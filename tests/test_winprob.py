@@ -1,9 +1,13 @@
 """In-game win probability (hike2vec/winprob.py): the features, the timeout parser, and the browser copy of the models
-(artifacts/nfl/live_model.json), which has to give the same answers as the fitted models it came from."""
+(artifacts/nfl/live_model.json), which has to give the same answers as the fitted models it came from, run through the
+browser's own code (docs/assets/js/live.js)."""
 import hashlib
 import json
 import pickle
 import re
+import shutil
+import subprocess
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -51,20 +55,45 @@ def _rows(n, rng):
         "togo": rng.integers(1, 20, n).astype(float), "yl100": rng.integers(1, 100, n).astype(float),
         "to_pos": rng.integers(0, 4, n).astype(float), "to_def": rng.integers(0, 4, n).astype(float),
         "home": rng.choice([0.0, 0.5, 1.0], n), "recv2": rng.integers(0, 2, n).astype(float), "ot": 0.0,
+        "sr": rng.normal(0, 0.8, n),
     }).assign(diff_time=lambda d: W.diff_time(d["diff"], d["gsec"], d["ot"]))
 
 
-def test_browser_copy_matches_the_fitted_models(models):
-    spec, wp, ep = models
-    assert spec["wp"]["features"] == W.FEATURES and spec["ep"]["features"] == W.EP_FEATURES
-    X = _rows(300, np.random.default_rng(0))[W.FEATURES].to_numpy()
-    want = wp.predict_proba(X)[:, 1]
-    got = 1 / (1 + np.exp(-W.forest_predict(spec["wp"], X)))
-    assert np.abs(got - want).max() < 1e-4
+JS = Path(__file__).resolve().parents[1] / "docs" / "assets" / "js"
+
+
+def in_browser(spec: dict, rows: pd.DataFrame) -> np.ndarray:
+    """Win probability from the browser's own code (live.js): its wpOf, with what it needs from util.js."""
+    util, live = (JS / "util.js").read_text(), (JS / "live.js").read_text()
+    names = ("clamp", "erf", "Phi")
+    helpers = "\n".join(re.search(rf"^const {n} = .*$", util, re.M).group(0) for n in names)
+    code = live[live.index("function forest(m, x)"):live.index("// plays that count toward a team's rates")]
+    q = np.where(rows["ot"] > 0, 5, 4 - np.minimum(rows["gsec"] // 900, 3)).astype(int)
+    clock = np.where(rows["ot"] > 0, rows["gsec"], rows["gsec"] - 900 * (4 - np.clip(q, 1, 4)))
+    states = [{"diff": r.diff, "pre": r.pre, "q": int(q_), "clock": c, "down": r.down, "togo": r.togo, "yl": r.yl100, "toPos": r.to_pos,
+               "toDef": r.to_def, "home": r.home, "recv2": r.recv2, "sr": r.sr}
+              for r, q_, c in zip(rows.itertuples(), q, clock)]
+    js = f"const CFB = false, LIVE = {json.dumps(spec)};\n{helpers}\n{code}\nconsole.log(JSON.stringify({json.dumps(states)}.map(wpOf)));"
+    return np.array(json.loads(subprocess.run(["node"], input=js, check=True, capture_output=True, text=True).stdout))
+
+
+def check_copy(spec, wp, ep, seed):
     from hike2vec import epa
-    d = _rows(300, np.random.default_rng(2))
+    F = _rows(300, np.random.default_rng(seed))
+    F["ep"] = ep.predict(epa._X(F["down"], F["togo"], F["yl100"], F["hsec"]))       # as the browser works it out
+    assert spec["wp"]["features"] == W.FEATURES and spec["ep"]["features"] == W.EP_FEATURES
+    assert spec["wp"]["form"] == wp.form and spec["wp"]["share"] == wp.share
+    X = F[W.INPUTS].to_numpy()
+    assert np.abs(W.forest_predict(spec["wp"], X) - wp.trees.decision_function(X[:, :len(W.FEATURES)])).max() < 1e-3
+    d = _rows(300, np.random.default_rng(seed + 1))
     Xe = epa._X(d["down"], d["togo"], d["yl100"], d["hsec"])
     assert np.abs(W.forest_predict(spec["ep"], Xe) - ep.predict(Xe)).max() < 1e-4
+    if shutil.which("node"):
+        assert np.abs(in_browser(spec, F) - wp.predict_proba(X)[:, 1]).max() < 1e-4
+
+
+def test_browser_copy_matches_the_fitted_models(models):
+    check_copy(*models, seed=0)
 
 
 def test_browser_copy_names_the_ep_model_it_was_built_on(models):
@@ -93,11 +122,63 @@ def test_win_probability_rises_with_the_lead(models):
     base = _rows(1, np.random.default_rng(1)).iloc[[0] * 3].reset_index(drop=True)
     base["diff"] = [-7.0, 0.0, 7.0]
     base["diff_time"] = W.diff_time(base["diff"], base["gsec"], base["ot"])
-    p = wp.predict_proba(base[W.FEATURES].to_numpy())[:, 1]
+    p = wp.predict_proba(base[W.INPUTS].to_numpy())[:, 1]
     assert p[0] < p[1] < p[2]
 
 
+# ------------------------------------------------------------------ the formula
+def _state(**kw):
+    s = {"diff": 0, "pre": 0, "ep": 0, "gsec": 1800, "down": 1, "to_def": 3, "recv2": 0, "ot": 0, "sr": 0, **kw}
+    return {k: np.array([float(v)]) for k, v in s.items()}
+
+
+def test_formula_is_even_when_everything_is_and_flips_with_the_teams():
+    z = lambda **kw: W.formula(_state(**kw), W.FORM0)[0]  # noqa: E731
+    assert z() == 0
+    a = dict(diff=-3, pre=4, ep=1.5, sr=0.6)
+    assert z(**a) == pytest.approx(-z(**{k: -v for k, v in a.items()}))
+    assert z(diff=3, gsec=600) > z(diff=3, gsec=2400) > 0             # a lead is safer with less time left
+    assert z(pre=7, gsec=3500) > z(pre=7, gsec=300) > 0               # and the pregame forecast matters less
+    assert z(sr=1) > 0
+
+
+def test_formula_knows_when_a_team_can_kneel():
+    z = lambda **kw: W.formula(_state(diff=3, gsec=110, **kw), W.FORM0)[0]  # noqa: E731
+    assert z(down=1, to_def=0) > z(down=1, to_def=3) > z(down=4, to_def=3)
+    behind = lambda n: W.formula(_state(diff=-3, gsec=110, to_def=n), W.FORM0)[0]  # noqa: E731
+    assert behind(0) == behind(3)                                     # a team that's behind can't
+
+
+def test_formula_fit_finds_the_numbers_behind_made_up_games():
+    rng = np.random.default_rng(5)
+    F = _rows(40_000, rng)
+    F["pre"] = rng.normal(0, 6, len(F))
+    truth = {**W.FORM0, "sd": 18.0, "pre": 1.4}
+    F["won"] = (rng.random(len(F)) < W.ndtr(W.formula(F, truth))).astype(float)
+    got = W.fit_formula(F)
+    assert got["sd"] == pytest.approx(18.0, rel=0.1) and got["pre"] == pytest.approx(1.4, rel=0.15)
+
+
+def test_success_rates_count_only_the_plays_so_far():
+    p = pd.DataFrame({"event_id": "g", "kind": ["rush", "pass", "rush", "rush", "special", "pass"], "off": list("HHAHAA"),
+                      "home_id": "H", "epa": [0.5, -0.2, 0.3, 0.4, 1.0, -1.0], "kneel": [False] * 3 + [True] + [False] * 2,
+                      "spike": False, "no_play": False}).assign(success=lambda d: (d["epa"] > 0).astype(float))
+    rate = lambda k, n: (k + 9) / (n + 20)  # noqa: E731
+    want = [0, rate(1, 1) - rate(0, 0), rate(1, 2) - rate(0, 0), *[rate(1, 2) - rate(1, 1)] * 3]   # no kneels, no kicks
+    assert W.success_gap(p) == pytest.approx(10 * np.array(want))
+
+
 # ------------------------------------------------------------------ college
+def test_success_rates_can_be_left_out(models):
+    # win probability added is measured on the state of the game alone: 14 inputs, or plays that haven't been graded
+    _, wp, _ = models
+    F = _rows(50, np.random.default_rng(2))
+    alone = wp.predict_proba(F[W.FEATURES].to_numpy())
+    assert alone == pytest.approx(wp.predict_proba(F.assign(sr=0.0)[W.INPUTS].to_numpy()))
+    assert np.abs(alone - wp.predict_proba(F[W.INPUTS].to_numpy())).max() > 0.001
+    assert W.success_gap(pd.DataFrame({"off": ["1", "2"], "home_id": ["1", "1"]})).tolist() == [0, 0]
+
+
 def test_college_timeout_callers_match_by_name():
     home, away = {"texas", "texaslonghorns", "tex", "longhorns"}, {"georgia", "georgiabulldogs", "uga", "bulldogs"}
     assert W.caller_side("texas", home, away) == "h"
@@ -127,11 +208,5 @@ def test_college_browser_copy_matches_the_fitted_model():
     spec = json.loads((root / "live_model.json").read_text())
     wp = pickle.loads((root / "wp_model.pkl").read_bytes())
     ep = pickle.loads((root / "ep_model.pkl").read_bytes())
-    X = _rows(300, np.random.default_rng(3))[W.FEATURES].to_numpy()
-    got = 1 / (1 + np.exp(-W.forest_predict(spec["wp"], X)))
-    assert np.abs(got - wp.predict_proba(X)[:, 1]).max() < 1e-4
-    from hike2vec import epa
-    d = _rows(300, np.random.default_rng(4))
-    Xe = epa._X(d["down"], d["togo"], d["yl100"], d["hsec"])
-    assert np.abs(W.forest_predict(spec["ep"], Xe) - ep.predict(Xe)).max() < 1e-4
+    check_copy(spec, wp, ep, seed=3)
     assert spec["ep"]["id"] == hashlib.sha1((root / "ep_model.pkl").read_bytes()).hexdigest()[:12]

@@ -15,6 +15,12 @@ change across a play. Team offense and defense ratings are ridge regressions on 
 opponent. Quarterbacks get their own value per play, half EPA and half Total QBR, shrunk toward a prior set by where
 they were drafted.
 
+Two more ratings move after every game. One follows the final margins. The other follows a play grade, which looks at
+how a game's plays went instead of its score. It averages four gaps between the teams: yards per run (long runs are
+capped), how often first downs work, how often a play goes for big yardage, and how often a possession reaches the
+opponent's 40. A result also moves a team's past opponents. When a team you beat in September turns out to be good,
+your rating goes up (`research/play_grades.md`).
+
 A linear model and a small neural network turn those ratings, the projected starting quarterback, rest, and travel
 into a predicted margin. Power is a team's average predicted margin against every other team on a neutral field.
 Playoff odds come from playing out the rest of the season 10,000 times. College does the same with a stand-in for
@@ -23,17 +29,21 @@ the CFP committee.
 The NFL linear model has two more inputs. The first is healthy roster value: what a team pays its 30 best-paid
 non-quarterbacks on the 53-man roster, as a share of the salary cap, minus anyone listed Out or Doubtful that week.
 The second flags teams in the last regular-season week whose playoff seed can't change. Those teams played about 7.5
-points worse than forecast, which fits teams resting starters (`research/roster.md`). The college linear model counts
-recruiting talent, the grades of the recruits a team signed in its last four classes (`research/talent.md`).
+points worse than forecast, which fits teams resting starters (`research/roster.md`). The college linear model has two
+of its own. One is recruiting talent, the grades of the recruits a team signed in its last four classes
+(`research/talent.md`). The other is experience: the rushing and receiving yards that everyone who has played for the
+team this season gained in past seasons, at any school. It covers returning starters and transfers.
 
 Every game also gets its conditions: whether the stadium has a roof, the venue's elevation, and for open-air games
 the temperature, wind, rain, and snow over the first three and a half hours after kickoff. Past games use what the
 weather service forecast for the nearest airport the day before, so the models learn from what a forecast could
 know. The site still shows what the station recorded. Games in the coming week use an hourly forecast, and later
-games use the venue's normal weather for that date and kickoff time. The conditions go into the total points model, which turns the
-margin into predicted final scores. In the NFL, so do the two starting quarterbacks. In the NFL, each 10 mph of wind above 5 costs about 4 points of combined
-scoring, and a forecast of certain rain about 4.5. Weather, altitude, turf, dome teams playing outside, and teams far from their home
-climate were also tested in the margin models. In the NFL none made the win probabilities better. In college, two
+games use the venue's normal weather for that date and kickoff time. The conditions go into the total points model,
+which turns the margin into predicted final scores. So do both starting quarterbacks, the points and plays that each
+team's games usually have, and the gap between the teams. In the NFL, each 10 mph of wind above 5 costs about 4 points
+of combined scoring, and so does a forecast of certain rain. Weather, altitude, turf, dome teams playing outside, and
+teams far from their home climate were also tested in the margin models. In the NFL none made the win probabilities
+better. In college, two
 did, a little: a team loses about a point per 10 degrees colder than its home normal, and in the wind a passing edge
 counts for less and a running edge for more. Those two are inputs to the college linear model
 (`research/weather.md`).
@@ -62,17 +72,24 @@ Every NFL game has its own page with the score, the situation, every drive, and 
 browser polls ESPN's live game feed every 20 seconds while the game is on. No server is involved, so there's nothing
 to scale on a busy Sunday. The Games page cards update the same way, from the scoreboard feed.
 
-Each play gets a win probability from the site's own model. It's a gradient-boosted classifier (scikit-learn's
-HistGradientBoosting) on the score, time left, down, distance, field position, timeouts, home field, who gets the
-second-half kickoff, and the pregame forecast. Monotonic constraints keep it sensible: more points or a better
-forecast can only help. `hike2vec/winprob.py` trains it on every play since 2012 and exports it, with the expected
-points model, as plain decision trees in `artifacts/nfl/live_model.json` (about 65 KB compressed). `docs/assets/js/live.js` walks the
-trees, so each play gets its EPA and its change in win probability right in the browser. `tests/test_winprob.py`
-checks that the exported trees match the fitted models.
+Each play gets a win probability from the site's own model, which averages two others. The first is a
+gradient-boosted classifier (scikit-learn's HistGradientBoosting) on the score, time left, down, distance, field
+position, timeouts, home field, who gets the second-half kickoff, and the pregame forecast. Monotonic constraints keep
+it sensible: more points or a better forecast can only help. The second is a formula with eight fitted numbers. It
+treats the rest of the game as a random walk. The expected final margin is the lead, plus what the drive is worth,
+plus what's left of the pregame forecast, and the spread around it shrinks as time runs out. It also counts how often
+each offense's plays have worked so far. The trees can fit odd spots and the formula is steady, so the average beats
+the trees alone in all ten seasons tested (`research/play_grades.md`).
 
-In a season-ahead backtest from 2016 to 2025 (405,155 plays), the model's log loss is 0.454 per play. Holding the
-pregame forecast all game scores 0.621, and the same model without the pregame forecast scores 0.483. The forecast
-matters most early: in the first quarter it's 0.594 against 0.619 for the forecast alone.
+`hike2vec/winprob.py` trains both on every play since 2012 and exports them, with the expected points model, to
+`artifacts/nfl/live_model.json` (about 65 KB compressed). `docs/assets/js/live.js` runs them, so each play gets its EPA
+and its change in win probability right in the browser. `tests/test_winprob.py` checks that the browser's answers
+match the fitted models.
+
+In a season-ahead backtest from 2016 to 2025 (405,154 plays), the model's log loss is 0.449 per play, against 0.452 for
+the trees alone. Holding the pregame forecast all game scores 0.619, and the same model without the pregame forecast
+scores 0.480. The forecast matters most early: in the first quarter the model scores 0.590, against 0.617 for the
+forecast alone.
 
 College games get the same page when a ranked team plays, and for conference title games, bowls, and the playoffs
 (FBS and FCS). The ranking is the College Football Playoff committee's top 25 once it's out, and the AP poll before
@@ -81,8 +98,8 @@ things differ from the NFL version. College play text names the team that called
 matched by name. Overtime has no clock and each team gets the ball at the 25, so the trees priced it worse than a coin
 flip. Overtime plays get a small logistic regression instead, on the score, expected points, and the pregame forecast.
 
-In the same kind of backtest, 2016 to 2025, the college model's log loss is 0.364 per play. Holding the pregame
-forecast all game scores 0.507, and the model without the forecast scores 0.418. In overtime it's 0.664, against 0.693
+In the same kind of backtest, 2016 to 2025, the college model's log loss is 0.357 per play. Holding the pregame
+forecast all game scores 0.499, and the model without the forecast scores 0.417. In overtime it's 0.662, against 0.693
 for a coin flip.
 
 ## Players
@@ -94,7 +111,7 @@ defense. Games are scored as if the teams started even, the opponent's strength 
 pulled toward average (`hike2vec/wpa.py`).
 
 One season's rates explain 4.6 percent of how an offense does in a single game the next season. That sounds small,
-but one game is mostly luck. Starting from the real pregame forecast, as our first version did, explains 2.8 percent
+but one game is mostly luck. Starting from the real pregame forecast, as our first version did, explains 3.0 percent
 (`research/wpa.md`). College has no public snap counts, so WPA is NFL only.
 
 ## How it does
@@ -105,18 +122,18 @@ coin flip scores 0.693.
 
 | | NFL (3,361 games) | College (12,287 games) |
 |---|---|---|
-| hike2vec | 0.6224 | 0.4921 |
-| Elo | 0.6343 | 0.5259 |
+| hike2vec | 0.6204 | 0.4861 |
+| Elo | 0.6341 | 0.5261 |
 | Closing line | 0.6167 | 0.4825 |
 
-The line still wins, by 0.006 in the NFL and 0.010 in college. For 2014 to 2023 the closing line is the median of
+The line still wins, by 0.004 in both leagues. For 2014 to 2023 the closing line is the median of
 the sportsbooks in ESPN's odds list, because ESPN's consensus line in those years is sometimes the opener. Across all games the model picks the winner 65
 percent of the time in the NFL and 75 percent in college.
 
 Stacking the five models differently, other ways of turning margins into probabilities, and ratings shrunk toward
-last season all scored within 0.0006 of the current blend (`research/architecture.md`). In the NFL the neural
-network's share of the blend has been zero since 2014. 2024 has no closing lines yet, and 2025 has about a hundred
-games' worth in each league.
+last season all scored within 0.0006 of the blend when they were tested (`research/architecture.md`). The neural
+network's share of the blend has been zero since 2014 in the NFL and since 2015 in college, so both forecasts are the
+linear model's. 2024 has no closing lines yet, and 2025 has about a hundred games' worth in each league.
 
 A home-built version of DVOA didn't help either. It grades every play against the league average for its down,
 distance, field position, score, and time left, counts every fumble the same whoever recovers it, and adjusts for
@@ -145,12 +162,15 @@ and the Kalman rating already handled this, but the points rating alone misses b
 
 `hike2vec/edge.py` asks whether the forecasts know anything the line doesn't. On the backtest it fits one slope per
 market: result minus line, on our forecast minus line. A slope of 0 means the line already knows everything we do.
-It's 0.12 for NFL spreads and 0.12 for college spreads. Replayed season by season at −110, the bets it flags won 50.5
-percent in the NFL and 50.3 percent in college. A bettor needs 52.4 percent to break even. For NFL totals, b is 0.07. The market-aware total starts from the current total line and moves 7
-percent of the way toward ours. On games with an opening and closing total, it misses the final by 12.90 points, the
-same as the close and less than our own total (13.13) (`research/totals.md`). The game models never see
-a line, and this layer doesn't change that. A public record of simulated bets, with no money involved, tests it going
-forward at [hoop2vec.net/bets](https://hoop2vec.net/bets/). `research/edge.md` has the details.
+It's 0.21 for NFL spreads and 0.30 for college spreads. Replayed season by season at −110, the bets it flags won 50.3
+percent in the NFL and 54.5 percent in college. A bettor needs 52.4 percent to break even. The college number is too
+rosy, since some of the model's settings were picked on those same seasons. On 2026's games, which nothing was picked
+on, the college bets would have won 52.3 percent. For NFL totals, the slope is 0.06.
+The market-aware total starts from the current total line and moves 6 percent of the way toward ours. On games with an
+opening and closing total, it misses the final by 12.90 points, the same as the close and less than our own total
+(13.05) (`research/totals.md`). The game models never see a line, and this layer doesn't change that. A public record
+of simulated bets, with no money involved, tests it going forward at [hoop2vec.net/bets](https://hoop2vec.net/bets/).
+`research/edge.md` has the details.
 
 Each league's Track record tab grades our forecasts against the line on games we haven't seen yet. A forecast is
 locked two days before kickoff and never edited, so later model changes can't touch it. The tab shows how often our

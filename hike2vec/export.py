@@ -9,7 +9,7 @@ import pandas as pd
 
 from . import cfp, contracts, defenders, edge, espn, model, players, playoffs, qb, style
 from .config import ARTIFACTS, COLLEGE, ESPN_SLUG, HIST, SITE_DATA, regular_weeks
-from .features import CUR
+from .features import TEAM_FEATS
 from .pipeline import (FORECASTS, blend_predict, log, margin_matrices, pair_table, slug, team_meta,
                        team_states)
 
@@ -133,7 +133,8 @@ def publish(st: dict):
     ref_i = np.array([TEAMS.index(t) for t in REF])
 
     # ---------------------------------------------------------------- current power
-    states = team_states(st["snap_now"], st["finals"], S, st["elo_now"], st["kal"], st["starters"], wk_now, TEAMS, st.get("talent"), st.get("roster_now"))
+    states = team_states(st["snap_now"], st["finals"], S, st["elo_now"], st["kal"], st["starters"], wk_now, TEAMS,
+                         st.get("talent"), st.get("roster_now"), st.get("form"))
     MM = margin_matrices(M, meta, states, S, min(wk_now, regular_weeks(S)), TEAMS)
     is_ref = np.isin(np.arange(len(TEAMS)), ref_i)
     power = (MM["reg_neutral"][:, ref_i].sum(1)) / (len(REF) - is_ref)
@@ -144,8 +145,7 @@ def publish(st: dict):
     cur = T[(T["season"] == S)].sort_values("date")
     hist_rows = []
     last_state: dict[str, dict] = {}
-    from .model import NET_FEATS
-    feat_cols = sorted(set(NET_FEATS) | set(CUR) | {"p_" + c for c in CUR} | {"gp", "elo", "kal", "kal_sd", "qb_val", "qb_delta", "rest", "travel"})
+    feat_cols = [c for c in TEAM_FEATS if c != "locked"]      # the same inputs as today's power
     for wk in sorted(cur["wk"].unique()):
         if wk > wk_now:
             break
@@ -189,7 +189,7 @@ def publish(st: dict):
         for c in ("a", "b"):
             upT[f"{c}_locked"] = np.where((upT["stype"] == 2) & upT[f"{c}_team"].isin(list(rest)), 1.0, 0.0)
     lin = M["linear"]
-    lock_pts = (1 - meta["w_net"]) * float(lin.coef[-1]) if getattr(lin, "lock", False) else 0.0
+    lock_pts = (1 - meta["w_net"]) * float(dict(zip(lin.names(), lin.coef)).get("d_locked", 0.0))
     upT = _mix_questionable(M, meta, fc(M, upT), st["starters"])
     doneT = fc(st["M_ahead"], doneT)
     # the market-aware total (edge.market_total): the total line moved b of the way toward ours

@@ -73,21 +73,21 @@ def test_stale_results_name_the_newer_version(tmp_path):
     a.mkdir(parents=True)
     (a / "backtest.json").write_text(json.dumps({"seasons": [2012, 2025], "subsets": {"all": {
         k: {"n": 10, "log_loss": 0.6, "brier": 0.2, "accuracy": 0.6, "rmse": 13.0} for k in ("blend", "net", "linear")}}}))
-    (a / "ablation.json").write_text(json.dumps({"n": 10, "with_qb": 0.6, "without_qb": 0.61, "lo": 0.0, "hi": 0.02}))
+    (a / "ablation.json").write_text(json.dumps({"qb": {"n": 10, "with": 0.6, "without": 0.61, "lo": 0.0, "hi": 0.02}}))
     (a / "runs.json").write_text(json.dumps({"game_backtest": "2026-11-26"}))
     b = {m["id"]: m for m in MC.build("nfl", tmp_path)["models"]}
     # the newest change wins, here an input's: expected points changed after the backtest (2026-12-08). A card's own
-    # change on the same day wins the tie, and names no other model
-    ep = {"name": "Expected points (EPA)", "v": "1.0.1", "date": "2026-12-08"}
-    assert b["qb"]["perf"]["stale"] == ep
-    assert b["linear"]["perf"]["stale"] == {"name": None, "v": "1.2.1", "date": "2026-12-08"}
-    assert b["blend"]["perf"]["stale"] == {"name": None, "v": "1.1.0", "date": "2026-12-08"}
-    (a / "runs.json").write_text(json.dumps({"game_backtest": "2026-12-07"}))
-    b = {m["id"]: m for m in MC.build("nfl", tmp_path)["models"]}
-    assert b["qb"]["perf"]["stale"]["date"] == b["linear"]["perf"]["stale"]["date"] == "2026-12-08"
+    # change on the same day wins the tie, and names no other model: the margin rating and the linear model that uses
+    # it both changed on 2026-12-22
+    assert b["qb"]["perf"]["stale"] == {"name": "Expected points (EPA)", "v": "1.0.1", "date": "2026-12-08"}
+    assert b["linear"]["perf"]["stale"] == {"name": None, "v": "1.3.0", "date": "2026-12-22"}
+    assert b["blend"]["perf"]["stale"] == {"name": "Linear game model", "v": "1.3.0", "date": "2026-12-22"}
     (a / "runs.json").write_text(json.dumps({"game_backtest": "2026-12-08"}))
     b = {m["id"]: m for m in MC.build("nfl", tmp_path)["models"]}
-    assert "stale" not in b["linear"]["perf"] and "stale" not in b["qb"]["perf"]
+    assert "stale" not in b["qb"]["perf"] and b["linear"]["perf"]["stale"]["date"] == "2026-12-22"
+    (a / "runs.json").write_text(json.dumps({"game_backtest": "2026-12-22"}))
+    b = {m["id"]: m for m in MC.build("nfl", tmp_path)["models"]}
+    assert "stale" not in b["linear"]["perf"] and "stale" not in b["blend"]["perf"]
 
 
 def test_stamp_writes_runs(tmp_path, monkeypatch):

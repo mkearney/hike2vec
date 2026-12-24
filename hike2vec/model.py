@@ -1,8 +1,9 @@
 """Game models, the season-ahead backtest, and the blend.
 
-* Linear game model: ridge regression of the home margin on team-feature differences (this season's adjusted
-  ratings, last season's, both scaled by how many games have been played, Elo, the Kalman rating, the starting
-  quarterback, rest and travel) and home field. It has no intercept, so swapping the teams flips the forecast.
+* Linear game model: ridge regression of the home margin on team-feature differences (Elo, the margin rating, the
+  play grade, the starting quarterback, rest and travel) and home field. College adds experience, talent, weather, and
+  this season's and last season's adjusted ratings, both also scaled by how many games have been played. It has no
+  intercept, so swapping the teams flips the forecast.
 * Matchup network: a small multilayer perceptron on both teams' full feature vectors and the context, trained
   on both orientations of every game and averaged so it is antisymmetric too. An ensemble of five seeds.
 * Blend: w * network + (1 - w) * linear. In the backtest each season's w comes only from earlier seasons.
@@ -44,22 +45,31 @@ def g_weight(t: pd.DataFrame) -> np.ndarray:
     return np.clip((t["a_gp"].to_numpy(float) + t["b_gp"].to_numpy(float)) / 2 / 12.0, 0, 1)
 
 
-LIN_STATS = ("pts", "epa")
-LIN_NAMES = ([f"{g}d_{p}{s}_net" for p in ("", "p_") for s in LIN_STATS for g in ("", "g*")]
-             + ["d_elo", "d_kal", "d_qb_val", "d_qb_delta", "d_rest", "d_travel", "home", "home*playoff"])
+# This season's and last season's points and EPA ratings (ratings.snapshots). College only: in the NFL, the margin
+# rating and the play grade already cover them, and eight more inputs only added noise (research/play_grades.md).
+LIN_STATS = ("pts", "epa") if COLLEGE else ()
 
 
-def lin_X(t: pd.DataFrame) -> np.ndarray:
-    """Differences of net ratings (offense minus defense) for points and EPA, this season and last, each also
-    scaled by games played; then Elo, Kalman, quarterback, rest, travel and home field."""
+def lin_names(stats=LIN_STATS) -> list[str]:
+    return ([f"{g}d_{p}{s}_net" for p in ("", "p_") for s in stats for g in ("", "g*")]
+            + ["d_elo", "d_kal", "d_play", "d_qb_val", "d_qb_delta", "d_rest", "d_travel", "home", "home*playoff"])
+
+
+LIN_NAMES = lin_names()
+
+
+def lin_X(t: pd.DataFrame, stats=LIN_STATS) -> np.ndarray:
+    """One column per name in lin_names, home minus away: net ratings (offense minus defense) for ``stats``, this
+    season and last, each also scaled by games played; then Elo, the margin rating, the play grade, quarterback, rest,
+    travel, and home field."""
     g = g_weight(t)
     d = lambda c: (t["a_" + c] - t["b_" + c]).to_numpy(float)  # noqa: E731
     cols = []
     for p in ("", "p_"):
-        for s in LIN_STATS:
+        for s in stats:
             v = d(f"{p}{s}_o") - d(f"{p}{s}_d")
             cols += [v, g * v]
-    cols += [d("elo") / 25, d("kal"), d("qb_val"), d("qb_delta"), d("rest"), d("travel"),
+    cols += [d("elo") / 25, d("kal"), d("play"), d("qb_val"), d("qb_delta"), d("rest"), d("travel"),
              t["home"].to_numpy(float), (t["home"] * t["playoff"]).to_numpy(float)]
     return np.column_stack(cols).astype(float)
 
@@ -80,12 +90,14 @@ LIN_WX = ["d_coldshock", "d_heatshock", "wind_pass", "wind_rush"] if COLLEGE els
 class Linear:
     """lin_X, plus LIN_WX when the training table has them (weather.attach). A table without them (the Matchups page's
     and the season simulations' made-up games) gets zeros: no weather effect. In college, also recruiting talent
-    (talent.lin_cols) when the table has it; team states carry it, so made-up games get it too."""
+    (talent.lin_cols) and experience (grades.experience) when the table has them; team states carry both, so made-up
+    games get them too."""
 
     def fit(self, t: pd.DataFrame):
         from sklearn.linear_model import RidgeCV
         self.wx = LIN_WX if all(c in t for c in LIN_WX) else []
         self.tal = bool(COLLEGE and "a_talent" in t and "b_talent" in t)
+        self.exp = bool(COLLEGE and "a_exp" in t and "b_exp" in t)
         self.ros = bool(not COLLEGE and "a_roster" in t and t["a_roster"].abs().sum() > 0)
         self.lock = bool(not COLLEGE and "a_locked" in t and t["a_locked"].sum() > 0)
         X = self._X(t)
@@ -96,13 +108,15 @@ class Linear:
         return self
 
     def _X(self, t: pd.DataFrame) -> np.ndarray:
-        X = lin_X(t)
+        X = lin_X(t, getattr(self, "stats", LIN_STATS))
         wx = getattr(self, "wx", [])      # models saved before weather was added have none
         if wx:
             X = np.column_stack([X] + [t[c].to_numpy(float) if c in t else np.zeros(len(t)) for c in wx])
         if getattr(self, "tal", False):  # models saved before talent was added have none
             from .talent import lin_cols
             X = np.column_stack([X] + (lin_cols(t) if "a_talent" in t else [np.zeros(len(t))] * 2))
+        if getattr(self, "exp", False):  # home minus away once both teams have played this season, 0 before that
+            X = np.column_stack([X, (t["a_exp"] - t["b_exp"]).fillna(0).to_numpy(float) if "a_exp" in t else np.zeros(len(t))])
         if getattr(self, "ros", False):  # NFL healthy roster value (roster.py), home minus away
             X = np.column_stack([X, (t["a_roster"] - t["b_roster"]).to_numpy(float) if "a_roster" in t else np.zeros(len(t))])
         if getattr(self, "lock", False):  # NFL final week: seed locked in (playoffs.final_week_locks), home minus away
@@ -110,10 +124,13 @@ class Linear:
         return X
 
     def names(self) -> list[str]:
-        """One name per column of _X, in order. The Matchups page (docs/assets/app.js, linX) builds its inputs from these."""
-        n = LIN_NAMES + list(getattr(self, "wx", []))
+        """One name per column of _X, in order. The Matchups page (docs/assets/js/model.js, linX) builds its inputs from
+        these."""
+        n = lin_names(getattr(self, "stats", LIN_STATS)) + list(getattr(self, "wx", []))
         if getattr(self, "tal", False):
             n += ["d_talent", "d_talent/wk"]
+        if getattr(self, "exp", False):
+            n += ["d_exp"]
         if getattr(self, "ros", False):
             n += ["d_roster"]
         if getattr(self, "lock", False):
@@ -175,50 +192,44 @@ class Rating:
         return _rating_X(t, self.kind) @ self.beta
 
 
+TOTAL_NAMES = ["scoring", "pace", "epa", "lg_total", "mismatch", "qbs"]
+
+
 class Total:
-    """Expected combined score, for predicted final scores. With weather in the table (weather.attach), the roof,
-    temperature, wind, rain, snow, and elevation are inputs too. In the NFL the two starting quarterbacks' values
-    (summed) are the last input: in the season-ahead backtest they cut the typical miss from 13.59 to 13.49 points
-    (research/totals.md)."""
+    """Expected combined score, for predicted final scores. Its inputs are sums over the two teams: their scoring and
+    pace ratings (how many more points and plays than average their games have, ratings.from_plays), their offenses'
+    and defenses' EPA this season, and their starting quarterbacks' values. Then last season's league average, and the
+    gap between the teams' margin ratings, since mismatches score more. With weather in the table (weather.attach), the
+    roof, temperature, wind, rain, snow, and elevation are inputs too. The scoring and pace ratings replaced the
+    adjusted points ratings: in the season-ahead backtest the typical miss went from 13.49 points to 13.42 in the NFL
+    and from 16.82 to 16.60 in college (research/play_grades.md)."""
 
     def fit(self, t):
         from sklearn.linear_model import RidgeCV
         from .weather import WX
-        self.wx = all(c in t for c in WX)
-        self.qb = not COLLEGE and "a_qb_val" in t and "b_qb_val" in t    # tested in the NFL only so far
+        self.wx = WX if all(c in t for c in WX) else []
         X = self._X(t)
-        self.m = RidgeCV(alphas=np.logspace(-1, 3, 9)).fit(X, t["total"].to_numpy(float), sample_weight=recency(t))
-        if self.wx:
-            self.wx_mean = t[WX].to_numpy(float).mean(0)
+        self.mu, self.sd = X.mean(0), X.std(0) + 1e-9
+        self.m = RidgeCV(alphas=np.logspace(-1, 3, 9)).fit((X - self.mu) / self.sd, t["total"].to_numpy(float),
+                                                           sample_weight=recency(t))
         return self
 
     def _X(self, t):
-        g = g_weight(t)
-        cur = t["a_pts_o"] + t["b_pts_d"] + t["b_pts_o"] + t["a_pts_d"]
-        pri = t["a_p_pts_o"] + t["b_p_pts_d"] + t["b_p_pts_o"] + t["a_p_pts_d"]
-        ep = t["a_epa_o"] + t["b_epa_d"] + t["b_epa_o"] + t["a_epa_d"]
-        X = np.column_stack([cur, pri, g * cur, g * pri, ep, t["lg_total"]])
-        if getattr(self, "wx", False):    # models saved before weather was added have no wx
-            from .weather import WX
-            X = np.column_stack([X, t[WX].to_numpy(float)])
-        if getattr(self, "qb", False):    # models saved before the quarterbacks were added have none
-            X = np.column_stack([X, (t["a_qb_val"] + t["b_qb_val"]).to_numpy(float)])
-        return X
+        both = lambda c: (t["a_" + c] + t["b_" + c]).to_numpy(float)  # noqa: E731
+        cols = [both("scoring"), both("pace"), both("epa_o") + both("epa_d"), t["lg_total"],
+                (t["a_kal"] - t["b_kal"]).abs(), both("qb_val")]
+        return np.column_stack(cols + [t[c] for c in self.wx]).astype(float)
 
     def predict(self, t):
-        return self.m.predict(self._X(t))
+        return self.m.predict((self._X(t) - self.mu) / self.sd)
 
     def export(self) -> dict:
-        """The coefficients for the Matchups page (docs/assets/js/model.js), with average conditions folded into the
-        intercept: the six team-strength inputs, then the quarterbacks' summed value when the model has it."""
-        from .weather import WX
-        k = 6
-        nwx = len(WX) if getattr(self, "wx", False) else 0
-        b = float(self.m.intercept_)
-        if nwx:
-            b += float(self.m.coef_[k:k + nwx] @ self.wx_mean)
-        coef = list(self.m.coef_[:k]) + ([float(self.m.coef_[-1])] if getattr(self, "qb", False) else [])
-        return {"coef": np.round(coef, 6).tolist(), "b": round(b, 6)}
+        """The coefficients for the Matchups page (docs/assets/js/model.js), with average weather folded into the
+        intercept."""
+        k = len(TOTAL_NAMES)
+        coef = self.m.coef_[:k] / self.sd[:k]
+        return {"names": TOTAL_NAMES, "coef": np.round(coef, 6).tolist(),
+                "b": round(float(self.m.intercept_ - coef @ self.mu[:k]), 6)}
 
 
 # ------------------------------------------------------------------ scoring
@@ -251,27 +262,34 @@ def fit_all(train: pd.DataFrame) -> dict:
             "linear": Linear().fit(train), "net": Net().fit(train), "total": Total().fit(train)}
 
 
-def backtest(t: pd.DataFrame, last_season: int) -> pd.DataFrame:
-    """Season-ahead: every test season predicted by models trained only on earlier seasons."""
+# Groups of inputs the backtest also leaves out of the linear model, one at a time, to see what each adds (ablation)
+WITHOUT = {"qb": ("qb_val", "qb_delta"), "play": ("play",), **({"exp": ("exp",)} if COLLEGE else {})}
+
+
+def backtest_season(t: pd.DataFrame, S: int) -> pd.DataFrame | None:
+    """Every finished game of season S, predicted by models trained only on earlier seasons."""
     done = t[t["margin"].notna()]
-    out = []
-    for S in range(FIRST_TEST_SEASON, last_season + 1):
-        train = done[(done["season"] >= FIRST_TRAIN_SEASON) & (done["season"] < S)]
-        test = done[done["season"] == S]
-        if not len(test):
-            continue
-        M = fit_all(train)
-        r = test[["season", "event_id", "wk", "stype", "margin", "home_line", "line_provider", "a_team", "b_team"]].copy()
-        for k in ("elo", "points", "kalman", "linear", "net"):
-            r[k] = M[k].predict(test)
-        # ablation: the linear model without the quarterback inputs
-        noqb = lambda d: d.assign(a_qb_val=0.0, b_qb_val=0.0, a_qb_delta=0.0, b_qb_delta=0.0)  # noqa: E731
-        r["linear_noqb"] = Linear().fit(noqb(train)).predict(noqb(test))
-        r["total_pred"] = M["total"].predict(test)
-        r["total"] = test["total"].to_numpy()
-        out.append(r)
-        print(f"  backtest {S}: {len(test)} games")
-    return pd.concat(out, ignore_index=True)
+    train = done[(done["season"] >= FIRST_TRAIN_SEASON) & (done["season"] < S)]
+    test = done[done["season"] == S]
+    if not len(test):
+        return None
+    M = fit_all(train)
+    r = test[["season", "event_id", "wk", "stype", "margin", "home_line", "line_provider", "a_team", "b_team"]].copy()
+    for k in ("elo", "points", "kalman", "linear", "net"):
+        r[k] = M[k].predict(test)
+    for k, cols in WITHOUT.items():
+        off = lambda d: d.assign(**{f"{side}_{c}": 0.0 for side in "ab" for c in cols})  # noqa: E731, B023
+        r[f"linear_no{k}"] = Linear().fit(off(train)).predict(off(test))
+    r["total_pred"] = M["total"].predict(test)
+    r["total"] = test["total"].to_numpy()
+    print(f"  backtest {S}: {len(test)} games", flush=True)
+    return r
+
+
+def backtest(t: pd.DataFrame, last_season: int) -> pd.DataFrame:
+    """Season-ahead, for every season since FIRST_TEST_SEASON."""
+    out = [backtest_season(t, S) for S in range(FIRST_TEST_SEASON, last_season + 1)]
+    return pd.concat([r for r in out if r is not None], ignore_index=True)
 
 
 def choose_weight(bt: pd.DataFrame, sigma: float) -> float:
@@ -347,12 +365,16 @@ def summarize(bt: pd.DataFrame, line_sigma: float) -> dict:
 
 
 def ablation(bt: pd.DataFrame) -> dict:
+    """ablation.json: for each group in WITHOUT, the linear model's log loss with it and without it."""
     y = outcome(bt["margin"])
-    a = log_loss(y, prob(bt["linear_noqb"], bt["sigma"]))
     b = log_loss(y, prob(bt["linear"], bt["sigma"]))
-    lo, hi = _boot_ci(a - b)
-    return {"what": "linear model without quarterback inputs", "n": int(len(bt)), "with_qb": float(b.mean()),
-            "without_qb": float(a.mean()), "delta": float((a - b).mean()), "lo": lo, "hi": hi}
+    out = {}
+    for k in WITHOUT:
+        a = log_loss(y, prob(bt[f"linear_no{k}"], bt["sigma"]))
+        lo, hi = _boot_ci(a - b)
+        out[k] = {"n": int(len(bt)), "with": float(b.mean()), "without": float(a.mean()), "delta": float((a - b).mean()),
+                  "lo": lo, "hi": hi}
+    return out
 
 
 def save_live(M: dict, meta: dict):

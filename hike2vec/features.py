@@ -10,17 +10,21 @@ from .ratings import STATS, week_index
 
 CUR = [f"{s}_{k}" for s in STATS for k in "od"]          # this season so far (adjusted)
 PRI = ["p_" + c for c in CUR]                          # last season's final (adjusted)
-TEAM_FEATS = CUR + PRI + ["gp", "elo", "kal", "kal_sd", "qb_val", "qb_delta", "rest", "travel", "talent", "roster", "locked"]
+FORM = ["play", "scoring", "pace", "exp"]               # from the plays and box scores (ratings.from_plays, grades.py)
+TEAM_FEATS = CUR + PRI + ["gp", "elo", "kal", "kal_sd"] + FORM + ["qb_val", "qb_delta", "rest", "travel", "talent", "roster", "locked"]
 CTX = ["home", "playoff", "wk"]
 
 
 def side_frame(games: pd.DataFrame, snaps: pd.DataFrame, finals: pd.DataFrame, elo_pre: pd.DataFrame,
                kal_pre: pd.DataFrame, qbp: pd.DataFrame, talent: pd.DataFrame | None = None,
-               roster: pd.DataFrame | None = None, locks: pd.DataFrame | None = None) -> pd.DataFrame:
+               roster: pd.DataFrame | None = None, locks: pd.DataFrame | None = None,
+               form: dict[str, pd.DataFrame] | None = None) -> pd.DataFrame:
     """Per-team features for every game (finished or not, as long as its snapshot exists). ``talent``: college
     recruiting talent by season and team (talent.table); zero when not given. ``roster``: NFL healthy roster value by
     game and team (roster.event_values); a team without one gets its season's average. ``locks``: NFL final-week
-    games of teams whose playoff seed can't change (playoffs.final_week_locks)."""
+    games of teams whose playoff seed can't change (playoffs.final_week_locks). ``form``: the FORM ratings by name, each
+    with every game's pregame values for the home and away team (event_id, h, a). A team's ``exp`` stays missing until
+    it has played this season."""
     g = games.copy()
     g["wk"] = week_index(g)
     rows = []
@@ -45,6 +49,15 @@ def side_frame(games: pd.DataFrame, snaps: pd.DataFrame, finals: pd.DataFrame, e
     k2["side"] = k2["k"].map({"kal_sd_h": "home", "kal_sd_a": "away"})
     s = s.merge(k1[["event_id", "side", "kal"]], on=["event_id", "side"], how="left")
     s = s.merge(k2[["event_id", "side", "kal_sd"]], on=["event_id", "side"], how="left")
+    for c in FORM:
+        if form and c in form:
+            f1 = form[c].melt(id_vars="event_id", value_vars=["h", "a"], var_name="k", value_name=c)
+            f1["side"] = f1["k"].map({"h": "home", "a": "away"})
+            s = s.merge(f1[["event_id", "side", c]], on=["event_id", "side"], how="left")
+        else:
+            s[c] = np.nan
+        if c != "exp":
+            s[c] = s[c].fillna(0.0)
     s = s.merge(qbp[["event_id", "team", "qb_id", "qb_val", "qb_delta"]], on=["event_id", "team"], how="left")
     # rest days and travel
     s = s.sort_values(["team", "date"])
