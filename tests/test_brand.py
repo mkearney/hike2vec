@@ -27,3 +27,11 @@ def test_app_templates_only_use_what_the_logo_carries():
     used = set(re.findall(r'#(h2v-[a-z]+)', brand.templates()))
     assert used == {"h2v-ball", "h2v-dot"}
     assert all(f'id="{k}"' in brand.logo() for k in used)
+
+
+def test_the_ball_is_drawn_and_its_laces_fit():
+    assert "<image" not in brand.logo()
+    for dot in (False, True):
+        for (ax, ay), (bx, by), w in brand._laces(dot):
+            assert max(abs(ax), abs(bx)) + w / 2 < brand.STRIPE[0]           # clear of the stripes
+            assert max(abs(ay), abs(by)) + w / 2 < 20                        # and well inside the ball

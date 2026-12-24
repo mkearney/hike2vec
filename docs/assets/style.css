@@ -17,7 +17,10 @@
   --accent-ink: #1c5cab;
   --hot: #eb6834;         /* series 2: brand */
   --hot-soft: #fde3d7;
-  --brand: #a24a17;       /* the logo's 2, and a route in the spot art */
+  --brand: #98481a;       /* the logo's 2, and a route in the spot art */
+  --ball-hi: #cc7434;     /* the logo's football: a gradient, top to bottom */
+  --ball-mid: #a5501d;
+  --ball-lo: #702a07;
   --good: #0c7a0c;        /* status text */
   --bad: #c03434;
   --heat-pos: #2a78d6;    /* diverging poles */
@@ -37,7 +40,7 @@
     --bg: #000000; --surface: #0d1015; --surface-2: #161b22; --surface-3: #1f2630; --border: #1c222b;
     --text: #eef1f5; --text-2: #b4bdc9; --text-3: #808b9a;
     --accent: #3987e5; --accent-soft: #1c3a5e; --accent-ink: #86b6ef;
-    --hot: #d95926; --hot-soft: #3d2215; --brand: #d6793f;
+    --hot: #d95926; --hot-soft: #3d2215; --brand: #d07a3e; --ball-hi: #dc8c4c; --ball-mid: #bd672c; --ball-lo: #984616; --lace: #f0efec;
     --good: #3fbf3f; --bad: #e66767; --heat-pos: #3987e5; --heat-neg: #e66767; --dot: #39424f;
     --shadow: none; --edge-shade: rgba(0, 0, 0, .7);
     --ctl-bg: var(--surface-2); --ctl-border: transparent; --ctl-on: var(--surface-3);
@@ -48,7 +51,7 @@
   --bg: #000000; --surface: #0d1015; --surface-2: #161b22; --surface-3: #1f2630; --border: #1c222b;
   --text: #eef1f5; --text-2: #b4bdc9; --text-3: #808b9a;
   --accent: #3987e5; --accent-soft: #1c3a5e; --accent-ink: #86b6ef;
-  --hot: #d95926; --hot-soft: #3d2215; --brand: #d6793f;
+  --hot: #d95926; --hot-soft: #3d2215; --brand: #d07a3e; --ball-hi: #dc8c4c; --ball-mid: #bd672c; --ball-lo: #984616; --lace: #f0efec;
   --good: #3fbf3f; --bad: #e66767; --heat-pos: #3987e5; --heat-neg: #e66767; --dot: #39424f;
   --shadow: none; --edge-shade: rgba(0, 0, 0, .7);
   --ctl-bg: var(--surface-2); --ctl-border: transparent; --ctl-on: var(--surface-3);
@@ -91,12 +94,14 @@ p { margin: 0 0 .8em; }
 .brand-logo { height: 30px; width: auto; }
 
 /* ------------------------------------------------------------------ logo + spot art (hike2vec/brand.py)
-   The SVGs carry classes, not colors, so they follow the theme. --art-cut is whatever sits behind the art. The ball
-   is a picture, the same in both themes. */
+   The SVGs carry classes, not colors, so they follow the theme. --art-cut is whatever sits behind the art. The
+   ball's stripes and laces are that color too, or cream in the dark theme, like a real ball's. */
 .art { --art-cut: var(--bg); display: block; }
 .art .s-ink { stroke: var(--text); } .art .f-ink { fill: var(--text); }
 .art .f-brand { fill: var(--brand); } .art .s-brand { stroke: var(--brand); }
 .art .s-cut { stroke: var(--art-cut); } .art .f-cut { fill: var(--art-cut); }
+.ball-hi { stop-color: var(--ball-hi); } .ball-mid { stop-color: var(--ball-mid); } .ball-lo { stop-color: var(--ball-lo); }
+.f-lace { fill: var(--lace, var(--art-cut)); } .s-lace { stroke: var(--lace, var(--art-cut)); }
 .art .s-blue { stroke: var(--accent); }
 .card .art { --art-cut: var(--surface); }
 .page-head:has(> .spot) { flex-wrap: nowrap; align-items: center; }
@@ -635,7 +640,7 @@ table.zones td:first-child { min-width: 128px; }
 @keyframes h2v-live { 50% { opacity: .35; } }
 .nav a.has-live::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 0 1px 6px; border-radius: 50%;
   background: var(--bad); vertical-align: middle; animation: h2v-live 1.8s ease-in-out infinite; }
-svg.poss { display: inline-block; width: 17px; height: 12.2px; flex: none; margin-left: 6px; vertical-align: -1px; }
+svg.poss { display: inline-block; width: 18.5px; height: 11.9px; flex: none; margin-left: 6px; vertical-align: -1px; }
 
 /* live and final cards on the Games page open the game: the link stretches over the card, team links stay on top */
 .game { position: relative; }
@@ -927,7 +932,7 @@ h3.def { width: fit-content; text-underline-offset: 4px; }
 .fx-field .t0 { stop-opacity: .1; } .fx-field .t1 { stop-opacity: .95; }
 .fx-field .t0.a, .fx-field .t1.a { stop-color: var(--ta, var(--accent)); } .fx-field .t0.b, .fx-field .t1.b { stop-color: var(--tb, var(--hot)); }
 .fx-field .t0.one, .fx-field .t1.one { stop-color: var(--tc, var(--accent)); }
-.fx-ball { position: absolute; width: clamp(18px, 4.6cqw, 32px); aspect-ratio: 204 / 146; transform: translate(-50%, -64%); z-index: 1; }
+.fx-ball { --lace: #fff; position: absolute; width: clamp(19.5px, 5cqw, 35px); aspect-ratio: 112 / 72; transform: translate(-50%, -66%); z-index: 1; }
 .fx-ball svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .25)); }
 .fx-shadow { position: absolute; width: clamp(15px, 3.8cqw, 26px); height: clamp(4px, 1cqw, 7px); transform: translate(-48%, 40%); border-radius: 50%; background: rgba(0, 20, 0, .28); filter: blur(1.5px); }
 .fd { max-width: 880px; margin: 0 auto; }
