@@ -145,6 +145,19 @@ def test_a_past_season_gets_the_bio_from_then():
     assert x["wt"].iloc[:4].tolist() == [180, 180, 190, 220] and x.iloc[4].isna().all()
 
 
+def test_an_espn_outage_leaves_the_saved_copy(monkeypatch, tmp_path):
+    def down(url, **k):
+        raise RuntimeError("HTTP 503")
+    monkeypatch.setattr(draft, "HIST", tmp_path / "history")
+    monkeypatch.setattr(draft, "REC_DIR", tmp_path / "recruits")
+    monkeypatch.setattr(draft, "get_json", down)
+    for y in (2025, 2026):
+        draft._keep("recruits", y, pd.DataFrame({"class": [y], "athlete_id": ["1"], "rec_name": ["A Player"]}))
+    assert draft.recruits(range(2025, 2027), refresh_last=True)["class"].tolist() == [2025, 2026]
+    with pytest.raises(RuntimeError):                                        # nothing saved for this one
+        draft.recruits(range(2025, 2028), refresh_last=True)
+
+
 def test_a_drafts_chances_add_up():
     rng = np.random.default_rng(0)
     p, s = rng.uniform(0.001, 0.3, 3000), np.repeat([2024, 2025, 2026], 1000)

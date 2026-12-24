@@ -24,8 +24,8 @@ def clone(tmp, remote, name):
     return d
 
 
-def run(cwd, *args):
-    return subprocess.run(["bash", "scripts/site_data.sh", *args], cwd=cwd, env=ENV, check=True,
+def run(cwd, *args, **env):
+    return subprocess.run(["bash", "scripts/site_data.sh", *args], cwd=cwd, env={**ENV, **env}, check=True,
                           capture_output=True, text=True).stdout
 
 
@@ -35,7 +35,7 @@ def write(d, path, text):
     p.write_text(text)
 
 
-def test_push_and_pull(tmp_path):
+def start(tmp_path):
     remote = tmp_path / "remote.git"
     git(tmp_path, "init", "-q", "--bare", str(remote))
     seed = tmp_path / "seed"
@@ -44,7 +44,11 @@ def test_push_and_pull(tmp_path):
     git(seed, "add", ".")
     git(seed, "commit", "-qm", "init")
     git(seed, "push", "-q", str(remote), "main")
+    return remote
 
+
+def test_push_and_pull(tmp_path):
+    remote = start(tmp_path)
     a, b = clone(tmp_path, remote, "a"), clone(tmp_path, remote, "b")
     run(a, "pull")                                                # no branch yet: not an error
 
@@ -73,6 +77,26 @@ def test_push_and_pull(tmp_path):
     c = clone(tmp_path, remote, "c")
     run(c, "pull")
     assert (c / "docs/mens/data/other.json").read_text() == "4" and (c / "docs/nba/data/ratings.json").read_text() == "3"
+
+
+def test_a_file_the_job_didnt_redo_stays_as_published(tmp_path):
+    remote = start(tmp_path)
+    daily, live = clone(tmp_path, remote, "daily"), clone(tmp_path, remote, "live")
+    write(daily, "docs/cfb/data/ratings.json", "1")
+    write(daily, "docs/cfb/data/prospects.json", "old")
+    run(daily, "push", "daily", "cfb")
+
+    # the daily job publishes new prospects while the live one is working from the old ones
+    run(live, "pull")
+    write(daily, "docs/cfb/data/prospects.json", "new")
+    run(daily, "push", "daily", "cfb")
+    write(live, "docs/cfb/data/ratings.json", "2")
+    write(live, "docs/cfb/data/games.json", "3")
+    run(live, "push", "live", "cfb", KEEP="prospects.json games.json")
+
+    show = lambda f: git(live, "show", f"origin/site-data:docs/cfb/data/{f}")      # noqa: E731
+    assert show("ratings.json") == "2" and show("prospects.json") == "new"
+    assert show("games.json") == "3"                                       # nothing published yet to keep
 
 
 def test_rejects_bad_league(tmp_path):

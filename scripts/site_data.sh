@@ -9,8 +9,9 @@
 #   scripts/site_data.sh push "message" LEAGUE...  publish docs/<league>/data/ for those leagues
 #
 # A push replaces only the leagues it names and keeps the others as they are on the branch, so two jobs publishing
-# different leagues at once don't overwrite each other. If the branch moved during the push, it starts over from the
-# new version (up to five tries).
+# different leagues at once don't overwrite each other. KEEP="prospects.json" also leaves those files as they are on the
+# branch, for a job that didn't redo them. If the branch moved during the push, it starts over from the new version (up
+# to five tries).
 set -euo pipefail
 
 BRANCH=site-data
@@ -50,6 +51,11 @@ case "${1:-}" in
       for lg in "$@"; do
         GIT_INDEX_FILE=$index git rm -r -q -f --cached --ignore-unmatch "docs/$lg/data"
         if [ -d "docs/$lg/data" ]; then GIT_INDEX_FILE=$index git add -f "docs/$lg/data"; fi
+        if [ -n "$old" ]; then
+          for f in ${KEEP:-}; do
+            git ls-tree "$old" "docs/$lg/data/$f" | GIT_INDEX_FILE=$index git update-index --index-info
+          done
+        fi
       done
       tree=$(GIT_INDEX_FILE=$index git write-tree)
       if [ -n "$old" ] && [ "$tree" = "$(git rev-parse "$old^{tree}")" ]; then
@@ -68,7 +74,7 @@ case "${1:-}" in
     exit 1
     ;;
   *)
-    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac

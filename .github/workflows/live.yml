@@ -65,6 +65,13 @@ jobs:
           else
             echo "updated=false" >> "$GITHUB_OUTPUT"
           fi
+      # The wait can last 45 minutes. If main moved in that time, the code from before would write old numbers over new
+      # ones.
+      - name: Newest code and site data
+        if: steps.watch.outputs.updated == 'true'
+        run: |
+          git pull -q --ff-only
+          scripts/site_data.sh pull
       - name: Install
         if: steps.watch.outputs.updated == 'true'
         run: pip install -r requirements.txt
@@ -128,7 +135,8 @@ jobs:
           git config user.name "Michael W. Kearney"
           git config user.email "13401460+mkearney@users.noreply.github.com"
           msg="Live update (${LEAGUES// /, }) $(date -u '+%F %H:%M')"
-          scripts/site_data.sh push "$msg" $LEAGUES
+          # only the daily refresh redoes the prospects
+          KEEP=prospects.json scripts/site_data.sh push "$msg" $LEAGUES
           for lg in $LEAGUES; do git add artifacts/$lg history/$lg; done
           git diff --cached --quiet && exit 0
           git commit -q -m "$msg"

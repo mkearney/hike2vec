@@ -41,6 +41,22 @@ def _keep(kind: str, year: int, df: pd.DataFrame, cols: list[str] | None = None)
     (df[[c for c in cols if c in df]] if cols else df).to_parquet(path, index=False)
 
 
+def _years(one, years, refresh_last: bool) -> pd.DataFrame:
+    """``one`` year's table for each of the years, the last one fetched again if asked. If ESPN is down, that one is the
+    saved copy, so a short outage doesn't leave the site with an old board."""
+    out = []
+    for y in years:
+        again = refresh_last and y == max(years)
+        try:
+            out.append(one(y, refresh=again))
+        except Exception as e:
+            if not again:
+                raise
+            print(f"  {one.__name__} {y}: using the saved copy ({e})")
+            out.append(one(y))
+    return pd.concat(out, ignore_index=True)
+
+
 DRAFT_COLS = ["year", "athlete_id", "nfl_id", "name", "pos", "overall", "round", "espn_ovr", "espn_pos_rk", "espn_grade",
               "ht_draft", "wt_draft"]
 FIRST_DRAFT = 2009
@@ -114,8 +130,7 @@ def draft_year(year: int, refresh: bool = False, workers: int = 8) -> pd.DataFra
 
 
 def drafts(years, refresh_last: bool = False) -> pd.DataFrame:
-    fr = [draft_year(y, refresh=refresh_last and y == max(years)) for y in years]
-    d = pd.concat(fr, ignore_index=True)
+    d = _years(draft_year, years, refresh_last)
     for c in ("overall", "round", "nfl_team"):     # a draft that hasn't happened has no picks yet
         if c not in d:
             d[c] = None
@@ -225,7 +240,7 @@ def season_defense(season: int, refresh: bool = False) -> pd.DataFrame:
 
 
 def defense(seasons, refresh_last: bool = False) -> pd.DataFrame:
-    return pd.concat([season_defense(s, refresh=refresh_last and s == max(seasons)) for s in seasons], ignore_index=True)
+    return _years(season_defense, seasons, refresh_last)
 
 
 
@@ -265,4 +280,4 @@ def recruit_class(year: int, refresh: bool = False) -> pd.DataFrame:
 
 
 def recruits(years, refresh_last: bool = False) -> pd.DataFrame:
-    return pd.concat([recruit_class(y, refresh=refresh_last and y == max(years)) for y in years], ignore_index=True)
+    return _years(recruit_class, years, refresh_last)
