@@ -170,7 +170,7 @@ function drawPlayers(d) {
   const off = Object.keys(PF_DEF).filter((k) => PF[k] !== PF_DEF[k]);
   [["#pconf", "conf"], ["#pteam", "team"], ["#pgrp", "grp"], ["#pvol", "everyone"], ["#pgmin", "gmin"]].forEach(([id, k]) => $(id).classList.toggle("set", off.includes(k)));
   $("#preset").hidden = !off.length;
-  // rank, then the player with the team's logo, like a team in Ratings; then position (on a tab with more than one)
+  // rank, then the player with the team's logo, like a team in Teams; then position (on a tab with more than one)
   // and Impact first, so a phone shows all four without scrolling
   const cols = [{ k: "_n", label: "#", cls: "rownum", nosort: true, fmt: (p, i) => i + 1 },
     { k: "name", label: "Player", cls: "l", asc: true, fmt: playerCell }];

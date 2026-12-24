@@ -30,7 +30,7 @@ const row = (t, was) => `<a class="t25-row" href="../team/${esc(t.slug || slugif
 
 try {
   const r = await fetch("../data/ratings.json", { cache: "no-cache" }).then((x) => (x.ok ? x.json() : Promise.reject(new Error(`HTTP ${x.status}`))));
-  // last week's rank comes with the ratings (rank_prev, the same one the Ratings page shows); older files lack it
+  // last week's rank comes with the ratings (rank_prev, the same one the Teams page shows); older files lack it
   const prev = r.teams.some((t) => t.rank_prev != null) ? Object.fromEntries(r.teams.map((t) => [t.team, t.rank_prev])) : await lastWeek();
   const top = r.teams.slice().sort((a, b) => a.rank - b.rank).slice(0, 25);
   $(".stamp span:last-child", main).textContent = day(r.updated);

@@ -1060,7 +1060,7 @@ h3.def { width: fit-content; text-underline-offset: 4px; }
 .t25-row .mv { flex: none; font-size: .75em; margin-left: .45em; }
 .t25-row .rec { text-align: right; color: var(--text-3); }
 .t25-row .pw { text-align: right; font-weight: 700; }
-/* the links at the right of the Ratings title (the top 25 in college, and the EPA chart): an icon and a word or two. On a
+/* the links at the right of the Teams title (the top 25 in college, and the EPA chart): an icon and a word or two. On a
    phone the EPA link drops "chart", and two links are their icons alone, so the title and its meta keep one line */
 .head-links { display: flex; gap: 6px; flex: none; margin-left: auto; }
 .head-links + .spot { margin-left: 0; }

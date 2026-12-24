@@ -191,7 +191,8 @@ LEAGUES = {
 }
 PRO_LEAGUES = ("nfl",)
 COLLEGE_LEAGUES = ("cfb",)
-NAV = [("ratings", "Ratings"), ("players", "Players"), ("prospects", "Prospects"), ("playoffs", "Playoffs"),
+# each view's key (its route and folder) and its tab. Teams is the league's front page, /<league>/, and its key is ratings
+NAV = [("ratings", "Teams"), ("players", "Players"), ("prospects", "Prospects"), ("playoffs", "Playoffs"),
        ("matchup", "Matchups"), ("games", "Games"), ("record", "Track record"), ("styles", "Styles"), ("method", "Method")]
 AVG_TEAM = {"nfl": "an average NFL team", "cfb": "an average FBS team"}
 
@@ -252,7 +253,7 @@ def _league_alt(league: str, S: dict) -> str:
 
 
 def league_page(league: str, S: dict | None = None, view: str = "ratings") -> str:
-    """The app at one of its fixed views: docs/<league>/index.html (ratings) or docs/<league>/<view>/index.html."""
+    """The app at one of its fixed views: docs/<league>/index.html (teams) or docs/<league>/<view>/index.html."""
     from .share import summary, version
     L = LEAGUES[league]
     S = S or summary(league)
@@ -345,7 +346,7 @@ def top25_page(league: str, S: dict | None = None) -> str:
     return head(title=title, desc=desc, path=f"{league}/top25/", root="../../", img=f"{league}/share.png" if v else None,
                 stamp=v, img_alt=alt, modified=_modified(S), S=S, league=league, light=True) + f'''<body class="t25-page" data-league="{league}">
   <main class="t25" id="t25">
-    <header class="t25-top"><a class="brand" href="../" aria-label="hike2vec {e(name.lower())} ratings">{LOGO}</a>
+    <header class="t25-top"><a class="brand" href="../" aria-label="hike2vec {e(name.lower())} teams">{LOGO}</a>
       <p class="stamp"><span>{e(name)}</span><span>{e(S.get("updated") or "")}</span></p></header>
     <section class="crawl"><h1>{e(name)} top 25</h1><ol>{items}</ol></section>
   </main>
