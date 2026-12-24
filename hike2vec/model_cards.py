@@ -889,7 +889,8 @@ CARDS = [
                  ("patch", "2026-12-24", NFL, "The starter is now known for every game since 2009. 40 were missing, because the "
                   "play text wrote their names some other way."),
                  ("patch", "2026-12-24", CFB, "Quarterbacks who go by initials, like C.J. Stroud, get credit for their plays. "
-                  "Their names never matched the box score's. That finds the starter in 613 more games since 2009.")]},
+                  "Their names never matched the box score's. That finds the starter in 581 more games since 2009, and corrects "
+                  "413 that had a backup.")]},
 
     {"id": "qb_return", "group": "players", "leagues": NFL, "name": "Quarterback return odds",
      "purpose": "The chance an injured regular starter is back by a given week, for the playoff odds.",

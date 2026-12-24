@@ -4,10 +4,10 @@
  "price": -110.0,
  "what": "residual = b * (our forecast - the line), fit on the season-ahead backtest against sportsbook lines",
  "spread": {
-  "b": 0.2142,
-  "b_se": 0.0932,
+  "b": 0.2177,
+  "b_se": 0.0936,
   "sd": 12.92,
-  "cap": 7.0,
+  "cap": 6.0,
   "n": 3825,
   "seasons": [
    2012,
@@ -19,18 +19,18 @@
     2025
    ],
    "bets": {
-    "n": 413,
-    "w": 207,
-    "l": 206,
-    "win": 0.5012,
-    "roi": -0.0431
+    "n": 424,
+    "w": 215,
+    "l": 209,
+    "win": 0.5071,
+    "roi": -0.0319
    },
    "picks": {
     "n": 2964,
-    "w": 1465,
-    "l": 1499,
-    "win": 0.4943,
-    "roi": -0.0564
+    "w": 1472,
+    "l": 1492,
+    "win": 0.4966,
+    "roi": -0.0519
    }
   }
  },
