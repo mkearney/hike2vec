@@ -205,5 +205,6 @@ from 0.06 to 0.18 (standard error 0.09), so those bets will start to show up. Re
 which loses money. And win probability added changes enough to reorder close seasons: three of the top 30 since 2013 are
 new.
 
-Some holes can't be filled. From 2009 to 2013, 866 college games still have no plays, and 49 have none since. A few box
-scores leave out the quarterback, and those starters are still unknown.
+Some holes can't be filled. From 2009 to 2013, 866 college games still have no plays. Since 2014, 49 have none, and 580 more
+list little but the scoring plays. More than 90 percent of all these are between two FCS teams, and none are from 2026. A few
+box scores leave out the quarterback, and those starters are still unknown.
