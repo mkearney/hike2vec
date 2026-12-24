@@ -1,8 +1,9 @@
 """Game models, the season-ahead backtest, and the blend.
 
 * Linear game model: ridge regression of the home margin on team-feature differences (Elo, the margin rating, the
-  play grade, the starting quarterback, rest and travel) and home field. College adds experience, talent, weather, and
-  last season's EPA rating. It has no intercept, so swapping the teams flips the forecast.
+  play grade, the starting quarterback, rest and travel) and home field. College uses an Elo that starts over every
+  season, and adds experience, talent, weather, last season's EPA rating, and how unproven the starting quarterback is.
+  It has no intercept, so swapping the teams flips the forecast.
 * Matchup network: a small multilayer perceptron on both teams' full feature vectors and the context, trained
   on both orientations of every game and averaged so it is antisymmetric too. An ensemble of five seeds.
 * Blend: w * network + (1 - w) * linear. In the backtest each season's w comes only from earlier seasons.
@@ -54,7 +55,8 @@ LIN_STATS = ("p_epa",) if COLLEGE else ()
 
 def lin_names(stats=LIN_STATS) -> list[str]:
     return ([f"g*d_{s[2:]}_net" if s.startswith("g*") else f"d_{s}_net" for s in stats]
-            + ["d_elo", "d_kal", "d_play", "d_qb_val", "d_qb_delta", "d_rest", "d_travel", "home", "home*playoff"])
+            + ["d_elo_season" if COLLEGE else "d_elo", "d_kal", "d_play", "d_qb_val", "d_qb_delta", "d_rest", "d_travel",
+               "home", "home*playoff"])
 
 
 LIN_NAMES = lin_names()
@@ -62,15 +64,15 @@ LIN_NAMES = lin_names()
 
 def lin_X(t: pd.DataFrame, stats=LIN_STATS) -> np.ndarray:
     """One column per name in lin_names, home minus away: net ratings (offense minus defense) for ``stats``, scaled by
-    games played if the name starts with "g*"; then Elo, the margin rating, the play grade, quarterback, rest, travel,
-    and home field."""
+    games played if the name starts with "g*"; then Elo in points (college: the season's, ratings.season_elo), the margin
+    rating, the play grade, quarterback, rest, travel, and home field."""
     d = lambda c: (t["a_" + c] - t["b_" + c]).to_numpy(float)  # noqa: E731
     cols = []
     for s in stats:
         v = d(f"{s.removeprefix('g*')}_o") - d(f"{s.removeprefix('g*')}_d")
         cols.append(g_weight(t) * v if s.startswith("g*") else v)
-    cols += [d("elo") / 25, d("kal"), d("play"), d("qb_val"), d("qb_delta"), d("rest"), d("travel"),
-             t["home"].to_numpy(float), (t["home"] * t["playoff"]).to_numpy(float)]
+    cols += [d("elo_season") if COLLEGE else d("elo") / 25, d("kal"), d("play"), d("qb_val"), d("qb_delta"), d("rest"),
+             d("travel"), t["home"].to_numpy(float), (t["home"] * t["playoff"]).to_numpy(float)]
     return np.column_stack(cols).astype(float)
 
 
@@ -90,14 +92,15 @@ LIN_WX = ["d_coldshock", "d_heatshock", "wind_pass", "wind_rush"] if COLLEGE els
 class Linear:
     """lin_X, plus LIN_WX when the training table has them (weather.attach). A table without them (the Matchups page's
     and the season simulations' made-up games) gets zeros: no weather effect. In college, also recruiting talent
-    (talent.lin_cols) and experience (grades.experience) when the table has them; team states carry both, so made-up
-    games get them too."""
+    (talent.lin_cols), experience (grades.experience), and how unproven each starting quarterback is (qb.unproven) when
+    the table has them; team states carry all three, so made-up games get them too."""
 
     def fit(self, t: pd.DataFrame):
         from sklearn.linear_model import RidgeCV
         self.wx = LIN_WX if all(c in t for c in LIN_WX) else []
         self.tal = bool(COLLEGE and "a_talent" in t and "b_talent" in t)
         self.exp = bool(COLLEGE and "a_exp" in t and "b_exp" in t)
+        self.new = bool(COLLEGE and "a_qb_new" in t and "b_qb_new" in t)
         self.ros = bool(not COLLEGE and "a_roster" in t and t["a_roster"].abs().sum() > 0)
         self.lock = bool(not COLLEGE and "a_locked" in t and t["a_locked"].sum() > 0)
         X = self._X(t)
@@ -117,6 +120,8 @@ class Linear:
             X = np.column_stack([X] + (lin_cols(t) if "a_talent" in t else [np.zeros(len(t))] * 2))
         if getattr(self, "exp", False):  # home minus away once both teams have played this season, 0 before that
             X = np.column_stack([X, (t["a_exp"] - t["b_exp"]).fillna(0).to_numpy(float) if "a_exp" in t else np.zeros(len(t))])
+        if getattr(self, "new", False):  # how unproven the starting quarterbacks are, home minus away
+            X = np.column_stack([X, (t["a_qb_new"] - t["b_qb_new"]).to_numpy(float)])
         if getattr(self, "ros", False):  # NFL healthy roster value (roster.py), home minus away
             X = np.column_stack([X, (t["a_roster"] - t["b_roster"]).to_numpy(float) if "a_roster" in t else np.zeros(len(t))])
         if getattr(self, "lock", False):  # NFL final week: seed locked in (playoffs.final_week_locks), home minus away
@@ -131,6 +136,8 @@ class Linear:
             n += ["d_talent", "d_talent/wk"]
         if getattr(self, "exp", False):
             n += ["d_exp"]
+        if getattr(self, "new", False):
+            n += ["d_qb_new"]
         if getattr(self, "ros", False):
             n += ["d_roster"]
         if getattr(self, "lock", False):
@@ -263,7 +270,8 @@ def fit_all(train: pd.DataFrame) -> dict:
 
 
 # Groups of inputs the backtest also leaves out of the linear model, one at a time, to see what each adds (ablation)
-WITHOUT = {"qb": ("qb_val", "qb_delta"), "play": ("play",), **({"exp": ("exp",)} if COLLEGE else {})}
+WITHOUT = {"qb": ("qb_val", "qb_delta", "qb_new") if COLLEGE else ("qb_val", "qb_delta"), "play": ("play",),
+           **({"exp": ("exp",)} if COLLEGE else {})}
 
 
 def backtest_season(t: pd.DataFrame, S: int) -> pd.DataFrame | None:

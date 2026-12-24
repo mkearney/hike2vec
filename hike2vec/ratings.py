@@ -4,7 +4,8 @@
   pass and run EPA, success rate) on the team's offense, the opponent's defense and home field. Solved once per
   week from that season's games so far, and once at the end of each season (the prior for the next one).
 * Elo: the classic football version (K = 20, margin-of-victory multiplier, a third of the way back to average
-  between seasons), on the points scale (25 Elo points = 1 point).
+  between seasons), on the points scale (25 Elo points = 1 point). College also gets one that starts over every season
+  (``season_elo``).
 * Dynamic (Kalman) ratings: one number per team that drifts a little each week and a lot between seasons, updated by
   every game (``track``). There are four: the margin's, the play grade's (grades.py), and two for the totals model,
   how many points and how many plays a team's games run above average.
@@ -188,6 +189,10 @@ def fill_finals(finals: pd.DataFrame, members: dict[int, dict[str, dict]]) -> pd
 
 # ------------------------------------------------------------------ Elo
 ELO_K, ELO_HFA, ELO_REVERT = (25.0, 62.0, 0.3) if COLLEGE else (20.0, 48.0, 1 / 3)
+# College's game model takes a second Elo in place of the ordinary one. It starts over every season and moves faster, so it
+# says how this season is going, and the margin rating remembers the years before. The ordinary one said nearly the same
+# thing as the margin rating, and it adds nothing on top of these two (research/college_settings.md).
+SEASON_ELO = {"k": 45.0, "revert": 1.0}
 
 
 def level(prior: dict | None, t: str, season: int | None = None) -> float:
@@ -211,9 +216,12 @@ def _base(prior: dict | None, t: str, season: int | None = None) -> float:
     return 1505.0 + 25.0 * level(prior, t, season)
 
 
-def elo(games: pd.DataFrame, prior: dict | None = None) -> tuple[pd.DataFrame, dict]:
+def elo(games: pd.DataFrame, prior: dict | None = None, k: float | None = None,
+        revert: float | None = None) -> tuple[pd.DataFrame, dict]:
     """Pre-game Elo for both teams of every finished game, and the current ratings. ``prior``: team -> its level's
-    average in points (college: 0 for FBS, negative for FCS), or team -> {season: that}; see ``level``."""
+    average in points (college: 0 for FBS, negative for FCS), or team -> {season: that}; see ``level``. ``k`` and
+    ``revert`` are ELO_K and ELO_REVERT unless given."""
+    k, revert = ELO_K if k is None else k, ELO_REVERT if revert is None else revert
     g = games[games["home_pts"].notna()].sort_values("date")
     R: dict[str, float] = {}
     last_season = None
@@ -221,7 +229,7 @@ def elo(games: pd.DataFrame, prior: dict | None = None) -> tuple[pd.DataFrame, d
     for r in g.itertuples():
         if r.season != last_season:
             for t in R:
-                R[t] = _base(prior, t, r.season) + (R[t] - _base(prior, t, r.season)) * (1 - ELO_REVERT)
+                R[t] = _base(prior, t, r.season) + (R[t] - _base(prior, t, r.season)) * (1 - revert)
             last_season = r.season
         h = R.get(r.home_id, _base(prior, r.home_id, r.season))
         a = R.get(r.away_id, _base(prior, r.away_id, r.season))
@@ -232,9 +240,9 @@ def elo(games: pd.DataFrame, prior: dict | None = None) -> tuple[pd.DataFrame, d
         mov = r.home_pts - r.away_pts
         res = 1.0 if mov > 0 else 0.0 if mov < 0 else 0.5
         mult = np.log(abs(mov) + 1) * 2.2 / ((diff if mov > 0 else -diff) * 0.001 + 2.2)
-        k = ELO_K * mult
-        R[r.home_id] = h + k * (res - exp)
-        R[r.away_id] = a - k * (res - exp)
+        move = k * mult * (res - exp)
+        R[r.home_id] = h + move
+        R[r.away_id] = a - move
     return pd.DataFrame(pre, columns=["event_id", "elo_h", "elo_a"]), R
 
 
@@ -243,10 +251,22 @@ def elo_now(R: dict, season_rolled: bool, prior: dict | None = None, season: int
             for t, v in R.items()}
 
 
+def season_elo(games: pd.DataFrame, prior: dict | None = None) -> tuple[pd.DataFrame, dict]:
+    """SEASON_ELO, in points above an average FBS team: each game's ratings before it (h, a), and every team's now, with
+    the season they're from. Before a team's first game of a season, its rating is its level's average."""
+    pre, R = elo(games, prior, **SEASON_ELO)
+    out = pd.DataFrame({"event_id": pre["event_id"], "h": (pre["elo_h"] - 1505.0) / 25.0, "a": (pre["elo_a"] - 1505.0) / 25.0})
+    done = games.loc[games["home_pts"].notna(), "season"]
+    return out, {"season": done.max() if len(done) else None, "now": {t: (v - 1505.0) / 25.0 for t, v in R.items()}}
+
+
 # ------------------------------------------------------------------ Kalman
 # obs_sd: how far one game lands from the ratings. week_sd: drift per week. carry and season_sd: how much of a rating
 # lasts into the next season, and the new doubt. init_sd: doubt about a team's first game.
-KAL = ({"obs_sd": 15.5, "week_sd": 1.2, "carry": 0.9, "season_sd": 6.0, "hfa": 2.5, "init_sd": 10.0} if COLLEGE else
+# College's come from a search that saw only earlier seasons (research/college_settings.md). Everything carries over, since
+# good college teams stay good. And home field stays in the margins: the teams that host more games than they travel to are
+# a little better than their results say, about 0.3 points for each extra home game, and this picks that up.
+KAL = ({"obs_sd": 15.5, "week_sd": 0.6, "carry": 1.0, "season_sd": 6.0, "hfa": 0.0, "init_sd": 17.0} if COLLEGE else
        {"obs_sd": 13.0, "week_sd": 0.9, "carry": 0.65, "season_sd": 3.0, "hfa": 2.0, "init_sd": 5.0})
 # How a team plays lasts longer than its results do, so more of the play grade carries over between seasons
 PLAY = ({"obs_sd": 10.0, "week_sd": 1.5, "carry": 0.95, "season_sd": 7.0, "init_sd": 10.0} if COLLEGE else

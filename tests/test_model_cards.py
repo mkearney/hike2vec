@@ -129,6 +129,26 @@ def test_quoted_settings_match_the_code():
     assert f"since {wpa.FIRST_SEASON}" in cards["wpa"]["inputs"]
 
 
+def test_quoted_college_settings_match_the_code():
+    """The settings are picked when the code loads, so the college ones come from a college process."""
+    import os
+    import subprocess
+    import sys
+    ask = ("import json; from hike2vec import qb, ratings as r; print(json.dumps([r.ELO_K, r.ELO_HFA, r.ELO_REVERT, r.SEASON_ELO, r.KAL, "
+           "qb.PRIOR, qb.K_SHRINK, qb.UNPROVEN, qb.BASELINE_GAMES, qb.BASE_DECAY]))")
+    out = subprocess.run([sys.executable, "-c", ask], env={**os.environ, "HIKE2VEC_LEAGUE": "cfb"}, cwd=MC.ROOT, check=True,
+                         capture_output=True, text=True).stdout
+    k, home, revert, season, kal, prior, shrink, unproven, starts, decay = json.loads(out)
+    cards = {m["id"]: m["method"] for m in MC.build("cfb")["models"]}
+    assert f"K {k:g}, home edge {home:g} Elo points, {round(100 * (1 - revert))} percent carried" in cards["elo"]
+    assert f"moves faster (K {season['k']:g}) and starts every season at the level's average" in cards["elo"] and season["revert"] == 1
+    assert f"weekly drift {kal['week_sd']:g} points, and all of a rating carries over" in cards["kalman"] and kal["carry"] == 1
+    assert "Home field isn't taken out" in cards["kalman"] and kal["hfa"] == 0
+    assert f"a flat −{-prior:.2f} prior worth {shrink:g} plays" in cards["qb"] and f"a half after {unproven:g} plays" in cards["qb"]
+    changes = " ".join(c[3] for c in next(m for m in MC.CARDS if m["id"] == "qb")["changes"])
+    assert f"a plain average of the last {starts} starts" in changes and decay == 1
+
+
 def test_site_build_writes_models_json(tmp_path):
     (tmp_path / "docs" / "cfb" / "data").mkdir(parents=True)
     MC.write_all(tmp_path)

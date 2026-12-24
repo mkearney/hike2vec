@@ -10,8 +10,10 @@ from .ratings import STATS, week_index
 
 CUR = [f"{s}_{k}" for s in STATS for k in "od"]          # this season so far (adjusted)
 PRI = ["p_" + c for c in CUR]                          # last season's final (adjusted)
-FORM = ["play", "scoring", "pace", "exp"]               # from the plays and box scores (ratings.from_plays, grades.py)
-TEAM_FEATS = CUR + PRI + ["gp", "elo", "kal", "kal_sd"] + FORM + ["qb_val", "qb_delta", "rest", "travel", "talent", "roster", "locked"]
+# from the plays and box scores (ratings.from_plays, grades.py), and college's season Elo (ratings.season_elo)
+FORM = ["play", "scoring", "pace", "exp", "elo_season"]
+TEAM_FEATS = (CUR + PRI + ["gp", "elo", "kal", "kal_sd"] + FORM
+              + ["qb_val", "qb_delta", "qb_new", "rest", "travel", "talent", "roster", "locked"])
 CTX = ["home", "playoff", "wk"]
 
 
@@ -58,7 +60,7 @@ def side_frame(games: pd.DataFrame, snaps: pd.DataFrame, finals: pd.DataFrame, e
             s[c] = np.nan
         if c != "exp":
             s[c] = s[c].fillna(0.0)
-    s = s.merge(qbp[["event_id", "team", "qb_id", "qb_val", "qb_delta"]], on=["event_id", "team"], how="left")
+    s = s.merge(qbp[["event_id", "team", "qb_id", "qb_val", "qb_delta", "qb_new"]], on=["event_id", "team"], how="left")
     # rest days and travel
     s = s.sort_values(["team", "date"])
     dt = pd.to_datetime(s["date"], utc=True)
@@ -75,6 +77,7 @@ def side_frame(games: pd.DataFrame, snaps: pd.DataFrame, finals: pd.DataFrame, e
     from .qb import PRIOR
     s["qb_val"] = s["qb_val"].fillna(PRIOR)
     s["qb_delta"] = s["qb_delta"].fillna(0.0)
+    s["qb_new"] = s["qb_new"].fillna(1.0)
     if talent is not None and len(talent):
         tal = talent.assign(team=talent["team"].astype(str))[["season", "team", "talent"]]
         s = s.merge(tal, on=["season", "team"], how="left")

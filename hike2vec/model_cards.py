@@ -631,8 +631,9 @@ CARDS = [
      "method": ("Ridge regression with no intercept, so swapping the teams flips the forecast. The penalty is chosen "
                 "by cross-validation."),
      "inputs": lambda c: (f"{GAMES[c.lg]}: the dynamic rating, the play grade, "
-                          + ("experience, last season's net EPA, " if c.lg == "cfb" else "")
-                          + "Elo, quarterback value and gap, rest, travel, and home field"
+                          + ("experience, last season's net EPA, this season's Elo, quarterback value, gap, and inexperience"
+                             if c.lg == "cfb" else "Elo, quarterback value and gap")
+                          + ", rest, travel, and home field"
                           + ("; two weather terms (how far the game's temperature is from each team's home normal, and "
                              "wind times each side's passing and running edges); and recruiting talent over the last "
                              "four classes. The live model sees completed seasons only." if c.lg == "cfb" else
@@ -661,6 +662,8 @@ CARDS = [
                  ("minor", "2026-12-22", CFB, "Two new inputs: the play grade and experience."),
                  ("minor", "2026-12-24", CFB, "Last season's EPA rating replaces eight points and EPA ratings, this season's and "
                   "last season's. They said nearly the same thing, and one alone forecasts just as well."),
+                 ("minor", "2026-12-24", CFB, "How unproven each starting quarterback is counts, and Elo starts over every season. "
+                  "With the dynamic rating's new settings, the typical miss fell from 15.69 to 15.60 points."),
                  ("patch", "2026-12-24", NFL, "Roster value counts a player's old contract in the season an extension is signed. "
                   "It used to count the minimum salary, for about 15 players a season.")]},
 
@@ -788,9 +791,10 @@ CARDS = [
      "purpose": "Each team's strength after every game, with its uncertainty.",
      "method": {"nfl": ("Kalman filter on game margins: weekly drift 0.9 points, 65 percent carried over between "
                         "seasons, home edge 2.0 points. A result also moves the ratings of both teams' past opponents."),
-                "cfb": ("Kalman filter on game margins: weekly drift 1.2 points, 90 percent carried over between "
-                        "seasons, home edge 2.5 points. A result also moves the ratings of both teams' past opponents. "
-                        "FCS teams start 25 points below an average FBS team.")},
+                "cfb": ("Kalman filter on game margins: weekly drift 0.6 points, and all of a rating carries over between "
+                        "seasons. Home field isn't taken out, since teams that host more games are a little better than "
+                        "their results say. A result also moves the ratings of both teams' past opponents. FCS teams start "
+                        "25 points below an average FBS team.")},
      "inputs": lambda c: f"{RATINGS[c.lg]}: margins and sites, plus last season's rating.",
      "perf": perf_backtest("kalman"),
      "eval": lambda c: game_eval(c, "kalman", "Season-ahead backtest, rating alone"),
@@ -801,7 +805,9 @@ CARDS = [
                   "something about them too."),
                  ("minor", "2026-12-22", CFB, "A result also moves the ratings of both teams' past opponents, since it says "
                   "something about them too. And 90 percent of a rating carries over between seasons, up from 70."),
-                 MOVED_NFL, SPRING_CFB]},
+                 MOVED_NFL, SPRING_CFB,
+                 ("minor", "2026-12-24", CFB, "It has a longer memory. All of a rating carries over between seasons, it drifts half as "
+                  "much in a week, and home field stays in. A search that only saw earlier seasons picked these settings.")]},
 
     {"id": "grade", "group": "ratings", "leagues": ALL, "name": "Play grade",
      "purpose": "How well each team's plays have gone, apart from the final score, in points.",
@@ -833,30 +839,35 @@ CARDS = [
      "changes": [("new", "2026-12-22", CFB, "First release.")]},
 
     {"id": "elo", "group": "ratings", "leagues": ALL, "name": "Elo",
-     "purpose": "A simple baseline rating, and an input to both game models.",
+     "purpose": {"nfl": "A simple baseline rating, and an input to both game models.",
+                 "cfb": "A simple baseline rating, and a second one that only knows this season."},
      "method": {"nfl": "Margin-of-victory Elo: K 20, home edge 48 Elo points, 67 percent carried over between seasons.",
                 "cfb": ("Margin-of-victory Elo: K 25, home edge 62 Elo points, 70 percent carried over between seasons (toward "
-                        "the level's average).")},
+                        "the level's average). The linear game model uses a second Elo, which moves faster (K 45) and starts "
+                        "every season at the level's average.")},
      "inputs": lambda c: f"{RATINGS[c.lg]}: winner, margin, and site.",
      "perf": perf_backtest("elo"),
      "eval": lambda c: game_eval(c, "elo", "Season-ahead backtest, rating alone"),
      "limits": "Knows nothing about quarterbacks, injuries, or how a team won.",
      "trained": ("data", "refit with every update"),
-     "changes": [NEW_NFL, NEW_CFB, LEVEL_FIX, MOVED_NFL, SPRING_CFB]},
+     "changes": [NEW_NFL, NEW_CFB, LEVEL_FIX, MOVED_NFL, SPRING_CFB,
+                 ("minor", "2026-12-24", CFB, "A second Elo starts over every season, and the linear game model uses it. The first "
+                  "one said nearly the same thing as the dynamic rating.")]},
 
     # ------------------------------------------------------------- players
     {"id": "qb", "group": "players", "leagues": ALL, "name": "Quarterback value",
      "purpose": {"nfl": ("Each quarterback's value per play above average before every game, the projected starter's gap "
                          "to the usual one, and, when a Questionable listing decides it, each one's chance to start."),
-                 "cfb": ("Each quarterback's value per play above average before every game, and the projected "
-                         "starter's gap to the usual one.")},
+                 "cfb": ("Each quarterback's value per play above average before every game, the projected starter's gap "
+                         "to the usual one, and how unproven the starter is.")},
      "method": {"nfl": ("Half EPA per play (dropbacks and designed runs), half Total QBR on the same scale, each shrunk "
                         "toward a prior worth 250 plays set by draft slot: −0.10 first round, −0.20 rounds 2–3, −0.30 "
                         "later. Last season counts 60 percent, the one before 36 percent. A starter listed Questionable "
                         "starts 61 percent of the time; a regular returning with that listing, 41 percent."),
                 "cfb": ("Half EPA per play (dropbacks and quarterback runs), half Total QBR on the same scale where it "
                         "exists, each shrunk toward a flat −0.08 prior worth 250 plays. Last season counts 60 percent, "
-                        "the one before 36 percent.")},
+                        "the one before 36 percent. How unproven a starter is runs from 1, for someone who has never "
+                        "played, to a half after 120 plays, and toward 0 from there.")},
      "inputs": {"nfl": ("Play-by-play and box scores since 2008, draft records, injury reports (the Questionable odds "
                         "come from 2016–2025), and depth charts: dropbacks, designed runs, EPA, Total QBR, draft slot, "
                         "who started, and injury status."),
@@ -888,6 +899,9 @@ CARDS = [
                   "season's, which wasn't known yet."),
                  ("patch", "2026-12-24", NFL, "The starter is now known for every game since 2009. 40 were missing, because the "
                   "play text wrote their names some other way."),
+                 ("minor", "2026-12-24", CFB, "How unproven a starter is counts on its own. Teams with a new quarterback were "
+                  "doing about 2.5 points worse than we forecast. The usual starter is now a plain average of the last 12 "
+                  "starts, not one that favors the latest."),
                  ("patch", "2026-12-24", CFB, "Quarterbacks who go by initials, like C.J. Stroud, get credit for their plays. "
                   "Their names never matched the box score's. That finds the starter in 581 more games since 2009, and corrects "
                   "413 that had a backup.")]},

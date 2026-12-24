@@ -54,7 +54,8 @@ function fieldCard(A, B, r) {
   const rank = (k, v, s) => 1 + all.filter((t) => typeof t[k] === "number" && s * (t[k] - v) > 0).length;
   const clamp = (v) => Math.max(-1, Math.min(1, v));
   const pts = (v) => (Math.abs(v) < 0.05 ? "No edge" : `${v > 0 ? A.team : B.team} +${fmt(Math.abs(v))} points`);
-  const TIPS = { "Team strength": CFB ? "The dynamic rating, play grade, Elo, and this season's and last season's ratings" : "The dynamic rating, play grade, and Elo",
+  const TIPS = { "Team strength": CFB ? "The dynamic rating, play grade, this season's Elo, and last season's EPA" : "The dynamic rating, play grade, and Elo",
+    ...(CFB && { Quarterbacks: "How good each starter is, and how unproven" }),
     Experience: "Past seasons' yards from players who have played this season", "Matchup network": "How the neural network's read of these two teams moves the line" };
   const forecast = r.grp.map(([l, v]) => strip(l === "Matchup network" ? "Matchup model" : l, Math.abs(v) < 0.3 ? 0 : clamp(v / 8), `${TIPS[l] ? TIPS[l] + ". " : ""}${pts(v)}.`)).join("");
   // z-scores, not percentiles, so two top teams still pull apart. Defense stats: lower is better

@@ -238,7 +238,7 @@ def project_starters(book: qb.QBBook, hist: dict, injuries: list[dict], qg: pd.D
     A Questionable listing leaves the next game's starter uncertain. If the pick is listed Questionable (and no
     report names that player the starter), the pick starts with probability qb.P_START_QUESTIONABLE and the next quarterback in line
     otherwise. If the regular coming back is listed Questionable, the fill-in stays the pick and the regular starts
-    with probability qb.P_RETURN_QUESTIONABLE. Either way ``alt_id``, ``alt_val``, ``alt_delta`` and ``p_alt`` (the
+    with probability qb.P_RETURN_QUESTIONABLE. Either way ``alt_id``, ``alt_val``, ``alt_delta``, ``alt_new`` and ``p_alt`` (the
     other quarterback's chance to start) describe the second scenario."""
     out_ids = {i["id"] for i in injuries if i.get("status") in INJ_OUT}
     status = {i["id"]: i.get("status") for i in injuries}
@@ -275,10 +275,11 @@ def project_starters(book: qb.QBBook, hist: dict, injuries: list[dict], qg: pd.D
         ok = [c for c in cand if c not in out_ids and on_team(c)]
         pick = ok[0] if ok else (cand[0] if cand else None)
         v, n = book.value(pick, season)
-        base = qb.baseline_now(book, hist, team, season)
+        base, base_new = qb.baseline_now(book, hist, team, season)
         gone = bool(last and roster and last not in roster)
         res[team] = {"qb_id": pick, "qb_name": names.get(pick), "qb_val": v, "qb_n": n, "qb_base": base,
-                     "qb_delta": v - base if pick else 0.0, "usual_id": last, "usual_name": names.get(last),
+                     "qb_delta": v - base if pick else 0.0, "qb_new": qb.unproven(n), "base_new": base_new,
+                     "usual_id": last, "usual_name": names.get(last),
                      "usual_status": "no longer on the roster" if gone else (status.get(last) if last else None),
                      "changed": bool(pick and last and pick != last), "qb_status": status.get(pick)}
         alt, p_alt = None, 0.0
@@ -288,9 +289,9 @@ def project_starters(book: qb.QBBook, hist: dict, injuries: list[dict], qg: pd.D
             alt = next((c for c in ok if c != pick), None)
             p_alt = 1 - qb.P_START_QUESTIONABLE if alt else 0.0
         if alt:
-            av, _ = book.value(alt, season)
+            av, an = book.value(alt, season)
             res[team].update({"alt_id": alt, "alt_name": names.get(alt), "alt_val": av, "alt_delta": av - base,
-                              "alt_status": status.get(alt), "p_alt": p_alt})
+                              "alt_new": qb.unproven(an), "alt_status": status.get(alt), "p_alt": p_alt})
         # the regular starter, if hurt and someone else is expected to start: the season simulation gives the regular a
         # chance of coming back each week (qb.p_back). A healthy regular who isn't starting was benched: no comeback.
         reg, missed = _regular_out(h, season)
@@ -323,7 +324,8 @@ def team_states(snap_now: pd.DataFrame, finals: pd.DataFrame, season: int, elo_n
                 starters: dict, wk_now: int, teams: list[str], talent: dict | None = None,
                 roster_now: dict | None = None, form: dict | None = None) -> pd.DataFrame:
     """Every team's current feature vector (the inputs of a game played now, at a neutral site, on normal rest).
-    ``form``: the play, scoring, and pace ratings' states (ratings.from_plays) and each team's experience."""
+    ``form``: the play, scoring, and pace ratings' states (ratings.from_plays), and in college each team's experience and
+    the season Elo's state (ratings.season_elo)."""
     f = finals[finals["season"] == season - 1].set_index("team")
     s = snap_now.set_index("team")
     prior = kal.get("prior", {})
@@ -340,9 +342,13 @@ def team_states(snap_now: pd.DataFrame, finals: pd.DataFrame, season: int, elo_n
         for c in ("play", "scoring", "pace"):
             r[c] = ratings.latest(form[c], t, season, wk_now)[0] if form else 0.0
         r["exp"] = (form or {}).get("exp", {}).get(t, np.nan)
+        if form and "elo_season" in form:
+            e = form["elo_season"]
+            r["elo_season"] = e["now"].get(t, mu) if e["season"] == season else mu       # everyone starts over
         st = starters.get(t, {})
         r["qb_val"] = st.get("qb_val", qb.PRIOR)
         r["qb_delta"] = st.get("qb_delta", 0.0)
+        r["qb_new"] = st.get("qb_new", 1.0)
         r["rest"], r["travel"] = 7.0, 0.0
         r["talent"] = float((talent or {}).get(t, 0.0))
         r["locked"] = 0.0
@@ -428,11 +434,12 @@ def run(mode: str = "daily"):
         finals = ratings.fill_finals(finals, MEMBERS)
     elo_pre, elo_R = ratings.elo(G, prior)
     kal_pre, kal = ratings.kalman(G, prior=prior)
-    # the play grade, scoring, and pace ratings, and in college each team's experience
+    # the play grade, scoring, and pace ratings, and in college each team's experience and season Elo
     fp = ratings.from_plays(G, grades.game_grades(G, P), prior)
     form_pre, form = {k: v[0] for k, v in fp.items()}, {k: v[1] for k, v in fp.items()}
     if COLLEGE:
         form_pre["exp"], form["exp"] = grades.experience(parse.load("players", seasons), G, S_now)
+        form_pre["elo_season"], form["elo_season"] = ratings.season_elo(G, prior)
     qg = qb.qb_games(P, G, parse.load("players", seasons))
     qbp, book, hist = qb.pregame(qg, G, qb.draft_priors())
     # how fast injured regular starters come back (NFL; college has no league-wide injury report)
@@ -486,7 +493,8 @@ def run(mode: str = "daily"):
     up_qb = pd.concat([pd.DataFrame({"event_id": up["event_id"], "team": up[c],
                                      "qb_id": up[c].map(lambda t: starters.get(t, {}).get("qb_id")),
                                      "qb_val": up[c].map(lambda t: starters.get(t, {}).get("qb_val", qb.PRIOR)),
-                                     "qb_delta": up[c].map(lambda t: starters.get(t, {}).get("qb_delta", 0.0))})
+                                     "qb_delta": up[c].map(lambda t: starters.get(t, {}).get("qb_delta", 0.0)),
+                                     "qb_new": up[c].map(lambda t: starters.get(t, {}).get("qb_new", 1.0))})
                        for c in ("home_id", "away_id")], ignore_index=True)
     form_all = {c: pd.concat([pre, pd.DataFrame({"event_id": up["event_id"], "h": up["home_id"].map(st0[c]),
                                                  "a": up["away_id"].map(st0[c])})]) for c, pre in form_pre.items()}

@@ -39,6 +39,7 @@ def league(rng):
 def inputs(G, P, B):
     snaps, finals = ratings.snapshots(ratings.team_games(G, P))
     form = {k: v[0] for k, v in ratings.from_plays(G, grades.game_grades(G, P)).items()}
+    form["elo_season"] = ratings.season_elo(G)[0]
     starts = qb.pregame(qb.qb_games(P, G, B), G)[0]
     sides = features.side_frame(G, snaps, finals, ratings.elo(G)[0], ratings.kalman(G)[0], starts, form=form)
     T = features.game_table(G, sides).set_index("event_id")
@@ -65,5 +66,5 @@ def test_scrambling_the_future_changes_no_earlier_input():
     for c in a:
         pd.testing.assert_series_equal(a.loc[known, c], b.loc[known, c], check_exact=False, atol=1e-9, rtol=0)
     moved = [c for c in a if not np.allclose(a.loc[after, c], b.loc[after, c], equal_nan=True)]
-    for c in ("pts_o", "epa_o", "elo", "kal", "play", "scoring", "qb_val"):       # the test can see a change when there is one
+    for c in ("pts_o", "epa_o", "elo", "elo_season", "kal", "play", "scoring", "qb_val"):    # the test can see a change when there is one
         assert f"a_{c}" in moved

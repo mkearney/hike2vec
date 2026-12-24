@@ -164,7 +164,6 @@ def simulate(teams: list[str], fbs: list[str], conf: dict[str, str], done: pd.Da
     cnt = {k: np.zeros(N) for k in keys}
     seed_ct = np.zeros((N, 12))
     wins = np.zeros((n_sims, N))
-    sgp = np.sqrt(max(sigma ** 2 - 2 * 16.0, 36))
     Z = rng.normal(0, 1, (n_sims, N)) * tau_v
     if len(rem):
         sg = np.sqrt(np.maximum(sigma ** 2 - tau_v[hi] ** 2 - tau_v[ai] ** 2, 36))
@@ -176,7 +175,8 @@ def simulate(teams: list[str], fbs: list[str], conf: dict[str, str], done: pd.Da
         k = frozenset((i, j))
         if k in played_post:
             return played_post[k]
-        p = norm.cdf((margin(i, j, neutral, playoff) + z[i] - z[j]) / sgp)
+        noise = max(sigma ** 2 - tau_v[i] ** 2 - tau_v[j] ** 2, 36) ** 0.5       # what the two teams' own draws leave
+        p = norm.cdf((margin(i, j, neutral, playoff) + z[i] - z[j]) / noise)
         return i if rng.random() < p else j
 
     for s in range(n_sims):

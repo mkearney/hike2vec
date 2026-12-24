@@ -19,7 +19,8 @@ Two more ratings move after every game. One follows the final margins. The other
 how a game's plays went instead of its score. It averages four gaps between the teams: yards per run (long runs are
 capped), how often first downs work, how often a play goes for big yardage, and how often a possession reaches the
 opponent's 40. A result also moves a team's past opponents. When a team you beat in September turns out to be good,
-your rating goes up (`research/play_grades.md`).
+your rating goes up (`research/play_grades.md`). College also has an Elo rating that starts over every season. It says how
+this season is going, and the margin rating remembers the years before (`research/college_settings.md`).
 
 A linear model and a small neural network turn those ratings, the projected starting quarterback, rest, and travel
 into a predicted margin. Power is a team's average predicted margin against every other team on a neutral field.
@@ -29,10 +30,12 @@ the CFP committee.
 The NFL linear model has two more inputs. The first is healthy roster value: what a team pays its 30 best-paid
 non-quarterbacks on the 53-man roster, as a share of the salary cap, minus anyone listed Out or Doubtful that week.
 The second flags teams in the last regular-season week whose playoff seed can't change. Those teams played about 7.5
-points worse than forecast, which fits teams resting starters (`research/roster.md`). The college linear model has two
-of its own. One is recruiting talent, the grades of the recruits a team signed in its last four classes
-(`research/talent.md`). The other is experience: the rushing and receiving yards that everyone who has played for the
-team this season gained in past seasons, at any school. It covers returning starters and transfers.
+points worse than forecast, which fits teams resting starters (`research/roster.md`). The college linear model has three
+of its own. The first is recruiting talent, the grades of the recruits a team signed in its last four classes
+(`research/talent.md`). The second is experience: the rushing and receiving yards that everyone who has played for the
+team this season gained in past seasons, at any school. It covers returning starters and transfers. The third is how
+unproven the starting quarterback is. Before it was an input, teams with a new one did about 2.5 points worse than we
+forecast (`research/college_settings.md`).
 
 Every game also gets its conditions: whether the stadium has a roof, the venue's elevation, and for open-air games
 the temperature, wind, rain, and snow over the first three and a half hours after kickoff. Past games use what the
@@ -99,8 +102,8 @@ things differ from the NFL version. College play text names the team that called
 matched by name. Overtime has no clock and each team gets the ball at the 25, so the trees priced it worse than a coin
 flip. Overtime plays get a small logistic regression instead, on the score, expected points, and the pregame forecast.
 
-In the same kind of backtest, 2016 to 2025, the college model's log loss is 0.357 per play. Holding the pregame
-forecast all game scores 0.501, and the model without the forecast scores 0.415. In overtime it's 0.668, against 0.693
+In the same kind of backtest, 2016 to 2025, the college model's log loss is 0.356 per play. Holding the pregame
+forecast all game scores 0.498, and the model without the forecast scores 0.415. In overtime it's 0.669, against 0.693
 for a coin flip.
 
 ## Players
@@ -145,24 +148,26 @@ coin flip scores 0.693.
 
 | | NFL (3,825 games) | College (15,295 games) |
 |---|---|---|
-| hike2vec | 0.6178 | 0.4852 |
-| Elo | 0.6321 | 0.5257 |
+| hike2vec | 0.6178 | 0.4825 |
+| Elo | 0.6321 | 0.5260 |
 | Closing line | 0.6089 | 0.4839 |
 
-The line still wins, by 0.009 in the NFL and 0.001 in college. The closing line is the median of the
-sportsbooks in ESPN's odds list, because ESPN's consensus line is sometimes the opener. That list names no sportsbooks
-for 2012 and 2013, so the NFL's lines for those seasons come from nflverse. Across all games the model picks the winner
-65 percent of the time in the NFL and 75 percent in college.
+The line still wins in the NFL, by 0.009. In college the two are about even, and the 0.001 between them is well inside
+the noise. The line is still a little better when two FBS teams play, and ours is better when an FCS team does
+(`research/college_settings.md`). The closing line is the median of the sportsbooks in ESPN's odds list, because ESPN's
+consensus line is sometimes the opener. That list names no sportsbooks for 2012 and 2013, so the NFL's lines for those
+seasons come from nflverse. Across all games the model picks the winner 65 percent of the time in the NFL and 75 percent
+in college.
 
 Stacking the five models differently, other ways of turning margins into probabilities, and ratings shrunk toward
 last season all scored within 0.0006 of the blend when they were tested (`research/architecture.md`). The neural
 network's share of the blend is zero now, so both forecasts are the linear model's.
 
-About 20 of the models' settings, like how fast a rating moves, were picked by people looking at this same backtest.
-When earlier seasons pick the settings instead, the score is 0.002 worse in the NFL and 0.0004 better in college. So
-the NFL table flatters us by about that much, and the college one doesn't. Every input was also checked for hindsight
-by replacing everything after a date with noise and rebuilding. No earlier game's inputs changed
-(`research/model_audit.md`).
+About 20 of the models' settings, like how fast a rating moves, were picked on this same backtest. In the NFL, people did
+it by hand. In college, a search did (`research/college_settings.md`). When earlier seasons pick the settings instead, the
+score is 0.002 worse in the NFL and 0.0001 worse in college. So the table flatters us by about that much. Every input was
+also checked for hindsight by replacing everything after a date with noise and rebuilding. No earlier game's inputs
+changed (`research/model_audit.md`).
 
 A home-built version of DVOA didn't help either. It grades every play against the league average for its down,
 distance, field position, score, and time left, counts every fumble the same whoever recovers it, and adjusts for
@@ -191,10 +196,10 @@ and the Kalman rating already handled this, but the points rating alone misses b
 
 `hike2vec/edge.py` asks whether the forecasts know anything the line doesn't. On the backtest it fits one slope per
 market: result minus line, on our forecast minus line. A slope of 0 means the line already knows everything we do.
-It's 0.22 for NFL spreads and 0.35 for college spreads. Replayed season by season at −110, the bets it flags won 50.7
-percent in the NFL and 54.6 percent in college. A bettor needs 52.4 percent to break even. The college number is too
-rosy, since some of the model's settings were picked on those same seasons. On 2026's games, which nothing was picked
-on, the college bets would have won 53.0 percent, which could easily be luck. For NFL totals, the slope is 0.18, and
+It's 0.22 for NFL spreads and 0.46 for college spreads. Replayed season by season at −110, the bets it flags won 50.7
+percent in the NFL and 55.4 percent in college. A bettor needs 52.4 percent to break even. The college number is too
+rosy, since the model's settings were picked on those same seasons. On 2026's games, which they weren't picked on, the
+college bets would have won 54.7 percent (471 of 861), which could still be luck. For NFL totals, the slope is 0.18, and
 the bets won 49.8 percent. The market-aware total starts from the current total line and moves 18 percent of the way
 toward ours. On games with an opening and closing total, it misses the final by 12.89 points, about the same as the
 close (12.90) and less than our own total (13.04) (`research/totals.md`). The game models never see a line, and this
