@@ -1,7 +1,9 @@
 # Win probability added for every player
 
 Written 2026-12-22. The numbers were redone the next day, after three fixes: how players are named, which play a score
-lands on, and how much a quarterback gets for his own runs (all below).
+lands on, and how much a quarterback gets for his own runs (all below). They're from before December 24, when a fix to field
+position moved a typical quarterback's season by 0.1 wins (`research/model_audit.md`).
+
 `hike2vec/wpa.py` gives every NFL player one number: how many wins his plays and snaps were worth in a season, compared
 with an average player at his position. It replaced three numbers on the site: qbWPA, receiving WPA, and the steadied
 rate. The tests are in `research/wpa/`. `research/qbwpa.md` and `research/player_wpa.md` cover the earlier versions.
