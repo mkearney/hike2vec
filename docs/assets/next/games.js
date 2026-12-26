@@ -96,4 +96,4 @@ async function viewGames() {
   return page;
 }
 
-export { viewGames, toGame, lastName };
+export { viewGames, toGame, kickoff, lastName };

@@ -21,7 +21,7 @@ const range = col("w_lo", "Range", 0, 1, "Wins in the middle 80 percent of the s
 const wins = (d) => col("proj_w", "Wins", 1, 1, `Average final wins in ${d.n_sims.toLocaleString()} simulated seasons${CFB ? ", counting the conference title game but not bowls" : ""}.`);
 function columns(d, show) {
   if (show) return [...Array.from({ length: d.n_seeds }, (_, i) => col(`s${i}`, String(i + 1), "%", 0, `Chance of the ${i + 1} seed.`, { val: (t) => t.seeds[i] })), CFB ? byKey("p_cfp") : byKey("p_playoffs")];
-  const cfp = CFB ? [col("rank_cfp", "CFP", 0, -1, "The committee's latest ranking.")] : [];
+  const cfp = CFB ? [col("rank_cfp", "CFP", 0, -1, "The committee’s latest ranking.")] : [];
   // In the order of the season where there's room for it all, and on a phone with what matters most first. Once the field
   // is set, every team in it has made the playoffs, and has no more wins to come.
   if (d.official) { const rounds = STEPS.slice(3), before = [...cfp, byKey(CFB ? "p_conf" : "p_div"), byKey("p_bye")]; return roomy.matches ? [record, ...before, ...rounds, title] : [...rounds, title, ...before.reverse(), record]; }
@@ -46,9 +46,9 @@ function rounds(d, all) {
 const seeds = (names, note, from = 1) => `<ol class="seeds" start="${from}">${names.map((n, i) => { const t = TEAMS[n] || { team: n }; return `<li><i>${i + from}</i><a class="who" href="${href("team", t.slug)}">${logo(t)}<span class="nm">${esc(n)}</span></a><small>${rec(t).replaceAll("-", "–")}${note(i + from)}</small></li>`; }).join("")}</ol>`;
 const field = (d) => (CFB ? `<div class="pair">${[0, 6].map((k) => seeds(d.today.slice(k, k + 6), (s) => (s < 5 ? ", bye" : ""), k + 1)).join("")}</div>`
   : `<div class="pair">${Object.entries(d.today).map(([c, names]) => `<div><h3>${esc(c)}</h3>${seeds(names, (s) => (s === 1 ? ", bye" : ""))}</div>`).join("")}</div>`);
-const method = (d) => fold("How the playoff odds work", CFB ? `<p>We play out the rest of the FBS season with the game model, conference title games included. Each simulated season also nudges every team's strength by a random amount, sized by how unsure the ratings are.</p>
-    <p>A resume score stands in for the committee: Power minus ${fmt(d.loss_pts, 2)} points per loss, the penalty that best matches ${d.ranking ? `the committee's latest ranking (${esc(d.ranking)})` : "how committees have ranked teams"}. The five best conference champions get in, and the next seven best teams fill the field. Teams are seeded in order, and the top four get byes. The FCS playoff isn't simulated.</p>`
-  : `<p>We play out the rest of the regular season with the game model. Each simulated season also nudges every team's strength by a random amount, sized by how unsure the ratings are.</p>
+const method = (d) => fold("How the playoff odds work", CFB ? `<p>We play out the rest of the FBS season with the game model, conference title games included. Each simulated season also nudges every team’s strength by a random amount, sized by how unsure the ratings are.</p>
+    <p>A resume score stands in for the committee: Power minus ${fmt(d.loss_pts, 2)} points per loss, the penalty that best matches ${d.ranking ? `the committee’s latest ranking (${esc(d.ranking)})` : "how committees have ranked teams"}. The five best conference champions get in, and the next seven best teams fill the field. Teams are seeded in order, and the top four get byes. The FCS playoff isn’t simulated.</p>`
+  : `<p>We play out the rest of the regular season with the game model. Each simulated season also nudges every team’s strength by a random amount, sized by how unsure the ratings are.</p>
     <p>Division winners get the top four seeds in each conference, then come ${d.n_seeds - 4} wild cards. The higher seed hosts until the Super Bowl. ${d.official ? "The seeds are the official ones." : "Ties go to head-to-head, then division or conference record, then a coin flip."}</p>`);
 
 // ---------------------------------------------------------------- the page
@@ -60,7 +60,7 @@ async function viewPlayoffs(args, params) {
   const games = d.post.length ? rounds(d, [...g.results, ...g.upcoming]) : "";
   const html = () => `<h1 class="sr">Playoffs</h1>${teamTabs("playoffs", S.conf)}
     ${d.official ? "" : `<div class="filters">${confPick(S.conf)}${pick("show", [["", "Chance of each round"], ["seeds", "Chance of each seed"]], S.show, "What to show")}</div>`}
-    ${table({ id: `playoffs${S.show}`, all: rows, rows: rows.filter((t) => inPick(TEAMS[t.team], S.conf)), cols: columns(d, S.show), main: main(), state: S, first: d.official ? confPick(S.conf) : "", who: (t) => teamRow(TEAMS[t.team]), empty: `<p class="none">${CFB && S.conf.startsWith("FCS") ? "We don't simulate the FCS playoff." : `None of these teams ${d.official ? "made it" : "has a chance"}.`}</p>` })}
+    ${table({ id: `playoffs${S.show}`, all: rows, rows: rows.filter((t) => inPick(TEAMS[t.team], S.conf)), cols: columns(d, S.show), main: main(), state: S, first: d.official ? confPick(S.conf) : "", who: (t) => teamRow(TEAMS[t.team]), empty: `<p class="none">${CFB && S.conf.startsWith("FCS") ? "We don’t simulate the FCS playoff." : `None of these teams ${d.official ? "made it" : "has a chance"}.`}</p>` })}
     <p class="acc">From ${d.n_sims.toLocaleString()} simulated seasons.</p>
     ${games ? `<section class="sec"><h2>Games</h2><div class="rounds">${games}</div></section>` : ""}
     <section class="sec"><h2>${d.official ? "The field" : "If the season ended today"}</h2>${field(d)}</section>

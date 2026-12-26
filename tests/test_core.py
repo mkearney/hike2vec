@@ -884,3 +884,21 @@ def test_book_totals_takes_the_opener_and_the_books_close():
     t = LN.book_totals(old)                                  # 2014-2016: a separate "Opening" entry
     assert t["total_open"] == 44.0 and t["total_close"] == 46.0 and t["over_price"] != t["over_price"]
     assert LN.book_totals({})["total_close"] != LN.book_totals({})["total_close"]   # nothing listed: NaN
+
+
+def test_how_a_season_ended():
+    from hike2vec.export import bowl_name, season_end
+    for note, name in (("R+L CARRIERS NEW ORLEANS BOWL", "New Orleans Bowl"), ("Goodyear Cotton Bowl Classic", "Cotton Bowl"),
+                       ("Liberty Mutual Music City Bowl", "Music City Bowl"), ("MAACO BOWL LAS VEGAS", "Las Vegas Bowl"),
+                       ("MEINEKE CAR CARE BOWL OF TEXAS", "Texas Bowl"), ("Sheraton Hawai\u02bbi Bowl", "Hawaii Bowl"),
+                       ("ROSE BOWL GAME PRESENTED BY VIZIO", "Rose Bowl"), ("HEART OF DALLAS BOWL - PRES. BY PLAINSCAPITAL BANK", "Heart of Dallas Bowl"),
+                       ("Pop-Tarts Bowl", "Pop-Tarts Bowl"), ("OUTBACK BOWL", "Outback Bowl"), ("BBVA COMPASS BOWL", "BBVA Compass Bowl"),
+                       ("PAPAJOHNS.COM BOWL", "Papajohns.com Bowl")):
+        assert bowl_name(note) == name
+    end = lambda rnd, note=None, won=False, alive=False, conf="": season_end(rnd, note, won, alive, conf)
+    assert end("Divisional") == "Lost divisional round" and end("Conference", conf="NFC") == "Lost NFC title game"
+    assert end("Super Bowl", won=True) == "Won Super Bowl" and end("CFP Championship", won=True) == "Won national title"
+    assert end("CFP First Round", won=True, alive=True) == "Won CFP first round"
+    assert end("Bowl", "Valero Alamo Bowl") == "Lost Alamo Bowl" and end("Bowl") == "Lost bowl game"
+    assert end("Bowl", "NCAA DIVISION I FOOTBALL CHAMPIONSHIP - SEMIFINAL") == "Lost FCS semifinal"
+    assert end("FCS Playoffs", won=True, alive=True) == "In the FCS playoffs" and end("FCS Playoffs", won=True) == "Won FCS title"

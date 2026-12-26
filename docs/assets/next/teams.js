@@ -18,8 +18,8 @@ const kind = (k, block, label) => col(k, label, "word", 0, `The ${block} this te
 const VIEWS = {
   ratings: { label: "Ratings", main: "power", cols: [record, off("Off"), def("Def"), power, epa("epa_o", "EPA off", "play on offense"), epa("epa_d", "EPA def", "play allowed on defense"),
     col("sos", "Sched", 1, 1, "Strength of schedule: the average Power of the opponents faced.", { sign: true }),
-    col("qb", "Quarterback", "word", 0, "Expected starter for the next game, and how many points a game better or worse than the team's recent starters.", { show: (t) => `${esc(t.qb)}${Math.abs(t.qb_pts || 0) < 0.3 ? "" : ` <small>${sgn(t.qb_pts)}</small>`}` })] },
-  offense: { label: "Offense", main: "off", cols: [epa("pass_o", "Pass", "dropback"), epa("rush_o", "Run", "designed run"), off("Points"), epa("epa_o", "EPA", "play"), success("sr_o", "a team's")] },
+    col("qb", "Quarterback", "word", 0, "Expected starter for the next game, and how many points a game better or worse than the team’s recent starters.", { show: (t) => `${esc(t.qb)}${Math.abs(t.qb_pts || 0) < 0.3 ? "" : ` <small>${sgn(t.qb_pts)}</small>`}` })] },
+  offense: { label: "Offense", main: "off", cols: [epa("pass_o", "Pass", "dropback"), epa("rush_o", "Run", "designed run"), off("Points"), epa("epa_o", "EPA", "play"), success("sr_o", "a team’s")] },
   defense: { label: "Defense", main: "def", cols: [epa("pass_d", "Pass", "dropback allowed"), epa("rush_d", "Run", "designed run allowed"), def("Points"), epa("epa_d", "EPA", "play allowed"), success("sr_d", "opponents'")] },
   identity: { label: "Identity", main: "power", cols: [kind("off_arch", "offense", "Offense"), kind("def_arch", "defense", "Defense"), power] },
 };
