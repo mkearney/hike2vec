@@ -124,7 +124,7 @@ def test_quoted_settings_match_the_code():
     from hike2vec import wpa
     words = {1: "all of it", .5: "half", .25: "a quarter"}
     w, s = cards["wpa"]["method"], wpa.SHARES
-    assert f"a passer {words[s['pass']]}, his receiver {words[s['target']]}, a runner {words[s['rush']]}" in w
+    assert f"a passer {words[s['pass']]}, the receiver {words[s['target']]}, a runner {words[s['rush']]}" in w
     assert f"a sacker {words[s['d_sack']]}" in w
     assert f"since {wpa.FIRST_SEASON}" in cards["wpa"]["inputs"]
 

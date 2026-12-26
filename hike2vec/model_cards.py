@@ -521,7 +521,7 @@ def perf_wpa(c: Ctx):
     if not b:
         return {"kind": "none"}
     r = b["r2"]
-    h = "Correlation between a player's rate one season and his credit per play the next, "
+    h = "Correlation between a player's rate one season and their credit per play the next, "
     return {"kind": "oos", "groups": [
         G("Regression", T("R²", f"{r['site']:.1f}%", "How much of an offense's or defense's result in one game last season's "
                           "WPA rates explain. One game is mostly noise, so small numbers are normal.")),
@@ -957,10 +957,10 @@ CARDS = [
                   "them in 2024. They counted for nobody. Now they're shared among the receivers thrown to in that game.")]},
 
     {"id": "wpa", "group": "players", "leagues": NFL, "name": "Win probability added (WPA)",
-     "purpose": "How many wins every player's plays and snaps were worth, compared with an average player at his position.",
+     "purpose": "How many wins every player's plays and snaps were worth, compared with an average player at the same position.",
      "method": ("The change in win probability on each play, with every game scored as if the teams were even at kickoff, "
                 "and measured against what the opponent usually allows. Players named on a play get a set share: a "
-                "passer half, his receiver a quarter, a runner half, a quarterback who keeps the ball three quarters, "
+                "passer half, the receiver a quarter, a runner half, a quarterback who keeps the ball three quarters, "
                 "a sacker all of it. The rest is split by snaps among the offensive line, or the whole defense. Small "
                 "samples are pulled toward average, and a ridge regression on who played together sorts out teammates."),
      "inputs": "Every NFL play since 2013, the in-game win probability model, and game-by-game snap counts.",
@@ -980,8 +980,8 @@ CARDS = [
                   "2013 and every pick six were missing the passer, and most interceptions were missing the receiver."),
                  ("patch", "2026-12-23", NFL, "Every touchdown's points are on its own play. About 300 touchdowns since "
                   "2013 had the score posted on another play, nearly half of them in 2013."),
-                 ("minor", "2026-12-23", NFL, "A quarterback gets three quarters of his own scrambles and runs, the same "
-                  "as a sack. He used to get half, and tests on past seasons showed that was too low."),
+                 ("minor", "2026-12-23", NFL, "A quarterback gets three quarters of their own scrambles and runs, the "
+                  "same as a sack. It used to be half, and tests on past seasons showed that was too low."),
                  ("minor", "2026-12-24", NFL, "Built on the new win probability model. A player's season typically moves by "
                   "0.02 wins."),
                  ("patch", "2026-12-24", NFL, "Field position is right on every play now, so win probability is too. A "

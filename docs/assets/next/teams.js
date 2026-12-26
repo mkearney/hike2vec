@@ -66,4 +66,4 @@ async function viewTeams(args, params) {
   return { title: "Teams", html, after: settle, set: { conf: set((v) => { S.conf = v; }), sort: set((k) => sortBy(S, k, VIEWS[S.view].main)), view: set((v) => { S.view = v; S.sort = ""; S.flip = false; }, "fade") } };
 }
 
-export { viewTeams, teamTabs, teamRow, confList, confPick, confAsked, inPick, peers, forAddress, USUAL };
+export { viewTeams, record, power, teamTabs, teamRow, confList, confPick, confAsked, inPick, peers, forAddress, USUAL };

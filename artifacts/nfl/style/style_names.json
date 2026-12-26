@@ -3,7 +3,7 @@
   "dims": [
    {"name": "Passing command", "flip": false, "hi": "throws more than the situation calls for, and completes drives through the air without taking sacks", "lo": "leans on the run and struggles to throw without getting hit"},
    {"name": "Tempo", "flip": false, "hi": "snaps it fast, often without a huddle, mostly from shotgun", "lo": "huddles, takes its time, uses more under-center snaps"},
-   {"name": "Vertical", "flip": false, "hi": "throws deep, creates explosive plays, and its quarterback extends plays with his legs", "lo": "keeps the ball short and builds drives in small chunks"}
+   {"name": "Vertical", "flip": false, "hi": "throws deep, creates explosive plays, and its quarterback extends plays by running", "lo": "keeps the ball short and builds drives in small chunks"}
   ],
   "archetypes": [
    {"name": "Aerial machine", "desc": "Passes more than expected and does it well: high success through the air, few sacks, and enough deep shots to keep defenses honest."},
