@@ -7,7 +7,8 @@ import { logo, tcPair } from "./colors.js";
 import { seg, onSeg } from "./controls.js";
 import { get, wxText, wxNotable, TEAMS, RATINGS, cfpOn, pollRank, liveOK, teamLink, LAB_ICON,
   labHref, confSelect, inConf } from "./data.js";
-import { qName, FOOTBALL } from "./game.js";
+import { FOOTBALL } from "./game.js";
+import { qName } from "./live.js";
 import { SB, boardWP, sbTick } from "./scoreboard.js";
 
 // ================================================================ GAMES

@@ -1,6 +1,6 @@
 // Live win probability and expected points: the play-by-play feed and the in-browser models that read it.
 
-import { isNum, clamp, Phi } from "./util.js";
+import { isNum, clamp, ord, Phi } from "./util.js";
 import { CFB } from "./league.js";
 import { get, TEAMS } from "./data.js";
 
@@ -24,6 +24,7 @@ const hsecOf = (q, c) => (q === 1 || q === 3 ? 900 + c : q >= 5 ? Math.min(c, 60
 // college overtime has no clock: the models price every overtime play as if 10:00 were left, with one timeout a side
 // (hike2vec/winprob.py does the same)
 const wclk = (q, c) => (CFB && q >= 5 ? 600 : c);
+const qName = (q) => (q >= 5 ? (q === 5 ? "OT" : `${q - 4}OT`) : ord(q));
 const toCap = (q) => (q >= 5 ? (CFB ? 1 : 2) : 3);
 const gsecOf = (q, c) => (q >= 5 ? c : (4 - clamp(q, 1, 4)) * 900 + c);
 function epOf(down, togo, yl, hsec) {
@@ -430,4 +431,4 @@ function liveStats(G) {
   return { tm, players: [...pl.values()] };
 }
 
-export { FEED, secs, LIVE, liveModel, wclk, toCap, wpOf, alias, halfOf, cleanText, readGame, liveStats };
+export { FEED, secs, LIVE, liveModel, wclk, qName, toCap, wpOf, alias, halfOf, cleanText, readGame, liveStats };
