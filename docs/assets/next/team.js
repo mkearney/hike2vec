@@ -83,8 +83,8 @@ async function viewTeam([slug], params) {
 
   const fixture = (x) => {
     const home = x.home === name, opp = home ? x.away : x.home, o = TEAMS[opp], done = isNum(x.home_pts), [us, them] = home ? [x.home_pts, x.away_pts] : [x.away_pts, x.home_pts];
-    return { id: x.id, done, when: x.stype === 3 ? day(x.date) : x.label.replace("Week ", "Wk "), away: !home && !x.neutral, t: o, name: opp, rank: pollRank(opp), won: !done || us === them ? null : us > them, p: home ? x.p_home : 1 - x.p_home,
-      res: done ? `${us > them ? "W" : us < them ? "L" : "T"} ${us}–${them}${x.ot ? " OT" : ""}` : isNum(x.margin) ? sgn(home ? -x.margin : x.margin) : "",
+    return { id: x.id, done, when: x.stype === 3 ? day(x.date) : x.label.replace("Week ", "Wk "), away: !home && !x.neutral, t: o, name: opp, rank: pollRank(opp), won: !done || us === them ? null : us > them, p: home ? x.p_home : 1 - x.p_home, ot: x.ot,
+      res: done ? `${us > them ? "W" : us < them ? "L" : "T"} ${us}–${them}` : isNum(x.margin) ? sgn(home ? -x.margin : x.margin) : "",
       href: done && liveOK(x) ? href("game", x.id) : !o ? "" : done ? href("team", o.slug) : labHref(name, opp, x.neutral ? "n" : home ? "a" : "b", x.stype === 3) };
   };
   const list = d.schedule.map(fixture), left = list.filter((g) => !g.done), over = list.filter((g) => g.done).reverse(), next = () => { const x = d.schedule.find((y) => !isNum(y.home_pts)); return x ? toGame(x) : null; };
@@ -106,7 +106,7 @@ async function viewTeam([slug], params) {
       ${years.length ? `<section class="sec"><h2>Every season</h2>${sheet(["Season", "W-L", "Net", "EPA", "Postseason"], seen.map((h) => [h.season, rec(h).replaceAll("-", "–"), sgn(h.net), sgn(h.epa_net, 3), esc(h.post || "")]))}${years.length > NEAR ? more("years", S.years, `All ${years.length} seasons`, "Fewer seasons") : ""}</section>` : ""}</div></div>`;
   };
   // every game of the season, drawn at the top
-  const every = d.schedule.map((x) => { const f = fixture(x), home = x.home === name, m = home ? x.margin : -x.margin; return { when: x.stype === 3 ? day(x.date) : x.label, t: f.t, name: f.name, at: f.away ? "at" : "vs", done: f.done, v: f.done ? (home ? 1 : -1) * (x.home_pts - x.away_pts) : m, score: f.done ? f.res : "", p: f.p, m }; });
+  const every = d.schedule.map((x) => { const f = fixture(x), home = x.home === name, m = home ? x.margin : -x.margin; return { when: x.stype === 3 ? day(x.date) : x.label, t: f.t, name: f.name, at: f.away ? "at" : "vs", done: f.done, v: f.done ? (home ? 1 : -1) * (x.home_pts - x.away_pts) : m, score: f.done ? `${f.res}${x.ot ? " OT" : ""}` : "", p: f.p, m }; });
   // Power before each week's games, from what was known then
   const weeks = d.power.map(([w, p], i) => ({ when: w <= REG_WEEKS ? `Week ${w}` : "Now", v: [p], rank: [i === d.power.length - 1 ? t.rank : null] })), ticks = d.power.map(([w], i) => [i, `${i ? "" : "Week "}${w}`, w]).filter(([, , w]) => w % 4 === 1 && w <= REG_WEEKS).map(([i, l]) => [i, l]);
   const own = () => keep({ side: S.side, games: S.all ? "all" : "", seasons: S.years ? "all" : "", sort: S.sort, flip: S.flip }), after = () => { settle(); slate($(".slate"), every, []); season($(".run"), { names: ["Power"], rows: weeks, ticks }); };
