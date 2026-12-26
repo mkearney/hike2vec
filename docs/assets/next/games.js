@@ -1,14 +1,14 @@
 // Games: a week of games with our forecasts next to the betting lines, live scores, and results.
 
-import { esc, isNum, fmt, pct, ord, inTZ, timeFmt } from "../js/util.js";
+import { esc, isNum, pct, ord, inTZ } from "../js/util.js";
 import { CFB, href } from "../js/league.js";
 import { get, wxText, wxNotable, TEAMS, RATINGS, pollRank, liveOK, labHref, inConf } from "../js/data.js";
 import { qName, liveModel } from "../js/live.js";
 import { SB, boardWP, sbTick } from "../js/scoreboard.js";
 import { loadModel } from "../js/model.js";
 import { board } from "./board.js";
-import { pick, spread, signed, whole } from "./parts.js";
-import { wide } from "./shell.js";
+import { pick, spread, signed } from "./parts.js";
+import { keep, wide } from "./shell.js";
 import { gamePanel } from "./matchup.js";
 
 // ---------------------------------------------------------------- one game, in the shape the lists use
@@ -53,45 +53,40 @@ function toGame(x) {
 }
 
 // ---------------------------------------------------------------- the page
-// college picks: a level or a conference, and only the games with a ranked team. They stick between visits.
+// college picks: a level or a conference, and only the games with a ranked team. They stick between visits,
+// and the address has them too.
 const KEY = "hike2vec-games-cfb", S = { conf: CFB ? "FBS" : "", ranked: CFB, week: "" };
 if (CFB) try { const v = JSON.parse(localStorage.getItem(KEY) || "{}"); if (typeof v.conf === "string") S.conf = v.conf; if (typeof v.ranked === "boolean") S.ranked = v.ranked; } catch (e) { /* storage blocked */ }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ conf: S.conf, ranked: S.ranked })); } catch (e) { /* ignore */ } };
 // "Sun 1:00 PM", with the date once it's more than a few days away
 const kickoff = (iso) => { const d = new Date(iso), far = d - Date.now() > 6 * 864e5; return isNaN(d) ? "Time not set" : `${inTZ(d, far ? { weekday: "short", month: "short", day: "numeric" } : { weekday: "short" }, "toLocaleDateString")} ${inTZ(d, { hour: "numeric", minute: "2-digit" })}`; };
 const at = (x) => { const t = Date.parse(x.date); return isNaN(t) ? Infinity : t; };
-const short = (x) => esc(x.t.abbr || x.name);
-const COLUMNS = ["Proj", "Model", "Line", "Win %"];
-// under the best game: the clock or the start, then our forecast and the betting line
-function line(g) {
-  const f = g.m > 0 ? g.a : g.b, bet = g.raw.line;
-  if (g.state === "in") return [esc(g.clock), `${short(g.pre >= 0.5 ? g.a : g.b)} ${whole(Math.max(g.pre, 1 - g.pre))}% at kickoff`];
-  return [`${inTZ(new Date(g.start), { weekday: "short" }, "toLocaleDateString")} ${timeFmt(g.start)}`,
-    `${Math.abs(g.m) < 0.05 ? "Even" : `${short(f)} ${spread(g.m)}`}${isNum(bet) ? `, line ${(bet > 0) === (g.m > 0) || !bet ? "" : `${short(bet > 0 ? g.a : g.b)} `}${spread(bet)}` : ""}`];
-}
+const COLUMNS = ["Projected", "Ours", "Line", "Win %"];
 
-async function viewGames() {
+async function viewGames(args, params) {
   const [d] = await Promise.all([get("games.json"), liveModel(), wide.matches ? loadModel().catch(() => {}) : null]);
   const done = new Set(d.results.map((x) => String(x.id))), byWeek = new Map();
   for (const x of [...d.results, ...d.upcoming.filter((x) => !done.has(String(x.id)))]) { if (!byWeek.has(x.label)) byWeek.set(x.label, []); byWeek.get(x.label).push(x); }
-  const weeks = [...byWeek.keys()], ahead = weeks.findIndex((w) => byWeek.get(w).some((x) => !isNum(x.home_pts)));   // the first week with a game left
-  const now = weeks[ahead < 0 ? weeks.length - 1 : ahead] || "";
-  if (!weeks.includes(S.week)) S.week = now;
-  const team = (n) => TEAMS[n] || {}, ranked = (x) => !!pollRank(x.home) || !!pollRank(x.away);
-  const keep = (x) => !CFB || ((!S.conf || inConf(team(x.home), S.conf) || inConf(team(x.away), S.conf)) && (!S.ranked || ranked(x)));
-  const confs = (lvl) => [...new Set(RATINGS.teams.filter((t) => t.conf === lvl).map((t) => t.div))].filter(Boolean).sort().map((c) => [`${lvl}:${c}`, c]);
+  const weeks = [...byWeek.keys()], team = (n) => TEAMS[n] || {}, ranked = (x) => !!pollRank(x.home) || !!pollRank(x.away);
+  const fits = (x) => !CFB || ((!S.conf || inConf(team(x.home), S.conf) || inConf(team(x.away), S.conf)) && (!S.ranked || ranked(x)));
+  const confs = (lvl) => [...new Set(RATINGS.teams.filter((t) => t.conf === lvl).map((t) => t.div))].filter(Boolean).sort().map((c) => [`${lvl}:${c}`, c]), fbs = confs("FBS"), fcs = confs("FCS");
+  if (CFB && (params.has("show") || params.has("conf"))) { S.ranked = params.get("show") !== "all"; S.conf = params.get("conf") || "FBS"; }
+  if (CFB && !["", "FBS", "FCS", ...[...fbs, ...fcs].map(([v]) => v)].includes(S.conf)) S.conf = "";   // "all" is every level
+  // the page opens on the first week with a game left to show
+  const left = (w, f) => byWeek.get(w).some((x) => !isNum(x.home_pts) && f(x)), usual = () => weeks.find((w) => left(w, fits)) || weeks.find((w) => left(w, () => true)) || weeks[weeks.length - 1] || "", now = usual();
+  S.week = weeks.includes(params.get("week")) ? params.get("week") : now;
+  const saved = () => { save(); keep({ week: S.week === usual() ? "" : S.week, show: S.ranked === CFB ? "" : "all", conf: !CFB || S.conf === "FBS" ? "" : S.conf || "all" }); };
   const page = board(() => {
-    const all = byWeek.get(S.week) || [], before = weeks[weeks.indexOf(S.week) - 1], acc = d.summary || {};
-    const games = all.filter(keep).map(toGame).sort((x, y) => at(x.raw) - at(y.raw) || x.a.t.rank + x.b.t.rank - y.a.t.rank - y.b.t.rank);
+    const all = byWeek.get(S.week) || [], before = weeks[weeks.indexOf(S.week) - 1];
+    const games = all.filter(fits).map(toGame).sort((x, y) => at(x.raw) - at(y.raw) || x.a.t.rank + x.b.t.rank - y.a.t.rank - y.b.t.rank);
     return {
-      title: "Games", periods: weeks.map((w) => ({ key: w, label: w.replace(" and playoff", ""), games: w === S.week ? games : [] })), cur: S.week, pick: (v) => { S.week = v; },
-      columns: COLUMNS, group: (g) => kickoff(g.start), line,
+      title: "Games", periods: weeks.map((w) => ({ key: w, label: w.replace(" and playoff", ""), games: w === S.week ? games : [] })), cur: S.week, pick: (v) => { S.week = v; saved(); },
+      columns: COLUMNS, group: (g) => kickoff(g.start),
       filters: CFB ? pick("show", [["1", "Ranked teams"], ["0", "All games"]], S.ranked ? "1" : "0", "Which games")
-        + pick("conf", [["", "All of college"], ["FBS", "FBS"], ["FCS", "FCS"], { label: "FBS conferences", opts: confs("FBS") }, { label: "FCS conferences", opts: confs("FCS") }], S.conf, "Level or conference") : "",
+        + pick("conf", [["", "All of college"], ["FBS", "FBS"], ["FCS", "FCS"], { label: "FBS conferences", opts: fbs }, { label: "FCS conferences", opts: fcs }], S.conf, "Level or conference") : "",
       // a conference or the FCS means all its games: the polls only rank FBS teams
-      set: { show(v) { S.ranked = v === "1"; save(); }, conf(v) { S.conf = v; if (v && v !== "FBS") S.ranked = false; save(); } },
+      set: { show(v) { S.ranked = v === "1"; saved(); }, conf(v) { S.conf = v; if (v && v !== "FBS") S.ranked = false; saved(); } },
       earlier: before && S.week === now ? { key: before, label: `${before} results` } : null,
-      foot: acc.n ? `<b>${Math.round(100 * acc.accuracy)} percent</b> of winners picked in ${acc.n.toLocaleString()} games this season. The average miss is ${fmt(acc.mae)} points.` : "",
       empty: `<p class="none">${all.length ? `No games for these picks. <button class="link" data-set="show" data-v="0">Show all ${all.length}</button>` : "No games scheduled."}</p>`,
       peek: gamePanel,
     };
@@ -102,4 +97,4 @@ async function viewGames() {
   return page;
 }
 
-export { viewGames, toGame, COLUMNS, line, kickoff, lastName };
+export { viewGames, toGame, COLUMNS, kickoff, lastName };

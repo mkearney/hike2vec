@@ -60,7 +60,7 @@ async function viewEpa(args, params) {
   const html = () => `<h1 class="sr">EPA per play</h1>${tabs("play", Object.entries(PLAYS).map(([k, x]) => [k, x[0]]), S.play)}
     <div class="filters">${confPick(S.conf)}</div>
     ${plot({ name: "", low: "Weak offense", high: "Strong offense" }, { name: "", low: "Weak defense", high: "Strong defense" }, `Every team’s offense and defense, by expected points added per ${PLAYS[S.play][2]}. The table after it has the numbers.`)}
-    <p class="acc">EPA is expected points added: how much a play changes the points a team can expect to score. Teams on the same dashed line have the same net, offense minus defense. <a class="link" href="${href("method")}?card=ep">How it’s measured</a></p>
+    <p class="acc">EPA is expected points added: how much a play changes the points a team can expect to score. Teams on the same dashed line have the same net. <a class="link" href="${href("method")}?card=ep">How it’s measured</a></p>
     ${table({ id: "epa", all: level(), rows: picked(), cols: cols(), main: "net", state: S, who: teamRow })}`;
   const after = () => { draw($(".plot", app), chart()); settle(); };
   const set = (f, how = "glide") => (v) => { f(v); S.drawn = 0; keep({ play: S.play === "all" ? "" : S.play, conf: forAddress(S.conf), sort: S.sort, flip: S.flip }); return how; };

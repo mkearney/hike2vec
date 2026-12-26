@@ -4,6 +4,7 @@ import { CFB, href } from "../js/league.js";
 import { teams, TEAMS, STYLE, style } from "../js/data.js";
 import * as page from "./stylespage.js";
 import { confList, inPick } from "./teams.js";
+import { maybe } from "./shell.js";
 
 const SIDES = [["offense", "Offense", "off", "oa"], ["defense", "Defense", "def", "da"]];
 // a word or two for each end of a scale: the low one, then the high one
@@ -20,7 +21,7 @@ const model = () => Object.fromEntries(SIDES.map(([side]) => {
 }));
 
 async function viewStyles(_, params) {
-  await Promise.all([teams(), style()]);
+  await Promise.all([teams(), maybe("style.json").then(style)]);
   if (!STYLE) return { title: "Styles", html: () => `<h1 class="sr">Styles</h1><p class="none">The style models for this league haven’t run yet.</p>` };
   return page.viewStyles({
     sides: SIDES.map(([side, name]) => [side, name]), model: model(), current: STYLE.current, usual: CFB ? "top" : "",

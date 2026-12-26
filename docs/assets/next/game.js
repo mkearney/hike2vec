@@ -9,8 +9,18 @@ import { gridiron } from "../js/field.js";
 import { say, slab, spread } from "./parts.js";
 import { gamePage } from "./gamepage.js";
 
-// what happened on a play, without the snapper and holder on kicks or the injury news that follows some plays
-const told = (p) => cleanText(p.text).replace(/, Center-[^,]+, Holder-[^,.]+(?:\.[^\s,.]+)*/g, "").replace(/\s*\*\* Injury Update.*$/i, "") || p.ttext;
+// What happened on a play. The stats crews write for each other, so this drops what a fan can't use (formations, jersey
+// numbers, snappers and holders, the clock, reviews) and spells out what's left.
+const low = (s) => s.toLowerCase(), PLAIN = [
+  [/\s*(?:\*\* Injury Update|The previous play is under).*$/i, ""], [/^.*the play was REVERSED\.\s*(?:\([^)]*\)\s*)*(?=\S)/, ""], [/\.(?=(?:PENALTY|[A-Z][a-z]{2,}) )/g, ". "], [/ \[([^\]]+)\]/g, ", QB hit by $1"], [/[A-Z]\.[\w'-]+ reported in as eligible\.\s*/g, ""], [/^(?:No Huddle\b[-, ]*)?(?:Shotgun\b[-, ]*)?/i, ""], [/#\d+ (?=[A-Z])/g, ""],
+  [/, Center-[^,]+?(?=,|\.?$)/g, ""], [/, Holder-[^,]+?(?=,|\.?$)/g, ""], [/ \(H: [^)]*\)/g, ""], [/ TOUCHDOWN,? clock \d+:\d+ (?=\S)/g, ", touchdown. "], [/,? (?:clock \d+:\d+|End Of Play)\b/gi, ""],
+  [/\b1ST DOWN\b/g, "first down"], [/(^|[. ]+)PENALTY (on )?/g, (m, a, on) => `${a ? ". " : ""}Penalty${on ? " on " : ", "}`], [/ - No Play/g, ", no play"],
+  [/\b(?:INTERCEPTED|TOUCHDOWN|FUMBLED?S?|RECOVERED|SAFETY|BLOCKED|MUFFS|REVERSED|NULLIFIED|GOOD|No Good|Wide Left|Wide Right|NO PLAY|TURNOVER ON DOWNS|TWO-POINT CONVERSION ATTEMPT|DEFENSIVE TWO-POINT ATTEMPT|ATTEMPT (?:SUCCEEDS|FAILS)|END (?:QUARTER|GAME|OF))\b/g, low],
+  [/ (?:caught at|thrown to) (?:the )?[A-Z]+\d\d,?/g, ""], [/ (broken up by|QB hurried)/g, ", $1"], [/ for (?:a )?(?:loss of )?-?(\d+) yards?(?= loss\b)|(?<= for) (?:a )?loss of (\d+) yards?/g, (m, a, b) => (a ? ` for a loss of ${a}` : ` a loss of ${b}`)], [/ loss of (\d+) loss\b/g, " loss of $1"],
+  [/ for -(\d+) yards?/g, " for a loss of $1"], [/ for 0 yards\b/g, " for no gain"], [/(\d yards?) gain\b/g, "$1"], [/\b(pushed|ran) ob\b/g, "$1 out of bounds"], [/\b(?:the )?[A-Z]{2,5}00\b/g, "the end zone"], [/\b([A-Z]{2,5})0?(\d+)\b/g, "$1 $2"],
+  [/\b([A-Z])\.(?=[A-Z][a-z'’])/g, "$1. "], [/\s{2,}/g, " "], [/ zone touchdown/g, " zone, touchdown"], [/(?<=\d|zone) (?=[A-Z]\. [A-Z][\w'. -]+? return \d)/g, ", "], [/(?<![.,]) (?=[A-Z]\. [A-Z][\w'. -]+? kick attempt)/g, ". "],
+  [/(^|(?<!\b(?:[JS]r|[A-Z]))[.!?] )([a-z])/g, (m, a, b) => a + b.toUpperCase()]];
+const told = (p) => PLAIN.reduce((s, [was, now]) => s.replace(was, now), cleanText(p.text)).trim() || p.ttext;
 const phase = (G) => (G.status.type || {}).name || "";
 function status(G) {
   if (G.state === "pre") return `${dateFmt(G.date)}, ${timeFmt(G.date)}`;
@@ -73,7 +83,7 @@ function players(G) {
   if (!xs.length) return "";
   const role = (p) => ROLES.filter(([k]) => p[k]).sort((a, b) => p[b[0]] - p[a[0]]).map(([k, l]) => `${p[k]} ${l}${p[k] === 1 ? "" : "s"}`).join(", "), top = Math.max(xs[0].epa, 1);
   return `<table class="tbl plain box"><thead><tr><th class="l"><span class="sr">Player</span></th><th class="on"${say(`${E} on the player’s dropbacks, runs, and targets. A completion counts for the passer and the receiver.`)}><span>EPA</span></th></tr></thead><tbody>${xs.map((p, i) => `<tr class="${p.team === G.home.id ? "for-b" : "for-a"}">
-    <td class="l"><span class="who">${logo(G.T[p.team])}<span class="nm">${esc(p.name)}</span><small>${role(p)}</small></span></td><td class="sl">${slab(sgn(Math.round(10 * p.epa) / 10, 1), p.epa / top, i, p.epa > 0.05 ? "" : "off")}</td></tr>`).join("")}</tbody></table>`;
+    <td class="l"><span class="who">${logo(G.T[p.team])}<span class="nm">${esc(p.name)}</span><small>${role(p)}</small></span></td><td class="sl">${slab(sgn(Math.round(10 * p.epa) / 10, 1), p.epa / top, p.epa > 0.05 ? "" : "off")}</td></tr>`).join("")}</tbody></table>`;
 }
 
 // ---------------------------------------------------------------- every drive, newest first
