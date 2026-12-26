@@ -4,7 +4,8 @@
 import { esc, isNum, fmt, sgn, pct, ord } from "../js/util.js";
 import { href } from "../js/league.js";
 import { get, teams, TEAMS } from "../js/data.js";
-import { ICON, tabs, pick, banner, stack, nums, percent, share, sheet, say } from "./parts.js";
+import { ICON, tabs, pick, lead, percent, whole, sheet, say, curly, fitSides } from "./parts.js";
+import { facts } from "./profile.js";
 import { keep } from "./shell.js";
 import { col, table, settle, sortBy, opened } from "./table.js";
 import { playerHref } from "./player.js";
@@ -38,12 +39,12 @@ const VIEWS = {
 // ---------------------------------------------------------------- one player
 function one(d, p) {
   const out = p.eligible === false, name = SAY[p.bio_pos] || SAY[p.pos] || "";
-  return `${banner(TEAMS[p.team], { name: stack(p.name), sub: esc([[CLASS[p.cls], name].filter(Boolean).join(" "), p.team].filter(Boolean).join(", ")), big: share(out ? p.p_success : p.p32), cap: out ? "Chance of being an NFL regular" : "Chance to go in the first round" })}
-    ${nums([...(out ? [["Eligible", p.elig_draft || "Later", "for the draft", "The first draft the player can enter: three years out of high school."]] : [["Top 10", pct(p.p10), "", "Chance of going in the top 10."], ["Top 100", pct(p.p100), "", "Chance of going in the top 100, which is about three rounds."], ["Drafted", pct(p.p300), "", "Chance of being drafted at all this spring."], ["Board", ord(p.board), isNum(p.espn) ? `Experts ${ord(p.espn)}` : "", "Our projected order for the draft, from stats alone."], ["NFL regular", pct(p.p_success), "", REGULAR]]),
-      ["NFL games", fmt(p.exp_g, 0), "in 4 seasons", "Expected games with a line in the box score in the first four seasons."], ...(isNum(p.sh_main) ? [["Role", pct(p.sh_main), "of the job", role.tip]] : []), ...(isNum(p.best_imp) ? [["Impact", sgn(p.best_imp, 1), "points a game", "Points a game above a typical backup, in the player’s main role."]] : [])])}
-    <div class="line"><a class="link" href="${playerHref(p)}">Season by season ${ICON.right}</a></div>
-    <div class="two"><section class="sec"><h2>This season</h2>${nums([["Games", fmt(p.g, 0)], ...season(p)])}</section>
-    <section class="sec"><h2>Drafted comps</h2>${(p.comps || []).length ? sheet(["", "Pick", "NFL games"], p.comps.map((c) => [`<b>${esc(c.name)}</b><small>${esc(c.team)}, ${c.season}</small>`, c.pick, isNum(c.nfl_g) ? `<b>${c.nfl_g}</b>` : "–"])) + `<p class="acc">Past picks at the position with the closest final college season. NFL games are from the first four seasons, for players who’ve had them.</p>` : `<p class="acc">Nobody in our records is close.</p>`}</section></div>`;
+  return `<div class="open"><div><div>${lead(TEAMS[p.team], { name: p.name, sub: esc([[CLASS[p.cls], name].filter(Boolean).join(" "), p.team].filter(Boolean).join(", ")), num: `${whole(out ? p.p_success : p.p32)}%`, cap: out ? "NFL regular" : "First-round pick" })}
+    ${facts([...(out ? [["Eligible", p.elig_draft || "Later", "for the draft", "The first draft the player can enter: three years out of high school."]] : [["Top 10", pct(p.p10), "", "Chance of going in the top 10."], ["Top 100", pct(p.p100), "", "Chance of going in the top 100, which is about three rounds."], ["Drafted", pct(p.p300), "", "Chance of being drafted at all this spring."], ["Board", ord(p.board), isNum(p.espn) ? `Experts ${ord(p.espn)}` : "", "Our projected order for the draft, from stats alone."], ["NFL regular", pct(p.p_success), "", REGULAR]]),
+      ["NFL games", fmt(p.exp_g, 0), "in 4 seasons", "Expected games with a line in the box score in the first four seasons."], ...(isNum(p.sh_main) ? [["Role", pct(p.sh_main), "share of the job", role.tip]] : []), ...(isNum(p.best_imp) ? [["Impact", sgn(p.best_imp, 1), "points a game", "Points a game above a typical backup, in the player’s main role."]] : [])])}
+    <div class="line"><a class="link" href="${playerHref(p)}">Season by season ${ICON.right}</a></div></div></div>
+    <div><section class="sec"><h2>This season</h2>${facts([["Games", fmt(p.g, 0)], ...season(p)])}</section>
+    <section class="sec"><h2>Drafted comps</h2>${(p.comps || []).length ? sheet(["", "Pick", "NFL games"], p.comps.map((c) => [`<b>${esc(curly(c.name))}</b><small>${esc(curly(c.team))}, ${c.season}</small>`, c.pick, isNum(c.nfl_g) ? `<b>${c.nfl_g}</b>` : "–"])) + `<p class="acc">Past picks at the position with the closest final college season. NFL games are from the first four seasons, for players who’ve had them.</p>` : `<p class="acc">Nobody in our records is close.</p>`}</section></div>`;
 }
 
 // ---------------------------------------------------------------- how the models work, and how they've done
@@ -82,7 +83,7 @@ function method(d) {
 async function viewProspects(args, params) {
   const [d] = await Promise.all([get("prospects.json"), teams()]), P = d.players.slice().sort((a, b) => a.board - b.board), title = `${d.draft_year} NFL draft`;
   const p = P.find((x) => String(x.id) === params.get("player"));
-  if (p) return { title: `${p.name}, ${title}`, html: () => one(d, p) };
+  if (p) return { title: `${p.name}, ${title}`, html: () => one(d, p), after: fitSides };
   const read = (k, xs) => (xs.includes(params.get(k)) ? params.get(k) : ""), confs = [...new Set(P.map((x) => x.conf).filter(Boolean))].sort();
   const S = { view: params.get("view") === "method" ? "method" : read("view", Object.keys(VIEWS)) || "draft", pos: read("pos", POSITIONS.map((x) => x[0])), conf: read("conf", confs), class: read("class", YEARS), ...opened(params) };
   const list = () => {

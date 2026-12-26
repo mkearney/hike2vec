@@ -4,7 +4,8 @@ import { esc, isNum, fmt, sgn, pct, ord, clamp, dateFmt, timeFmt } from "../js/u
 import { CFB } from "../js/league.js";
 import { get, wxText, TEAMS, labHref } from "../js/data.js";
 import { FEED, LIVE, liveModel, qName, toCap, cleanText, readGame, liveStats } from "../js/live.js";
-import { logo } from "./colors.js";
+import { logo, logoUrl, gameVars, css } from "./colors.js";
+import { gridiron } from "../js/field.js";
 import { say, slab, spread } from "./parts.js";
 import { gamePage } from "./gamepage.js";
 
@@ -27,7 +28,15 @@ function aside(G) {
   const last = G.plays[G.plays.length - 1], s = last && last.e;
   return G.state === "in" && s && s.down >= 1 && s.down <= 4 && s.yl >= 1 && G.T[s.team] ? esc(`${downs(s)} at ${spot(G, s)}`) : "";
 }
-// timeouts left, as three marks beside the chance to win
+// The field, with the ball where the forecast has it before the game, and where it really is during one. The visitors
+// defend the end zone on the left.
+function scene(G) {
+  const last = G.plays[G.plays.length - 1], s = last && last.e, on = G.state === "in" && s && s.down >= 1 && s.down <= 4 && s.yl >= 1 && G.T[s.team];
+  if (!on && !(G.state === "pre" && G.pg)) return "";
+  const way = on && s.team === G.home.id ? -1 : 1, goal = way > 0 ? 110 : 10, X = on ? goal - way * s.yl : 60 + 50 * clamp(G.pg.margin / 14, -1, 1), side = (t) => ({ name: t.nick, src: logoUrl(t) });
+  return `<div class="turf" style="${css(gameVars(G.away, G.home, G.neutral ? "" : "b"))}">${gridiron(X, side(G.away), side(G.home), on && s.togo < s.yl ? X + way * s.togo : null)}</div>`;
+}
+// timeouts left, as three marks after the name
 function timeouts(G, t) {
   if (G.state !== "in" || !isNum(t.used) || (CFB && G.q >= 5)) return "";
   const left = clamp(toCap(G.q) - t.used, 0, 3);
@@ -86,7 +95,7 @@ async function viewGame([id]) {
     return readGame(await r.json(), pg);
   };
   return gamePage({
-    load, status, aside, plan, about, swings, numbers, players, folds, under: timeouts, plays: "Drives", rowHead: ["EPA", "Win %"], periods: ["1", "2", "3", "4"],
+    load, status, aside, plan, about, swings, numbers, players, folds, beside: timeouts, scene, plays: "Drives", rowHead: ["EPA", "Win %"], periods: ["1", "2", "3", "4"],
     has: (G) => (/HALFTIME|END_PERIOD/.test(phase(G)) ? null : (Object.values(G.T).find((t) => t.poss) || {}).id),
     before: () => ({ a: pg && isNum(pg.pts_away) ? Math.round(pg.pts_away) : "", b: pg && isNum(pg.pts_home) ? Math.round(pg.pts_home) : "" }),
     forecast(G) {
@@ -94,7 +103,7 @@ async function viewGame([id]) {
       const home = pg.p_home >= 0.5, href = TEAMS[pg.home] && TEAMS[pg.away] ? labHref(pg.away, pg.home, G.neutral ? "n" : "b", G.stype === 3) : "";
       return { text: `${esc((home ? G.home : G.away).abbr)} ${spread(pg.margin)}, ${pct(Math.max(pg.p_home, 1 - pg.p_home))}`, href };
     },
-    soon: (G) => [...(pg && pg.qb_away && pg.qb_home ? [["Quarterback", esc(pg.qb_away), esc(pg.qb_home), "", "Expected starters"]] : []), ["Record", G.away.record || "–", G.home.record || "–", ""]],
+    soon: (G) => [...(pg && pg.qb_away && pg.qb_home ? [["Quarterback", esc(pg.qb_away), esc(pg.qb_home), "", "Expected starters"]] : []), ["Record", ...[G.away, G.home].map((t) => esc((t.record || "").replace(/-/g, "–")) || "–"), ""]],
     where: (G) => [G.venue, pg && pg.wx ? wxText(pg.wx) : ""].filter(Boolean).join(", "),
     title: (G) => (G.state === "pre" ? `${G.away.abbr} at ${G.home.abbr}` : `${G.state === "in" ? "● " : ""}${G.away.abbr} ${G.away.score}, ${G.home.abbr} ${G.home.score} · ${G.state === "post" ? "Final" : `${qName(G.q)} ${G.status.displayClock || ""}`}`),
   });

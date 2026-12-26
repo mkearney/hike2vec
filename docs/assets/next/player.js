@@ -6,7 +6,7 @@ import { get, teams, TEAMS } from "../js/data.js";
 import { money, deal } from "../js/contracts.js";
 import { field } from "../js/field.js";
 import { teamVars, css, TRAIL } from "./colors.js";
-import { ICON, banner, stack, nums, words, strip, hurt } from "./parts.js";
+import { ICON, lead, words, strip, hurt } from "./parts.js";
 import { facts, ledger, slides } from "./profile.js";
 import { textOf } from "./table.js";
 import { TABS, tabOf, enough, rates, inPost } from "./stats.js";
@@ -82,18 +82,18 @@ async function viewPlayer([slug, id], params) {
   };
 
   const kd = isNum(now.k_score) ? deal(now.k_score) : null, height = String(p.height || "").replace(/' /, "'");
-  const pay = isNum(now.apy) ? facts([["Pay", `${money(now.apy)} a year`, isNum(now.yrs) ? `${now.yrs} ${now.yrs === 1 ? "season" : "seasons"} left` : "", "Average salary a year over the whole contract, and the seasons left on it, counting this one."],
-    kd && ["Deal", kd[1], `paid ${ord(now.pay_rk)}, plays ${ord(now.imp_rk)} of ${now.grp_n}`, "Impact this season ranked against pay, among players at the same position. Paid like the 5th best and playing like the 5th best is Fair."]]) : "";
-  const bio = [isNum(p.age) && `${p.age} years old`, height, p.weight && p.weight.replace("lbs", "pounds"), !CFB && isNum(p.exp) && (p.exp ? `${ord(p.exp + 1)} season` : "rookie"), CFB ? p.jersey && `#${p.jersey}` : p.college].filter(Boolean).join(", ");
+  const pay = isNum(now.apy) ? [["Pay", `${money(now.apy)} a year`, isNum(now.yrs) ? `${now.yrs} ${now.yrs === 1 ? "season" : "seasons"} left` : "", "Average salary a year over the whole contract, and the seasons left on it, counting this one."],
+    kd && ["Deal", kd[1], `paid ${ord(now.pay_rk)}, plays ${ord(now.imp_rk)} of ${now.grp_n}`, "Impact this season ranked against pay, among players at the same position. Paid like the 5th best and playing like the 5th best is Fair."]] : [];
+  const bio = [isNum(p.age) && ["Age", p.age], height && ["Height", esc(height)], p.weight && ["Weight", esc(p.weight.replace(/ ?lbs/, ""))], !CFB && isNum(p.exp) && ["Season", p.exp ? ord(p.exp + 1) : "Rookie"], CFB ? p.jersey && ["Number", esc(p.jersey)] : p.college && ["College", esc(p.college)]];
   const state = String(p.status || "").toLowerCase().replaceAll("-", " "), hurting = state && !/^(active|news)$/.test(state) ? `<div class="line"><b>${/squad|suspend|exempt/.test(state) ? "" : `${hurt(/day|question|doubt/.test(state), state)} `}${esc(state[0].toUpperCase() + state.slice(1))}</b></div>` : "";
 
   const html = () => {
     const post = S.phase === "post", strips = ranked ? ranks() : "", every = post ? tables(p.post, p.post_total, true, roles) : tables(p.career, p.total, false, roles);
     const job = [JOB[p.pos] || esc(p.pos || ""), CFB ? CLASS[p.exp] : p.jersey ? `#${esc(p.jersey)}` : ""].filter(Boolean);
-    return `${banner(t, { name: stack(p.name), sub: [t ? `<a href="${href("team", slugify(team))}">${esc(team)}</a>` : esc(team), ...job].join(", "), big, cap, photo: p.headshot || "" })}
-      ${hurting}${four.length ? nums(four) : ""}${bio ? `<p class="acc">${esc(bio)}</p>` : ""}
-      <div class="both">${strips ? `<section class="sec"><div class="hd"><h2>Ranks</h2><span>Among ${pool.length} ${who}</span></div><div class="strips turf one" style="${css(teamVars(t, TRAIL))}">${strips}</div></section>` : ""}
-        ${pay || every ? `<div>${pay ? `<section class="sec"><h2>Contract</h2>${pay}</section>` : ""}${every ? `<section class="sec"><div class="hd"><h2>Career</h2>${p.post ? words("phase", [["", "Regular season"], ["post", "Playoffs"]], S.phase) : ""}</div>${every}</section>` : ""}</div>` : ""}</div>`;
+    return `<div class="open"><div><div>${lead(t, { name: p.name, sub: [t ? `<a href="${href("team", slugify(team))}">${esc(team)}</a>` : esc(team), ...job].join(", "), num: big, cap, photo: p.headshot || "" })}
+      ${hurting}${facts([...four, ...bio, ...pay])}</div></div>
+      <div>${strips ? `<section class="sec"><div class="hd"><h2>Ranks</h2><span>Among ${pool.length} ${who}</span></div><div class="strips turf one" style="${css(teamVars(t, TRAIL))}">${strips}</div></section>` : ""}</div></div>
+      ${every ? `<section class="sec"><div class="hd"><h2>Career</h2>${p.post ? words("phase", [["", "Regular season"], ["post", "Playoffs"]], S.phase) : ""}</div>${every}</section>` : ""}`;
   };
   return { title: `${p.name}, ${team}`, html, after: slides, set: { phase(v) { S.phase = v; return ""; } } };
 }
