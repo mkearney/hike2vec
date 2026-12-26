@@ -44,7 +44,7 @@ function one(d, p) {
       ["NFL games", fmt(p.exp_g, 0), "in 4 seasons", "Expected games with a line in the box score in the first four seasons."], ...(isNum(p.sh_main) ? [["Role", pct(p.sh_main), "share of the job", role.tip]] : []), ...(isNum(p.best_imp) ? [["Impact", sgn(p.best_imp, 1), "points a game", "Points a game above a typical backup, in the player’s main role."]] : [])])}
     <div class="line"><a class="link" href="${playerHref(p)}">Season by season ${ICON.right}</a></div></div></div>
     <div><section class="sec"><h2>This season</h2>${facts([["Games", fmt(p.g, 0)], ...season(p)])}</section>
-    <section class="sec"><h2>Drafted comps</h2>${(p.comps || []).length ? sheet(["", "Pick", "NFL games"], p.comps.map((c) => [`<b>${esc(curly(c.name))}</b><small>${esc(curly(c.team))}, ${c.season}</small>`, c.pick, isNum(c.nfl_g) ? `<b>${c.nfl_g}</b>` : "–"])) + `<p class="acc">Past picks at the position with the closest final college season. NFL games are from the first four seasons, for players who’ve had them.</p>` : `<p class="acc">Nobody in our records is close.</p>`}</section></div>`;
+    <section class="sec"><h2>Drafted look-alikes</h2>${(p.comps || []).length ? sheet(["", "Pick", "NFL games"], p.comps.map((c) => [`<b>${esc(curly(c.name))}</b><small>${esc(curly(c.team))}, ${c.season}</small>`, c.pick, isNum(c.nfl_g) ? `<b>${c.nfl_g}</b>` : "–"])) + `<p class="acc">Past picks at the position with the closest final college season. NFL games are from the first four seasons, for players who’ve had them.</p>` : `<p class="acc">Nobody in our records is close.</p>`}</section></div>`;
 }
 
 // ---------------------------------------------------------------- how the models work, and how they've done

@@ -6,7 +6,7 @@ import { get, rec, TEAMS, RATINGS } from "../js/data.js";
 import { MODEL, loadModel, predict } from "../js/model.js";
 import { field, gridiron } from "../js/field.js";
 import { logoUrl, trailVars, gameVars, css } from "./colors.js";
-import { versus, pick, strip, tape, whole, spread } from "./parts.js";
+import { versus, pick, strip, tape, spread, panelTop } from "./parts.js";
 import { redraw, find, keep } from "./shell.js";
 
 const clamp1 = (v) => Math.max(-1, Math.min(1, v));
@@ -14,13 +14,14 @@ const short = (t) => t.abbr || t.team;
 const favored = (a, b, m) => (Math.abs(m) < 0.05 ? "Even" : `${esc(short(m > 0 ? a : b))} ${spread(m)}`);
 
 // ---------------------------------------------------------------- the strips
-// Each row is a field with a goalpost at both ends. The ball sits nearer the team the row favors, and the numbers stay in
-// the hover text.
-const drive = (label, f, tip) => strip(label, field(60, 60 - f * 46, f > 0.04 ? "a" : f < -0.04 ? "b" : ""), null, tip);
-const WHY = { "Team strength": CFB ? "The dynamic rating, play grade, this season’s Elo, and last season’s EPA" : "The dynamic rating, play grade, and Elo",
+// Each row is a field with a goalpost at both ends. The ball sits nearer the team the row favors, whose name is at the end
+// of the line, with how many points the part is worth when it's a part of the forecast.
+const drive = (label, f, who, tip) => strip(label, field(60, 60 - f * 46, f > 0.04 ? "a" : f < -0.04 ? "b" : ""), who, tip);
+const worth = (a, b, v) => (Math.abs(v) < 0.05 ? "Even" : `${esc(short(v > 0 ? a : b))} +${fmt(Math.abs(v))}`);
+const WHY = { "Team strength": "Ratings from every game this season",
   Quarterbacks: CFB ? "How good each starter is, and how unproven" : "", Experience: "Past seasons’ yards from players who have played this season", "Matchup network": "How the neural network’s read of these two teams moves the line" };
-const forecastStrips = (a, b, r) => r.grp.map(([label, v]) => drive(label === "Matchup network" ? "Matchup model" : label, Math.abs(v) < 0.3 ? 0 : clamp1(v / 8),
-  `${WHY[label] ? `${WHY[label]}. ` : ""}${Math.abs(v) < 0.05 ? "No edge" : `${(v > 0 ? a : b).team} +${fmt(Math.abs(v))} points`}.`)).join("");
+const forecastStrips = (a, b, r) => r.grp.map(([label, v]) => drive(label === "Matchup network" ? "Matchup" : label, Math.abs(v) < 0.3 ? 0 : clamp1(v / 8), worth(a, b, v),
+  WHY[label] ? `${WHY[label]}, in points.` : "Points the part is worth in our forecast.")).join("");
 // offense against defense on one stat, both ends of the field counted
 const ENDS = [["Scoring", "off", "def"], ["Passing", "pass_o", "pass_d"], ["Running", "rush_o", "rush_d"], ["Play success", "sr_o", "sr_d", "Share of plays that gain enough yards to stay on schedule. "]];
 function fieldStrips(a, b) {
@@ -30,7 +31,8 @@ function fieldStrips(a, b) {
   return ENDS.map(([label, ko, kd, why = ""]) => {
     const edge = (o, d) => z(ko, o[ko]) + z(kd, d[kd]), f = (edge(a, b) - edge(b, a)) / 3;   // the offense's quality plus how much the defense gives up
     const line = (o, d) => `${o.team} offense ${ord(rank(ko, o[ko], 1))}, ${d.team} defense ${ord(rank(kd, d[kd], -1))}`;
-    return drive(label, Math.abs(f) < 0.06 ? 0 : clamp1(f), `${why}${line(a, b)}. ${line(b, a)}. Ranks of ${all.length}.`);
+    const even = Math.abs(f) < 0.06;
+    return drive(label, even ? 0 : clamp1(f), even ? "Even" : esc(short(f > 0 ? a : b)), `${why}${line(a, b)}. ${line(b, a)}. Ranks of ${all.length}.`);
   }).join("");
 }
 
@@ -87,13 +89,11 @@ async function viewMatchup(args, params) {
 }
 
 // ---------------------------------------------------------------- the panel beside the list of games on a wide screen
+// What the game's row has no room for: where our spread comes from, and once it's on, what the spread was
 function gamePanel(g) {
-  const side = (k) => ({ t: g[k].t, name: g[k].name, num: g[k].pts, p: k === "a" ? g.p : 1 - g.p, has: g[k].has }), x = g.raw;
-  const f = g.pre >= 0.5 ? g.a : g.b, before = `${esc(short(f.t))} ${isNum(g.m) ? spread(g.m) : ""}, ${whole(Math.max(g.pre, 1 - g.pre))}% before the game`;
-  const known = MODEL && g.state === "pre" && TEAMS[g.a.name] && TEAMS[g.b.name];
-  const strips = known ? `<div class="turf" style="${css(gameVars(g.a.t, g.b.t, g.home))}">${gridiron(60 - 50 * clamp1(g.m / 14), { name: g.a.name, src: logoUrl(g.a.t) }, { name: g.b.name, src: logoUrl(g.b.t) })}</div><div class="strips turf">${forecastStrips(g.a.t, g.b.t, predict(g.a.name, g.b.name, g.home ? "b" : "n", x.stype === 3 ? 1 : 0))}</div>` : "";
-  return `<div style="${css(trailVars(g.a.t, g.b.t, g.home))}">${versus(side("a"), side("b"), { home: g.home, state: g.state })}
-    <div class="line"><b>${g.state === "pre" ? favored(g.a.t, g.b.t, g.m) : g.state === "in" ? esc(g.clock) : "Final"}</b><span>${g.state !== "pre" ? before : g.home ? `at ${esc(g.b.name)}` : esc(x.city || "Neutral site")}</span></div>${strips}</div>`;
+  const known = MODEL && TEAMS[g.a.name] && TEAMS[g.b.name];
+  return panelTop(g) + (known ? `<div style="${css(trailVars(g.a.t, g.b.t, g.home))}"><div class="turf" style="${css(gameVars(g.a.t, g.b.t, g.home))}">${gridiron(60 - 50 * clamp1(g.m / 14), { name: g.a.name, src: logoUrl(g.a.t) }, { name: g.b.name, src: logoUrl(g.b.t) })}</div>
+    <div class="strips turf">${forecastStrips(g.a.t, g.b.t, predict(g.a.name, g.b.name, g.home ? "b" : "n", g.raw.stype === 3 ? 1 : 0))}</div></div>` : "");
 }
 
 export { viewMatchup, gamePanel };

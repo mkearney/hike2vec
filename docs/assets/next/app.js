@@ -4,7 +4,7 @@
 
 import { ord, slugify } from "../js/util.js";
 import { cache, CFB, BASE, href } from "../js/league.js";
-import { get, teams, TEAMS, pollRank, resetData } from "../js/data.js";
+import { get, teams, TEAMS, resetData } from "../js/data.js";
 import { sbTick } from "../js/scoreboard.js";
 import { loadModel, resetModel } from "../js/model.js";
 import { start } from "./shell.js";
@@ -23,13 +23,11 @@ import { viewEpa } from "./epa.js";
 import { viewTeam } from "./team.js";
 import { viewPlayer } from "./player.js";
 
-async function search() {
-  const [, d] = await Promise.all([teams(), get("players.json", true)]);
-  return {
-    teams: Object.values(TEAMS).sort((a, b) => a.rank - b.rank).map((t) => ({ name: t.team, also: `${t.name} ${t.abbr}`, href: href("team", t.slug || slugify(t.team)), team: t, note: pollRank(t.team) ? `Ranked ${ord(pollRank(t.team))}` : ord(t.rank) })),
-    players: (d ? d.players : []).filter((p) => p.name.trim() !== "Team").map((p) => ({ name: p.name, href: href("player", slugify(p.team), p.id), team: TEAMS[p.team], note: `${p.pos || ""} ${p.team}`.trim() })),
-  };
-}
+// what search looks through: each list comes when its file does
+const search = () => ({
+  teams: teams().then(() => Object.values(TEAMS).sort((a, b) => a.rank - b.rank).map((t) => ({ name: t.team, also: `${t.name} ${t.abbr}`, href: href("team", t.slug || slugify(t.team)), team: t, note: ord(t.rank) }))),
+  players: Promise.all([get("players.json", true), teams()]).then(([d]) => (d ? d.players : []).filter((p) => p.name.trim() !== "Team").map((p) => ({ name: p.name, href: href("player", slugify(p.team), p.id), team: TEAMS[p.team], note: `${p.pos || ""} ${p.team}`.trim() }))),
+});
 
 // The data on the server changes after every final, and an open page keeps what it loaded. So before each page this
 // checks the stamp the update writes last (version.json), and starts over with fresh data when it has changed. Without it,

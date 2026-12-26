@@ -9,6 +9,7 @@ import { teamVars, css, TRAIL } from "./colors.js";
 import { ICON, lead, words, strip, hurt } from "./parts.js";
 import { facts, ledger, slides } from "./profile.js";
 import { textOf } from "./table.js";
+import { keep } from "./shell.js";
 import { TABS, tabOf, enough, rates, inPost } from "./stats.js";
 
 const playerHref = (p) => href("player", slugify(p.team), p.id);
@@ -74,9 +75,9 @@ async function viewPlayer([slug, id], params) {
   const byKey = (k) => T.cols.find((c) => c.k === k), at = (c) => (ranked && c.up > 0 ? ord(place(c.k).at) : ""), of = (made, tried) => `${now[made] || 0}/${now[tried] || 0}`;
   const kicks = [now.fga && ["Field goals", of("fgm", "fga"), at(byKey("fgm")), "Made and attempted, and the rank in field goals made."], now.xpa && ["Extra points", of("xpm", "xpa"), at(byKey("xpm")), "Made and attempted, and the rank in extra points made."]];
   const four = [...(tab === "K" ? kicks.filter(Boolean) : plain.map(byKey).filter((c) => c && isNum(now[c.k])).map((c) => [c.label, textOf(c, now), at(c), c.tip])), ...(now.g ? [["Games", now.g, "", "Games played."]] : [])];
-  const row = (k, name, text, tip, up = 1) => { const x = place(k, up); return strip(name, field(10, 11 + 98 * Math.min(1, up > 0 ? x.p : 1 - x.p), "one"), text, `${ord(x.at)} of ${x.n} ${who}. ${tip}`); };
+  const row = (k, name, text, tip, up = 1) => { const x = place(k, up); return strip(name, field(10, 11 + 98 * Math.min(1, up > 0 ? x.p : 1 - x.p), "one"), ord(x.at), tip, text); };
   const ranks = () => {
-    const cs = T.cols.filter((c) => c.up && !plain.includes(c.k) && isNum(now[c.k])), lead = [T.main, "wpa"].map((k) => cs.find((c) => c.k === k)).filter((c, i, xs) => c && xs.indexOf(c) === i);
+    const cs = T.cols.filter((c) => c.up && !plain.includes(c.k) && isNum(now[c.k]) && !(from === now && c.k === main)), lead = [T.main, "wpa"].map((k) => cs.find((c) => c.k === k)).filter((c, i, xs) => c && xs.indexOf(c) === i);
     const other = roles.filter((k) => `${k}_imp` !== T.main && isNum(now[`${k}_imp`])).map((k) => row(`${k}_imp`, `${ROLE[k][0]} impact`, sgn(now[`${k}_imp`], 2), `Points a game over a typical backup, from ${ROLE[k][1].toLowerCase()} alone.`));
     return [...lead.map((c) => row(c.k, LONG[c.k] || c.label, textOf(c, now), c.tip, c.up)), ...other, ...cs.filter((c) => !lead.includes(c)).map((c) => row(c.k, c.k === "tgt_val" && tab === "RB" ? "Receiving value" : LONG[c.k] || c.label, textOf(c, now), c.tip, c.up))].join("");
   };
@@ -92,10 +93,10 @@ async function viewPlayer([slug, id], params) {
     const job = [JOB[p.pos] || esc(p.pos || ""), CFB ? CLASS[p.exp] : p.jersey ? `#${esc(p.jersey)}` : ""].filter(Boolean);
     return `<div class="open"><div><div>${lead(t, { name: p.name, sub: [t ? `<a href="${href("team", slugify(team))}">${esc(team)}</a>` : esc(team), ...job].join(", "), num: big, cap, photo: p.headshot || "" })}
       ${hurting}${facts([...four, ...bio, ...pay])}</div></div>
-      <div>${strips ? `<section class="sec"><div class="hd"><h2>Ranks</h2><span>Among ${pool.length} ${who}</span></div><div class="strips turf one" style="${css(teamVars(t, TRAIL))}">${strips}</div></section>` : ""}</div></div>
+      <div>${strips ? `<section class="sec"><div class="hd"><h2>Ranks</h2><span>Among ${pool.length} ${who}</span></div><div class="strips turf one two-up" style="${css(teamVars(t, TRAIL))}">${strips}</div></section>` : ""}</div></div>
       ${every ? `<section class="sec"><div class="hd"><h2>Career</h2>${p.post ? words("phase", [["", "Regular season"], ["post", "Playoffs"]], S.phase) : ""}</div>${every}</section>` : ""}`;
   };
-  return { title: `${p.name}, ${team}`, html, after: slides, set: { phase(v) { S.phase = v; return ""; } } };
+  return { title: `${p.name}, ${team}`, html, after: slides, set: { phase(v) { S.phase = v; keep({ phase: v }); return ""; } } };
 }
 
 export { viewPlayer, playerHref };

@@ -9,7 +9,7 @@ import { pick, gameList, fold } from "./parts.js";
 import { keep, roomy } from "./shell.js";
 import { teamTabs, teamRow, confPick, confAsked, inPick, forAddress } from "./teams.js";
 import { col, table, settle, sortBy, opened } from "./table.js";
-import { toGame } from "./games.js";
+import { toGame, COLUMNS } from "./games.js";
 
 // ---------------------------------------------------------------- the columns
 const p = (k, label, tip) => col(k, label, "%", 1, `Chance ${tip}.`);
@@ -33,22 +33,22 @@ function columns(d, show) {
 const plain = (round) => round.replace("First Round", "First round").replace(/(quarter|semi)final$/i, "$&s");
 // The games of each round, newest first, with the forecasts from the Games page. A round that's under way is up to three
 // lists, since a game's numbers change once it starts.
-const PART = [["in", "live"], ["pre", "to come"], ["post", "final"]];
+const PART = [["in", "live"], ["pre", "upcoming"], ["post", "final"]];
 function rounds(d, all) {
   const day = (x) => String(x.date).slice(0, 10), found = d.post.map((x) => ({ round: x.round.replace("CFP ", ""), g: all.find((y) => y.home === x.home && y.away === x.away && day(y) === day(x)) })).filter((x) => x.g);
   return [...new Set(found.map((x) => x.round))].reverse().map((r) => {
     const gs = found.filter((x) => x.round === r).map((x) => { const g = toGame(x.g); return { ...g, tag: g.tag.replace(/^CFP .*?( at the |Game)(, )?/, "") }; });
     const lists = PART.map(([state, word]) => [word, gs.filter((g) => g.state === state)]).filter(([, xs]) => xs.length);
-    return gameList(["Proj", "Model", "Line", "Win %"], lists.map(([word, xs]) => [`${esc(plain(r))}${lists.length > 1 ? ` <small>${word}</small>` : ""}`, xs]));
+    return gameList(COLUMNS, lists.map(([word, xs]) => [`${esc(plain(r))}${lists.length > 1 ? ` <small>${word}</small>` : ""}`, xs]));
   }).join("");
 }
 // the seeds as they stand
 const seeds = (names, note, from = 1) => `<ol class="seeds" start="${from}">${names.map((n, i) => { const t = TEAMS[n] || { team: n }; return `<li><i>${i + from}</i><a class="who" href="${href("team", t.slug)}">${logo(t)}<span class="nm">${esc(n)}</span></a><small>${rec(t).replaceAll("-", "–")}${note(i + from)}</small></li>`; }).join("")}</ol>`;
 const field = (d) => (CFB ? `<div class="pair">${[0, 6].map((k) => seeds(d.today.slice(k, k + 6), (s) => (s < 5 ? ", bye" : ""), k + 1)).join("")}</div>`
   : `<div class="pair">${Object.entries(d.today).map(([c, names]) => `<div><h3>${esc(c)}</h3>${seeds(names, (s) => (s === 1 ? ", bye" : ""))}</div>`).join("")}</div>`);
-const method = (d) => fold("How the playoff odds work", CFB ? `<p>We play out the rest of the FBS season with the game model, conference title games included. Each simulated season also nudges every team’s strength by a random amount, sized by how unsure the ratings are.</p>
+const method = (d) => fold("How the playoff odds work", CFB ? `<p>We play out the rest of the FBS season ${d.n_sims.toLocaleString()} times with the game model, conference title games included. Each simulated season also nudges every team’s strength by a random amount, sized by how unsure the ratings are.</p>
     <p>A resume score stands in for the committee: Power minus ${fmt(d.loss_pts, 2)} points per loss, the penalty that best matches ${d.ranking ? `the committee’s latest ranking (${esc(d.ranking)})` : "how committees have ranked teams"}. The five best conference champions get in, and the next seven best teams fill the field. Teams are seeded in order, and the top four get byes. The FCS playoff isn’t simulated.</p>`
-  : `<p>We play out the rest of the regular season with the game model. Each simulated season also nudges every team’s strength by a random amount, sized by how unsure the ratings are.</p>
+  : `<p>We play out the rest of the regular season ${d.n_sims.toLocaleString()} times with the game model. Each simulated season also nudges every team’s strength by a random amount, sized by how unsure the ratings are.</p>
     <p>Division winners get the top four seeds in each conference, then come ${d.n_seeds - 4} wild cards. The higher seed hosts until the Super Bowl. ${d.official ? "The seeds are the official ones." : "Ties go to head-to-head, then division or conference record, then a coin flip."}</p>`);
 
 // ---------------------------------------------------------------- the page
@@ -61,7 +61,6 @@ async function viewPlayoffs(args, params) {
   const html = () => `<h1 class="sr">Playoffs</h1>${teamTabs("playoffs", S.conf)}
     ${d.official ? "" : `<div class="filters">${confPick(S.conf)}${pick("show", [["", "Chance of each round"], ["seeds", "Chance of each seed"]], S.show, "What to show")}</div>`}
     ${table({ id: `playoffs${S.show}`, all: rows, rows: rows.filter((t) => inPick(TEAMS[t.team], S.conf)), cols: columns(d, S.show), main: main(), state: S, first: d.official ? confPick(S.conf) : "", who: (t) => teamRow(TEAMS[t.team]), empty: `<p class="none">${CFB && S.conf.startsWith("FCS") ? "We don’t simulate the FCS playoff." : `None of these teams ${d.official ? "made it" : "has a chance"}.`}</p>` })}
-    <p class="acc">From ${d.n_sims.toLocaleString()} simulated seasons.</p>
     ${games ? `<section class="sec"><h2>Games</h2><div class="rounds">${games}</div></section>` : ""}
     <section class="sec"><h2>${d.official ? "The field" : "If the season ended today"}</h2>${field(d)}</section>
     <section class="sec">${method(d)}</section>`;
