@@ -4,9 +4,9 @@ import { esc, isNum, fmt, sgn, pct, ord } from "../js/util.js";
 import { CFB, app } from "../js/league.js";
 import { get, rec, TEAMS, RATINGS } from "../js/data.js";
 import { MODEL, loadModel, predict } from "../js/model.js";
-import { field } from "../js/field.js";
-import { trailVars, css } from "./colors.js";
-import { duel, pick, strip, tape, whole, spread } from "./parts.js";
+import { field, gridiron } from "../js/field.js";
+import { logoUrl, trailVars, gameVars, css } from "./colors.js";
+import { versus, pick, strip, tape, whole, spread } from "./parts.js";
 import { redraw, find, keep } from "./shell.js";
 
 const clamp1 = (v) => Math.max(-1, Math.min(1, v));
@@ -61,25 +61,26 @@ async function viewMatchup(args, params) {
   st.b = of("b") && of("b") !== st.a ? of("b") : names.find((n) => n !== st.a);
   const html = () => {
     const a = TEAMS[st.a], b = TEAMS[st.b], r = forecast(st, games), home = st.site === "n" ? "" : st.site;
-    const side = (t, p, pts) => ({ t, name: t.team, big: Math.round(pts), under: `${whole(p)}%` });
+    const side = (t, p, pts) => ({ t, name: t.team, num: Math.round(pts), p });
     // 32 teams fit the phone's own list; 260 need the search box
     const menu = (k) => (CFB ? `<button class="tap ${k}" data-team="${k}" aria-label="${k === "a" ? "First" : "Second"} team: ${esc(st[k])}. Change it."></button>`
       : `<select class="tap ${k}" data-set="${k}" aria-label="${k === "a" ? "First" : "Second"} team">${names.slice().sort().map((n) => `<option${n === st[k] ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>`);
-    return `<h1 class="sr">Matchups</h1><div style="${css(trailVars(a, b, home))}">
-      <div class="hold">${duel(side(a, r.p, r.ptsA), side(b, 1 - r.p, r.ptsB), { p: r.p, home, cls: "mu", menus: true })}${menu("a")}${menu("b")}</div>
-      <div class="line"><b>${favored(a, b, r.mu)}</b><span>${pick("site", [["b", `At ${st.b}`, `At ${short(b)}`], ["a", `At ${st.a}`, `At ${short(a)}`], ["n", "Neutral site", "Neutral"]], st.site, "Where they play")}${pick("po", [["0", "Regular season"], ["1", CFB ? "Postseason" : "Playoffs"]], String(st.po), "Kind of game")}</span></div>
-      <div class="two"><div><div class="strips turf">${forecastStrips(a, b, r)}</div>
-        <section class="sec"><h2>On the field</h2><div class="strips turf">${fieldStrips(a, b)}</div></section></div>
-        <section class="sec first"><h2>This season</h2>${seasonTape(a, b)}</section></div></div>`;
+    return `<h1 class="sr">Matchups</h1><div style="${css(trailVars(a, b, home))}"><div class="open late">
+      <div><div><div class="hold">${versus(side(a, r.p, r.ptsA), side(b, 1 - r.p, r.ptsB), { home, menus: true })}${menu("a")}${menu("b")}</div>
+      <div class="line"><b>${favored(a, b, r.mu)}</b><span>${pick("site", [["b", `At ${st.b}`, `At ${short(b)}`], ["a", `At ${st.a}`, `At ${short(a)}`], ["n", "Neutral site", "Neutral"]], st.site, "Where they play")}${pick("po", [["0", "Regular season"], ["1", CFB ? "Postseason" : "Playoffs"]], String(st.po), "Kind of game")}</span></div></div>
+        <section class="sec first"><h2>This season</h2>${seasonTape(a, b)}</section></div>
+      <div><div class="turf" style="${css(gameVars(a, b, home))}">${gridiron(60 - 50 * clamp1(r.mu / 14), { name: a.team, src: logoUrl(a) }, { name: b.team, src: logoUrl(b) })}</div>
+        <div class="strips turf">${forecastStrips(a, b, r)}</div>
+        <section class="sec"><h2>On the field</h2><div class="strips turf">${fieldStrips(a, b)}</div></section></div></div></div>`;
   };
-  const moved = () => { keep({ ...st, po: st.po === 1 }); return "cut"; };
+  const moved = () => { keep({ ...st, po: st.po === 1 }); return "roll"; };
   // picking the other side's team trades places
   const team = (k) => (n) => {
     if (st[k === "a" ? "b" : "a"] === n) { [st.a, st.b] = [st.b, st.a]; if (st.site !== "n") st.site = st.site === "a" ? "b" : "a"; } else st[k] = n;
     return moved();
   };
   const page = { title: "Matchups", html, set: { a: team("a"), b: team("b"), site(v) { st.site = v; return moved(); }, po(v) { st.po = Number(v); return moved(); } } };
-  const ask = (e) => { const x = e.target.closest("[data-team]"); if (x) find((n) => { page.set[x.dataset.team](n); redraw("cut"); }); };
+  const ask = (e) => { const x = e.target.closest("[data-team]"); if (x) find((n) => { page.set[x.dataset.team](n); redraw("roll"); }); };
   app.addEventListener("click", ask);
   page.leave = () => app.removeEventListener("click", ask);
   return page;
@@ -87,11 +88,11 @@ async function viewMatchup(args, params) {
 
 // ---------------------------------------------------------------- the panel beside the list of games on a wide screen
 function gamePanel(g) {
-  const side = (k) => ({ t: g[k].t, name: g[k].name, big: g[k].pts, under: `${whole(k === "a" ? g.p : 1 - g.p)}%` }), x = g.raw;
+  const side = (k) => ({ t: g[k].t, name: g[k].name, num: g[k].pts, p: k === "a" ? g.p : 1 - g.p, has: g[k].has }), x = g.raw;
   const f = g.pre >= 0.5 ? g.a : g.b, before = `${esc(short(f.t))} ${isNum(g.m) ? spread(g.m) : ""}, ${whole(Math.max(g.pre, 1 - g.pre))}% before the game`;
   const known = MODEL && g.state === "pre" && TEAMS[g.a.name] && TEAMS[g.b.name];
-  const strips = known ? `<div class="strips turf">${forecastStrips(g.a.t, g.b.t, predict(g.a.name, g.b.name, g.home ? "b" : "n", x.stype === 3 ? 1 : 0))}</div>` : "";
-  return `<div style="${css(trailVars(g.a.t, g.b.t, g.home))}">${duel(side("a"), side("b"), { p: g.p, home: g.home, cls: "mu" })}
+  const strips = known ? `<div class="turf" style="${css(gameVars(g.a.t, g.b.t, g.home))}">${gridiron(60 - 50 * clamp1(g.m / 14), { name: g.a.name, src: logoUrl(g.a.t) }, { name: g.b.name, src: logoUrl(g.b.t) })}</div><div class="strips turf">${forecastStrips(g.a.t, g.b.t, predict(g.a.name, g.b.name, g.home ? "b" : "n", x.stype === 3 ? 1 : 0))}</div>` : "";
+  return `<div style="${css(trailVars(g.a.t, g.b.t, g.home))}">${versus(side("a"), side("b"), { home: g.home, state: g.state })}
     <div class="line"><b>${g.state === "pre" ? favored(g.a.t, g.b.t, g.m) : g.state === "in" ? esc(g.clock) : "Final"}</b><span>${g.state !== "pre" ? before : g.home ? `at ${esc(g.b.name)}` : esc(x.city || "Neutral site")}</span></div>${strips}</div>`;
 }
 
