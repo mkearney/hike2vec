@@ -6,7 +6,7 @@ import { get, rec, TEAMS, RATINGS } from "../js/data.js";
 import { MODEL, loadModel, predict } from "../js/model.js";
 import { field, gridiron } from "../js/field.js";
 import { logoUrl, trailVars, gameVars, css } from "./colors.js";
-import { versus, pick, strip, tape, spread, worth } from "./parts.js";
+import { versus, pick, strip, tape, spread, worth, tenths } from "./parts.js";
 import { redraw, find, keep } from "./shell.js";
 
 const clamp1 = (v) => Math.max(-1, Math.min(1, v));
@@ -29,7 +29,9 @@ function listed(r, margin, x) {
   const to = isNum(x.qb_home_p) || isNum(x.qb_away_p) ? "Quarterbacks" : "Rest and travel";
   return isNum(margin) ? { ...r, margin, grp: r.grp.map(([label, v]) => [label, label === to ? v + margin - r.margin : v]) } : r;
 }
-const forecastStrips = (a, b, r) => r.grp.map(([label, v]) => drive(label === "Matchup network" ? "Matchup" : label, Math.abs(v) < 0.3 ? 0 : clamp1(v / 8), worth(a, b, v), why(label))).join("");
+// the parts as we show them: [name, points for a]
+const partsOf = (r) => { const v = tenths(r.grp.map((x) => x[1]), r.margin); return r.grp.map(([label], i) => [label, v[i]]); };
+const forecastStrips = (a, b, r) => partsOf(r).map(([label, v]) => drive(label === "Matchup network" ? "Matchup" : label, Math.abs(v) < 0.3 ? 0 : clamp1(v / 8), worth(a, b, v), why(label))).join("");
 // offense against defense on one stat, both ends of the field counted
 const ENDS = [["Scoring", "off", "def"], ["Passing", "pass_o", "pass_d"], ["Running", "rush_o", "rush_d"], ["Play success", "sr_o", "sr_d", "Share of plays that gain enough yards to stay on schedule. "]];
 function fieldStrips(a, b) {
@@ -99,6 +101,6 @@ async function viewMatchup(args, params) {
 
 // the same parts for a game in a list, on a wide screen. Ratings move after a game, so one that's over has none.
 const gameParts = (g) => (MODEL && g.state !== "post" && TEAMS[g.a.name] && TEAMS[g.b.name]
-  ? listed(predict(g.a.name, g.b.name, g.home ? "b" : "n", g.raw.stype === 3 ? 1 : 0), g.spreads[0], g.raw).grp.map(([label, v]) => [PARTS[label][0], why(label), v]) : null);
+  ? partsOf(listed(predict(g.a.name, g.b.name, g.home ? "b" : "n", g.raw.stype === 3 ? 1 : 0), g.spreads[0], g.raw)).map(([label, v]) => [PARTS[label][0], why(label), v]) : null);
 
 export { viewMatchup, gameParts };
