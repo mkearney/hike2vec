@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 
 import numpy as np
 import pandas as pd
@@ -966,6 +967,44 @@ def _players(st, key, TM) -> pd.DataFrame:
     return pd.DataFrame(out).drop(columns="post", errors="ignore")      # team pages show the regular season
 
 
+# Bowls the way they're written. The game notes put a sponsor in front of the ones with a name of their own, and some
+# notes are in capitals.
+BOWLS = ("Alamo", "Arizona", "Armed Forces", "Bahamas", "Birmingham", "Boca Raton", "Cactus", "Camellia", "Celebration", "Citrus",
+         "Cotton", "Cure", "Famous Idaho Potato", "Fenway", "Fiesta", "Fight Hunger", "First Responder", "Frisco", "Gasparilla", "Gator",
+         "Hawaii", "Heart of Dallas", "Holiday", "Humanitarian", "Independence", "LA", "Las Vegas", "Liberty", "Miami Beach", "Military",
+         "Montgomery", "Motor City", "Music City", "Myrtle Beach", "New Mexico", "New Orleans", "Orange", "Peach", "Pinstripe",
+         "Poinsettia", "Puerto Rico", "Rose", "Salute to Veterans", "San Juan", "St. Petersburg", "Sugar", "Sun", "Texas",
+         "BBVA Compass", "Chick-fil-A", "EagleBank", "GMAC", "GoDaddy", "GoDaddy.com", "LendingTree", "Papajohns.com", "TaxSlayer", "TicketCity")
+PRO_ROUND = {"Wild Card": "wild-card round", "Divisional": "divisional round", "Conference": "{conf} title game"}
+
+
+def bowl_name(note: str) -> str:
+    """A bowl without its sponsor: "R+L CARRIERS NEW ORLEANS BOWL" is the New Orleans Bowl. One that's only named for a
+    sponsor keeps that name."""
+    s = re.split(r"\W+pres(?:ented|\.) by ", re.sub("hawai['\u02bb\u2019]i", "Hawaii", note, flags=re.I), flags=re.I)[0]
+    names = "|".join(map(re.escape, BOWLS))
+    if m := re.search(rf"\b({names}) bowl\b", s, re.I) or re.search(rf"\bbowl (?:of )?({names})$", s, re.I):
+        return next(b for b in BOWLS if b.lower() == m[1].lower()) + " Bowl"
+    return re.sub("[A-Z]{2,}", lambda w: w[0].capitalize(), s)
+
+
+def season_end(rnd: str | None, note, won: bool, alive: bool, conf: str) -> str:
+    """How a team's season ended, in a few words, from its last postseason game. `alive` means it has another one to play."""
+    n = note.lower() if isinstance(note, str) else ""
+    did = "Won" if won else "Lost"
+    if rnd == "FCS Playoffs" or "ncaa division i football championship" in n:
+        if won:
+            return "In the FCS playoffs" if alive else "Won FCS title"
+        return "Lost FCS semifinal" if "semifinal" in n else "Lost FCS title game" if rnd != "FCS Playoffs" else "Lost in FCS playoffs"
+    if rnd == "CFP Championship":
+        return "Won national title" if won else "Lost national title game"
+    if rnd in ("Bowl", None):
+        return f"{did} {bowl_name(note) if n else 'bowl game'}"
+    if rnd in PRO_ROUND:
+        return f"{did} {PRO_ROUND[rnd].format(conf=conf)}"
+    return f"{did} CFP {rnd[4:].lower()}" if str(rnd).startswith("CFP ") else f"{did} {rnd}"
+
+
 def _teams(st, key, TM, rows, results, upcoming, PH, pl, sty):
     S = st["S_now"]
     G = st["G"]
@@ -992,14 +1031,8 @@ def _teams(st, key, TM, rows, results, upcoming, PH, pl, sty):
             res = None
             if len(post):
                 last = post.sort_values("date").iloc[-1]
-                won = (last["home_pts"] > last["away_pts"]) == (last["home_id"] == t)
-                rnd = last["round"]
-                if COLLEGE and rnd in ("Bowl", None) and isinstance(last.get("note"), str):
-                    rnd = last["note"].split(" Presented by")[0].split(" presented by")[0]
-                if COLLEGE and rnd == "CFP Championship":
-                    res = "Won national title" if won else "Lost CFP Championship"
-                else:
-                    res = ("Won Super Bowl" if won and rnd == "Super Bowl" else f"Lost {rnd}" if not won else f"Won {rnd}")
+                res = season_end(last["round"], last.get("note"), (last["home_pts"] > last["away_pts"]) == (last["home_id"] == t),
+                                 s == S and any(g.get("home_pts") is None for g in sched), r.get("conf") or "")
             hist.append({"season": int(s), "w": w, "l": l, "t": ti, "net": _r(float(f["pts_o"].iloc[0] - f["pts_d"].iloc[0]), 1),
                          "epa_net": _r(float(f["epa_o"].iloc[0] - f["epa_d"].iloc[0]), 3), "post": res})
         roster = sorted(pl_by.get(r["team"], []),

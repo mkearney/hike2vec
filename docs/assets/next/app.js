@@ -8,9 +8,20 @@ import { get, teams, TEAMS, pollRank, resetData } from "../js/data.js";
 import { sbTick } from "../js/scoreboard.js";
 import { loadModel, resetModel } from "../js/model.js";
 import { start } from "./shell.js";
+import { viewHome } from "./home.js";
 import { viewGames } from "./games.js";
 import { viewGame } from "./game.js";
 import { viewMatchup } from "./matchup.js";
+import { viewTeams } from "./teams.js";
+import { viewPlayoffs } from "./playoffs.js";
+import { viewPlayers } from "./players.js";
+import { viewProspects } from "./prospects.js";
+import { viewRecord } from "./record.js";
+import { viewMethod } from "./method.js";
+import { viewStyles } from "./styles.js";
+import { viewEpa } from "./epa.js";
+import { viewTeam } from "./team.js";
+import { viewPlayer } from "./player.js";
 
 async function search() {
   const [, d] = await Promise.all([teams(), get("players.json", true)]);
@@ -42,11 +53,12 @@ start({
   site: "hike2vec", round: false, themeKey: "hike2vec-theme", fresh,
   leagues: [["nfl", "NFL"], ["cfb", "College"]],
   main: [["games", "Games"], ["ratings", "Teams"], ["players", "Players"], ["matchup", "Matchups"]],
-  more: [["playoffs", "Playoffs"], ...(CFB ? [["prospects", "Prospects"]] : []), ["epa", "EPA per play"], ["record", "Track record"], ["styles", "Styles"], ["method", "Method"]],
-  section: { team: "ratings", player: "players", game: "games" },
+  more: [...(CFB ? [["prospects", "Prospects"], ["top25", "Top 25"]] : []), ["epa", "EPA per play"], ["record", "Track record"], ["styles", "Styles"], ["method", "Method"]],
+  section: { team: "ratings", playoffs: "ratings", player: "players", game: "games" },
   common: ["games", "players", "matchup", "playoffs", "epa", "record", "styles", "method"],   // both leagues have these
-  routes: { games: withTeams(viewGames), game: withTeams(viewGame), matchup: withTeams(viewMatchup) },
-  titles: { games: "Games", game: "Game", matchup: "Matchups" },
+  outside: { "/": "home" },
+  routes: { home: withTeams(viewHome), games: withTeams(viewGames), game: withTeams(viewGame), matchup: withTeams(viewMatchup), ratings: viewTeams, team: viewTeam, playoffs: viewPlayoffs, players: viewPlayers, player: viewPlayer, record: viewRecord, method: viewMethod, styles: viewStyles, epa: viewEpa, ...(CFB ? { prospects: viewProspects } : {}) },
+  titles: { home: "Football ratings and forecasts", games: "Games", game: "Game", matchup: "Matchups", ratings: "Teams", team: "Team", playoffs: "Playoffs", players: "Players", player: "Player", prospects: "Prospects", record: "Track record", method: "Method", styles: "Styles", epa: "EPA per play" },
   links: [["Simulated bets", "https://hoop2vec.net/bets/"], ["GitHub", "https://github.com/mkearney/hike2vec"]],
   search,
 }).then(() => loadModel().catch(() => {}));   // a tap on a game opens its matchup right away

@@ -23,6 +23,7 @@ from . import (epa, espn, features, grades, model, model_cards, parse, players, 
 from .config import (ARTIFACTS, COLLEGE, FIRST_SEASON, FIRST_TRAIN_SEASON, HIST, PROC, current_season, regular_weeks,
                      today)
 from .lines import apply_close, update_totals
+from .teamcolors import college_colors
 
 STATE = PROC / "state.pkl"
 FORECASTS = HIST / "forecasts.parquet"
@@ -210,6 +211,7 @@ def team_meta(G: pd.DataFrame, events: dict) -> dict:
             m["team"] = m["location"] if seen[m["location"]] == 1 else f"{m['location']} ({m['abbr']})"
             m["conf"] = cur[t]["level"]
             m["div"] = cur[t]["conf"]
+            m["color"], m["alt"] = college_colors(t, m["color"], m["alt"])
         return meta
     for m in meta.values():
         m["conf"] = playoffs.CONF.get(m["id"])

@@ -57,10 +57,10 @@ the site seeds every win/loss combination of the remaining games. A team with th
 flagged, and the flag is an input to the linear game model (`research/rest.md`).
 
 The NFL Players page has a Contracts view. Pay is a contract's average per year, from nflverse's copy of the [Over The
-Cap](https://overthecap.com) contract history. A first-round pick on a fifth-year option gets that season's pay
-instead. The Deal rating asks whether a player is playing up to his contract. Within his position group, he's ranked by
-pay and by this season's contribution: his Impact (points per game over a backup) times the share of his team's games
-he played. The score is his contribution percentile minus his pay percentile. Paid like the 5th-best quarterback and
+Cap](https://overthecap.com) contract history. A first-round pick on a fifth-year option gets that season's pay instead.
+The Deal rating asks whether a player is playing up to their contract. Within a position group, players are ranked by
+pay and by this season's contribution: Impact (points per game over a backup) times the share of the team's games they
+played. The score is the contribution percentile minus the pay percentile. Paid like the 5th-best quarterback and
 playing like the 5th-best is Fair. Five steps run from Overpaid to Bargain. Anyone with a starter's contract is rated,
 and cheaper players once they've had a regular's role. Offensive linemen, kickers, and punters have no rating, so they
 show pay only (`hike2vec/contracts.py`).
@@ -108,10 +108,10 @@ for a coin flip.
 
 ## Players
 
-Every NFL player has a win probability added (WPA) for each season since 2013: how many wins his plays and snaps were
-worth, compared with an average player at his position. Every play moves his team's chance to win. The passer, runner,
-receiver, tacklers, and kickers named on it get a set share, and the rest is split by snaps among the line or the
-defense. Games are scored as if the teams started even, the opponent's strength is taken out, and small samples are
+Every NFL player has a win probability added (WPA) for each season since 2013: how many wins their plays and snaps were
+worth, compared with an average player at the same position. Every play moves a team's chance to win. The passer,
+runner, receiver, tacklers, and kickers named on it get a set share, and the rest is split by snaps among the line or
+the defense. Games are scored as if the teams started even, the opponent's strength is taken out, and small samples are
 pulled toward average (`hike2vec/wpa.py`).
 
 One season's rates explain 4.6 percent of how an offense does in a single game the next season. That sounds small,
@@ -216,7 +216,7 @@ record is kept in hoop2vec's `bets` branch, which saves football picks too, and 
 Almost all of it comes from ESPN's public API, and live game pages read its game and scoreboard feeds straight from
 the browser: schedules, play-by-play, box scores, rosters, depth charts, injury reports, standings, Total QBR, closing
 lines, NFL drafts, and recruiting classes. When a game's play-by-play is short, ESPN's second play feed often has the
-rest. ESPN's prospect big board is a benchmark, never an input. Each recruit's ESPN page says where he signed.
+rest. ESPN's prospect big board is a benchmark, never an input. Each recruit's ESPN page says which school signed them.
 nflverse injury reports (2016 to 2025) show how often a quarterback listed Questionable actually started. nflverse
 also has the contract history, weekly rosters, and injury reports behind the NFL roster value, the snap counts behind
 WPA, and the NFL's closing lines for 2012 and 2013. The

@@ -1,13 +1,13 @@
 // Matchups: any two teams, anywhere, with what moves the forecast.
 
 import { esc, isNum, fmt, sgn, pct, ord } from "../js/util.js";
-import { CFB, href, app } from "../js/league.js";
+import { CFB, app } from "../js/league.js";
 import { get, rec, TEAMS, RATINGS } from "../js/data.js";
 import { MODEL, loadModel, predict } from "../js/model.js";
 import { field } from "../js/field.js";
 import { trailVars, css } from "./colors.js";
 import { duel, pick, strip, tape, whole, spread } from "./parts.js";
-import { redraw, find } from "./shell.js";
+import { redraw, find, keep } from "./shell.js";
 
 const clamp1 = (v) => Math.max(-1, Math.min(1, v));
 const short = (t) => t.abbr || t.team;
@@ -72,7 +72,7 @@ async function viewMatchup(args, params) {
         <section class="sec"><h2>On the field</h2><div class="strips turf">${fieldStrips(a, b)}</div></section></div>
         <section class="sec first"><h2>This season</h2>${seasonTape(a, b)}</section></div></div>`;
   };
-  const moved = () => { history.replaceState(history.state, "", `${href("matchup")}?a=${encodeURIComponent(st.a)}&b=${encodeURIComponent(st.b)}&site=${st.site}&po=${st.po}`); return "cut"; };
+  const moved = () => { keep({ ...st, po: st.po === 1 }); return "cut"; };
   // picking the other side's team trades places
   const team = (k) => (n) => {
     if (st[k === "a" ? "b" : "a"] === n) { [st.a, st.b] = [st.b, st.a]; if (st.site !== "n") st.site = st.site === "a" ? "b" : "a"; } else st[k] = n;

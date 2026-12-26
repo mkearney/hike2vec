@@ -1,6 +1,6 @@
 // Games: the week-by-week board of forecasts and results.
 
-import { $, $$, esc, isNum, fmt, sgn, pct, ord, slugify, art, dateFmt, timeFmt, dayKey,
+import { $, $$, esc, isNum, fmt, pct, ord, slugify, art, dateFmt, timeFmt, dayKey,
   boardDay, onLeave } from "./util.js";
 import { app, CFB, href } from "./league.js";
 import { logo, tcPair } from "./colors.js";
