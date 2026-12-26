@@ -7,7 +7,7 @@ import { qName, liveModel } from "../js/live.js";
 import { SB, boardWP, sbTick } from "../js/scoreboard.js";
 import { loadModel } from "../js/model.js";
 import { board } from "./board.js";
-import { pick, spread, whole } from "./parts.js";
+import { pick, spread, signed, whole } from "./parts.js";
 import { wide } from "./shell.js";
 import { gamePanel } from "./matchup.js";
 
@@ -40,15 +40,14 @@ function toGame(x) {
   const g = { id: String(x.id), start: x.date, state, home: x.neutral ? "" : "b", raw: x, p: 1 - (isNum(w) ? w : x.p_home), pre: 1 - x.p_home, m: isNum(x.margin) ? -x.margin : null, tag: tagOf(x, state, sb) };
   const side = (k) => {
     const pts = done ? x[`${k}_pts`] : state === "pre" ? x[`pts_${k}`] : sb[k].score;
-    return { t: TEAMS[x[k]] || { team: x[k], rank: 999 }, name: x[k], rank: pollRank(x[k]), note: esc(lastName(x[`qb_${k}`])), pts: isNum(pts) ? Math.round(pts) : "",
+    return { t: TEAMS[x[k]] || { team: x[k], rank: 999 }, name: x[k], rank: pollRank(x[k]), note: state === "post" ? "" : esc(lastName(x[`qb_${k}`])), pts: isNum(pts) ? Math.round(pts) : "",
       has: state === "in" && !between(sb) && !!sb.sit && sb.sit.poss === sb[k].id };
   };
   g.a = side("away"); g.b = side("home");
   if (state === "post") g.won = g.a.pts > g.b.pts ? "a" : g.b.pts > g.a.pts ? "b" : "";
   if (state === "in") g.clock = clockOf(sb);
-  // our spread and the betting line, each beside the team it favors. A live game's clock sits where they were.
-  const fav = g.pre >= 0.5 ? "a" : "b", lined = x.line > 0 ? "a" : "b";   // the line is the home team's: −3 means it gives three points
-  for (const k of ["a", "b"]) g[k].cells = [g[k].pts, ...(state === "in" ? [`<span class="clock">${k === "a" ? esc(g.clock) : ""}</span>`] : [fav === k ? spread(g.m) : "", isNum(x.line) && lined === k ? spread(x.line) : ""])];
+  // our spread and the betting line, both from our favorite's side. The line is the home team's: −3 means it gives three points.
+  g.spreads = [isNum(g.m) ? spread(g.m) : "", isNum(x.line) ? signed(g.pre >= 0.5 ? -x.line : x.line) : ""];
   g.href = state !== "pre" && liveOK(x) ? href("game", g.id) : TEAMS[x.away] && TEAMS[x.home] ? labHref(x.away, x.home, x.neutral ? "n" : "b", x.stype === 3) : "";
   return g;
 }
