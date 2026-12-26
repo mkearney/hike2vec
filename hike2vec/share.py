@@ -25,6 +25,7 @@ from pathlib import Path
 
 from zoneinfo import ZoneInfo
 
+from . import cards
 from .brand import BRAND
 from .config import ROOT, SITE_ROOT
 
@@ -294,7 +295,8 @@ def _encode(img) -> bytes:
     from PIL import Image
     tall = Image.new("RGB", (W, H + LOGO_H), C["bg"])
     tall.paste(img.convert("RGB"), (0, 0))
-    ball = tall.crop((M + LOGO_H // 4, LOGO_Y, M + LOGO_H // 4 + LOGO_H, LOGO_Y + LOGO_H))   # between the brackets
+    x, y = cards.LOGO if NEW_LOOK else (M, LOGO_Y)
+    ball = tall.crop((x + LOGO_H // 4, y, x + LOGO_H // 4 + LOGO_H, y + LOGO_H))   # between the brackets
     for i in range(6):
         tall.paste(ball, (i * LOGO_H, H))
     buf = io.BytesIO()
@@ -480,6 +482,41 @@ def _spark(d, pts: list, box: tuple, col: str, title: str, span: str, fmt, inver
                fill=C["text"] if side == "r" else C["text3"], anchor=side + ("s" if up else "t"))
 
 
+# ------------------------------------------------------------------ the new look's pictures
+# cards.py draws these from the same numbers. They're off until the new look is on for everyone. To see them now, build
+# with NEW_LOOK=1.
+NEW_LOOK = os.environ.get("NEW_LOOK") == "1"
+
+
+def league_card(league: str, S: dict):
+    fav = S.get("fav")
+    lead = fav or S["top"][0]
+    return cards.league(_brand_layer(LOGO_H), _logo, name=NAMES[league], at=f"Updated {S['at']}", lead=lead,
+                        label="Title favorite" if fav else "No. 1 today", top=S["top"],
+                        number=_pct_big(fav["p"]) if fav else cards.signed(lead.get("power")), cap="" if fav else "Power")
+
+
+def home_card(S: dict):
+    return cards.home(_brand_layer(LOGO_H), _logo, title=("Football ratings", "and forecasts"), at=f"Updated {S['home']['at']}",
+                      leagues=[(name, S[lg]["top"][0]) for lg, name in (("nfl", "NFL"), ("cfb", "College")) if S[lg].get("top")])
+
+
+def team_card(league: str, t: dict, ctx: dict):
+    """A team's picture, with the words and numbers at the top of its page."""
+    rec = "–".join(str(x) for x in (t.get("w", 0), t.get("l", 0), *([t["t"]] if t.get("t") else [])))
+    city = (t.get("name") or "").replace(t["team"], "").strip() if league == "nfl" else ""
+    where = [city, f"No. {t['rank_cfp']}" if t.get("rank_cfp") else "", rec, t.get("div")]
+    place = lambda k: cards.ordinal(int(ctx[k][t["slug"]].split()[0][1:])) if t["slug"] in ctx[k] else ""  # noqa: E731
+    stats = [("Offense", cards.tenth(t.get("off")), place("off_rank")), ("Defense", cards.tenth(t.get("def")), place("def_rank"))]
+    if t.get("p_playoffs") is not None:
+        stats.append(("Playoffs" if league == "nfl" else "Playoff", _pct_big(t["p_playoffs"]),
+                      f"{t['proj_w']:.0f} wins" if t.get("proj_w") is not None else ""))
+    pts = ctx["history"].get(t["team"]) or []
+    line = {"title": "Power by week", "points": pts, "last": cards.signed(pts[-1][1])} if len(pts) >= 3 else None
+    return cards.team(_brand_layer(LOGO_H), _logo, t, name=t["team"], sub=", ".join(x for x in where if x), what=NAMES[league],
+                      at=f"Updated {ctx['at']}", cap=f"Power, {cards.ordinal(t['rank'])} of {ctx['n']}", stats=stats, line=line)
+
+
 def _ranks(teams: list, key: str, high_first: bool) -> dict:
     have = [t for t in teams if t.get(key) is not None and t.get("slug")]
     order = sorted(have, key=lambda t: t[key], reverse=high_first)
@@ -503,7 +540,7 @@ def render_teams(league: str) -> dict[str, str]:
     with ThreadPoolExecutor(max(1, (os.cpu_count() or 2) - 1)) as ex:
         for t in teams:
             try:
-                jobs[t["slug"]] = ex.submit(_encode, render_team(league, t, ctx))
+                jobs[t["slug"]] = ex.submit(_encode, (team_card if NEW_LOOK else render_team)(league, t, ctx))
             except Exception as e:  # one odd team shouldn't cost the rest their cards
                 print(f"  team card {league}/{t['slug']}: {e!r}")
     out = {}
@@ -523,8 +560,8 @@ def build() -> dict:
         fetch_logos(t.get("logo") for lg in LEAGUES for t in S[lg].get("top", []) + [S[lg].get("fav") or {}])
         for lg in LEAGUES:
             if S[lg].get("top"):
-                S[lg]["v"] = render_league(lg, S[lg], SITE_ROOT / lg / "share.png")
-        S["home"]["v"] = render_home(S, SITE_ROOT / "share.png")
+                S[lg]["v"] = _save(league_card(lg, S[lg]), SITE_ROOT / lg / "share.png") if NEW_LOOK else render_league(lg, S[lg], SITE_ROOT / lg / "share.png")
+        S["home"]["v"] = _save(home_card(S), SITE_ROOT / "share.png") if NEW_LOOK else render_home(S, SITE_ROOT / "share.png")
     except Exception as e:  # missing Pillow or fonts: keep the text metadata, skip the images
         print(f"  share images skipped: {e!r}")
     return S

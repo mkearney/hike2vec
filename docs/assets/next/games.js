@@ -61,6 +61,14 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ conf: S.co
 const kickoff = (iso) => { const d = new Date(iso), far = d - Date.now() > 6 * 864e5; return isNaN(d) ? "Time not set" : `${inTZ(d, far ? { weekday: "short", month: "short", day: "numeric" } : { weekday: "short" }, "toLocaleDateString")} ${inTZ(d, { hour: "numeric", minute: "2-digit" })}`; };
 const at = (x) => { const t = Date.parse(x.date); return isNaN(t) ? Infinity : t; };
 const short = (x) => esc(x.t.abbr || x.name);
+const COLUMNS = ["Proj", "Model", "Line", "Win %"];
+// under the best game: the clock or the start, then our forecast and the betting line
+function line(g) {
+  const f = g.m > 0 ? g.a : g.b, bet = g.raw.line;
+  if (g.state === "in") return [esc(g.clock), `${short(g.pre >= 0.5 ? g.a : g.b)} ${whole(Math.max(g.pre, 1 - g.pre))}% at kickoff`];
+  return [`${inTZ(new Date(g.start), { weekday: "short" }, "toLocaleDateString")} ${timeFmt(g.start)}`,
+    `${Math.abs(g.m) < 0.05 ? "Even" : `${short(f)} ${spread(g.m)}`}${isNum(bet) ? `, line ${(bet > 0) === (g.m > 0) || !bet ? "" : `${short(bet > 0 ? g.a : g.b)} `}${spread(bet)}` : ""}`];
+}
 
 async function viewGames() {
   const [d] = await Promise.all([get("games.json"), liveModel(), wide.matches ? loadModel().catch(() => {}) : null]);
@@ -77,9 +85,7 @@ async function viewGames() {
     const games = all.filter(keep).map(toGame).sort((x, y) => at(x.raw) - at(y.raw) || x.a.t.rank + x.b.t.rank - y.a.t.rank - y.b.t.rank);
     return {
       title: "Games", periods: weeks.map((w) => ({ key: w, label: w.replace(" and playoff", ""), games: w === S.week ? games : [] })), cur: S.week, pick: (v) => { S.week = v; },
-      columns: ["Proj", "Model", "Line", "Win %"], group: (g) => kickoff(g.start),
-      line: (g) => { const f = g.m > 0 ? g.a : g.b, line = g.raw.line; return g.state === "in" ? [esc(g.clock), `${short(g.pre >= 0.5 ? g.a : g.b)} ${whole(Math.max(g.pre, 1 - g.pre))}% at kickoff`]
-        : [`${inTZ(new Date(g.start), { weekday: "short" }, "toLocaleDateString")} ${timeFmt(g.start)}`, `${Math.abs(g.m) < 0.05 ? "Even" : `${short(f)} ${spread(g.m)}`}${isNum(line) ? `, line ${(line > 0) === (g.m > 0) || !line ? "" : `${short(line > 0 ? g.a : g.b)} `}${spread(line)}` : ""}`]; },
+      columns: COLUMNS, group: (g) => kickoff(g.start), line,
       filters: CFB ? pick("show", [["1", "Ranked teams"], ["0", "All games"]], S.ranked ? "1" : "0", "Which games")
         + pick("conf", [["", "All of college"], ["FBS", "FBS"], ["FCS", "FCS"], { label: "FBS conferences", opts: confs("FBS") }, { label: "FCS conferences", opts: confs("FCS") }], S.conf, "Level or conference") : "",
       // a conference or the FCS means all its games: the polls only rank FBS teams
@@ -96,4 +102,4 @@ async function viewGames() {
   return page;
 }
 
-export { viewGames, toGame, kickoff, lastName };
+export { viewGames, toGame, COLUMNS, line, kickoff, lastName };
