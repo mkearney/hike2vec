@@ -5,11 +5,10 @@ import { app, CFB, LG, href } from "./league.js";
 import { logo, tcPair } from "./colors.js";
 import { showTip, hideTip } from "./tooltip.js";
 import { get, wxText, LAB_ICON, labHref } from "./data.js";
-import { FEED, LIVE, liveModel, toCap, cleanText, readGame, liveStats } from "./live.js";
+import { FEED, LIVE, liveModel, qName, toCap, cleanText, readGame, liveStats } from "./live.js";
 
 // ---------------------------------------------------------------- page pieces
 const dpct = (d) => (!isNum(d) ? "" : Math.abs(d) < 0.005 ? "0%" : `${d > 0 ? "+" : "−"}${Math.round(Math.abs(d) * 100)}%`);
-const qName = (q) => (q >= 5 ? (q === 5 ? "OT" : `${q - 4}OT`) : ord(q));
 const playDD = (p) => (p.valid ? `${ord(p.s.down)} & ${p.s.togo >= p.s.yl ? "Goal" : p.s.togo}` : "");
 const sideCls = (G, id) => (id === G.home.id ? "h" : "a");
 function statusLine(G) {
@@ -306,4 +305,4 @@ async function viewGame(id) {
   onLeave(() => { alive = false; if (ro) ro.disconnect(); clearTimeout(timer); clearInterval(ticker); document.removeEventListener("visibilitychange", onVis); });
 }
 
-export { qName, FOOTBALL, viewGame };
+export { FOOTBALL, viewGame };
