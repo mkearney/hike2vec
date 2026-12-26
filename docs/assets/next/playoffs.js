@@ -43,7 +43,7 @@ function rounds(d, all) {
   }).join("");
 }
 // the seeds as they stand
-const seeds = (names, note, from = 1) => `<ol class="seeds" start="${from}">${names.map((n, i) => { const t = TEAMS[n] || { team: n }; return `<li><i>${i + from}</i><a class="who" href="${href("team", t.slug)}">${logo(t)}<span class="nm">${esc(n)}</span></a><small>${rec(t).replaceAll("-", "–")}${note(i + from)}</small></li>`; }).join("")}</ol>`;
+const seeds = (names, note, from = 1) => `<ol class="seeds" start="${from}">${names.map((n, i) => { const t = TEAMS[n] || { team: n }; return `<li><i>${i + from}</i><a class="who" href="${href("team", t.slug)}">${logo(t)}<span class="nm" data-abbr="${esc(t.abbr || "")}">${esc(n)}</span></a><small>${rec(t).replaceAll("-", "–")}${note(i + from)}</small></li>`; }).join("")}</ol>`;
 const field = (d) => (CFB ? `<div class="pair">${[0, 6].map((k) => seeds(d.today.slice(k, k + 6), (s) => (s < 5 ? ", bye" : ""), k + 1)).join("")}</div>`
   : `<div class="pair">${Object.entries(d.today).map(([c, names]) => `<div><h3>${esc(c)}</h3>${seeds(names, (s) => (s === 1 ? ", bye" : ""))}</div>`).join("")}</div>`);
 const method = (d) => fold("How the playoff odds work", CFB ? `<p>We play out the rest of the FBS season ${d.n_sims.toLocaleString()} times with the game model, conference title games included. Each simulated season also nudges every team’s strength by a random amount, sized by how unsure the ratings are.</p>
