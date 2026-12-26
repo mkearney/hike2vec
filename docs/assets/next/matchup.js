@@ -6,7 +6,7 @@ import { get, rec, TEAMS, RATINGS } from "../js/data.js";
 import { MODEL, loadModel, predict } from "../js/model.js";
 import { field, gridiron } from "../js/field.js";
 import { logoUrl, trailVars, gameVars, css } from "./colors.js";
-import { versus, pick, strip, tape, spread, panelTop } from "./parts.js";
+import { versus, pick, strip, tape, spread, worth } from "./parts.js";
 import { redraw, find, keep } from "./shell.js";
 
 const clamp1 = (v) => Math.max(-1, Math.min(1, v));
@@ -17,11 +17,19 @@ const favored = (a, b, m) => (Math.abs(m) < 0.05 ? "Even" : `${esc(short(m > 0 ?
 // Each row is a field with a goalpost at both ends. The ball sits nearer the team the row favors, whose name is at the end
 // of the line, with how many points the part is worth when it's a part of the forecast.
 const drive = (label, f, who, tip) => strip(label, field(60, 60 - f * 46, f > 0.04 ? "a" : f < -0.04 ? "b" : ""), who, tip);
-const worth = (a, b, v) => (Math.abs(v) < 0.05 ? "Even" : `${esc(short(v > 0 ? a : b))} +${fmt(Math.abs(v))}`);
-const WHY = { "Team strength": "Ratings from every game this season",
-  Quarterbacks: CFB ? "How good each starter is, and how unproven" : "", Experience: "Past seasons’ yards from players who have played this season", "Matchup network": "How the neural network’s read of these two teams moves the line" };
-const forecastStrips = (a, b, r) => r.grp.map(([label, v]) => drive(label === "Matchup network" ? "Matchup" : label, Math.abs(v) < 0.3 ? 0 : clamp1(v / 8), worth(a, b, v),
-  WHY[label] ? `${WHY[label]}, in points.` : "Points the part is worth in our forecast.")).join("");
+// each part of the forecast: a shorter name for it, and what it is
+const PARTS = { "Team strength": ["Strength", "Ratings from every game this season"], Quarterbacks: ["QBs", CFB ? "How good each starter is, and how unproven" : "How good each starter is"],
+  "Rest and travel": ["Rest, travel", CFB ? "Days off, travel, and the weather" : "Days off, travel, and teams that might rest their starters"], "Home field": ["Home", "Playing at home"], "Recruiting talent": ["Talent", "How highly the players were rated as recruits"],
+  Experience: ["Experience", "Past seasons’ yards from players who have played this season"], "Roster value": ["Roster", "What a team pays its best-paid healthy players, quarterbacks aside"], "Matchup network": ["Matchup", "How the neural network’s read of these two teams moves the line"] };
+const why = (label) => `${PARTS[label][1]}, in points.`;
+// The model here makes both teams' weeks the same: no extra days off, no bad weather, and starters who are sure to play. The
+// forecast of a game on the schedule (x) knows better, so what it has on top of this one goes to the part it's about, and
+// the parts add up to the spread we list.
+function listed(r, margin, x) {
+  const to = isNum(x.qb_home_p) || isNum(x.qb_away_p) ? "Quarterbacks" : "Rest and travel";
+  return isNum(margin) ? { ...r, margin, grp: r.grp.map(([label, v]) => [label, label === to ? v + margin - r.margin : v]) } : r;
+}
+const forecastStrips = (a, b, r) => r.grp.map(([label, v]) => drive(label === "Matchup network" ? "Matchup" : label, Math.abs(v) < 0.3 ? 0 : clamp1(v / 8), worth(a, b, v), why(label))).join("");
 // offense against defense on one stat, both ends of the field counted
 const ENDS = [["Scoring", "off", "def"], ["Passing", "pass_o", "pass_d"], ["Running", "rush_o", "rush_d"], ["Play success", "sr_o", "sr_d", "Share of plays that gain enough yards to stay on schedule. "]];
 function fieldStrips(a, b) {
@@ -53,7 +61,8 @@ const onSchedule = (games, st) => (games ? games.upcoming : []).find((x) => (x.s
   && ((x.away === st.a && x.home === st.b && st.site === (x.neutral ? "n" : "b")) || (x.home === st.a && x.away === st.b && st.site === (x.neutral ? "n" : "a"))));
 function forecast(st, games) {
   const r = predict(st.a, st.b, st.site, st.po), x = onSchedule(games, st), s = x && x.home === st.a ? "home" : "away", o = s === "home" ? "away" : "home";
-  return x ? { ...r, p: s === "home" ? x.p_home : 1 - x.p_home, mu: s === "home" ? x.margin : -x.margin, ptsA: x[`pts_${s}`], ptsB: x[`pts_${o}`] } : { ...r, mu: r.margin, ptsA: (r.total + r.margin) / 2, ptsB: (r.total - r.margin) / 2 };
+  const mu = x && (s === "home" ? x.margin : -x.margin);
+  return x ? { ...listed(r, mu, x), p: s === "home" ? x.p_home : 1 - x.p_home, mu, ptsA: x[`pts_${s}`], ptsB: x[`pts_${o}`] } : { ...r, mu: r.margin, ptsA: (r.total + r.margin) / 2, ptsB: (r.total - r.margin) / 2 };
 }
 
 async function viewMatchup(args, params) {
@@ -88,12 +97,8 @@ async function viewMatchup(args, params) {
   return page;
 }
 
-// ---------------------------------------------------------------- the panel beside the list of games on a wide screen
-// What the game's row has no room for: where our spread comes from, and once it's on, what the spread was
-function gamePanel(g) {
-  const known = MODEL && TEAMS[g.a.name] && TEAMS[g.b.name];
-  return panelTop(g) + (known ? `<div style="${css(trailVars(g.a.t, g.b.t, g.home))}"><div class="turf" style="${css(gameVars(g.a.t, g.b.t, g.home))}">${gridiron(60 - 50 * clamp1(g.m / 14), { name: g.a.name, src: logoUrl(g.a.t) }, { name: g.b.name, src: logoUrl(g.b.t) })}</div>
-    <div class="strips turf">${forecastStrips(g.a.t, g.b.t, predict(g.a.name, g.b.name, g.home ? "b" : "n", g.raw.stype === 3 ? 1 : 0))}</div></div>` : "");
-}
+// the same parts for a game in a list, on a wide screen. Ratings move after a game, so one that's over has none.
+const gameParts = (g) => (MODEL && g.state !== "post" && TEAMS[g.a.name] && TEAMS[g.b.name]
+  ? listed(predict(g.a.name, g.b.name, g.home ? "b" : "n", g.raw.stype === 3 ? 1 : 0), g.spreads[0], g.raw).grp.map(([label, v]) => [PARTS[label][0], why(label), v]) : null);
 
-export { viewMatchup, gamePanel };
+export { viewMatchup, gameParts };

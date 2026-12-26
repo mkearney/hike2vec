@@ -46,7 +46,7 @@ const TABS = {
 // Contracts (NFL): what the player makes, and Impact this season ranked against pay
 const pay = n("apy", "Per year", "Average salary a year over the whole contract.", 1), years = n("yrs", "Years", "Seasons left on the contract, counting this one.");
 pay.show = (p) => money(p.apy);
-const DEAL = col("k_score", "Deal", 0, 1, "Impact this season ranked against pay, among players at the same position. Paid like the 5th best and playing like the 5th best is Fair.", { show: (p) => deal(p.k_score)[1].replace(" deal", ""), mid: 14 });
+const DEAL = col("k_score", "Deal", 0, 1, "Impact this season ranked against pay, among players at the same position. Paid like the 5th best and playing like the 5th best is Fair.", { show: (p) => deal(p.k_score)[1].replace(" deal", "") });
 const contract = (T) => { const lead = T.cols.find((c) => c.k === T.main); return T.main.endsWith("_imp") ? { main: "k_score", cols: [pay, years, DEAL, n("pay_rk", "Pay rank", "Where the salary ranks at the position.", -1), n("imp_rk", "Play rank", "Where this season’s Impact ranks at the position.", -1), lead, ...wpa] } : { main: "apy", cols: [years, lead, pay] }; };
 const tabOf = (pos) => Object.keys(TABS).find((k) => TABS[k].pos.includes(pos));
 // enough plays for a steady number, in the regular season or the playoffs

@@ -6,7 +6,7 @@ import { get, wxText, TEAMS, labHref } from "../js/data.js";
 import { FEED, LIVE, liveModel, qName, toCap, cleanText, readGame, liveStats } from "../js/live.js";
 import { logo, logoUrl, gameVars, css } from "./colors.js";
 import { gridiron } from "../js/field.js";
-import { say, slab, spread } from "./parts.js";
+import { say, spread } from "./parts.js";
 import { gamePage } from "./gamepage.js";
 
 // What happened on a play. The stats crews write for each other, so this drops what a fan can't use (formations, jersey
@@ -81,9 +81,9 @@ const ROLES = [["db", "dropback"], ["ru", "run"], ["tg", "target"]];
 function players(G) {
   const all = stats(G).players.filter((p) => p.db + p.ru + p.tg >= 3).sort((a, b) => b.epa - a.epa), xs = all.length > 10 ? [...all.slice(0, 7), ...all.slice(-3)] : all;   // the best, then the worst
   if (!xs.length) return "";
-  const role = (p) => ROLES.filter(([k]) => p[k]).sort((a, b) => p[b[0]] - p[a[0]]).map(([k, l]) => `${p[k]} ${l}${p[k] === 1 ? "" : "s"}`).join(", "), top = Math.max(xs[0].epa, 1);
-  return `<table class="tbl plain box"><thead><tr><th class="l"><span class="sr">Player</span></th><th class="on"${say(`${E} on the player’s dropbacks, runs, and targets. A completion counts for the passer and the receiver.`)}><span>EPA</span></th></tr></thead><tbody>${xs.map((p, i) => `<tr class="${p.team === G.home.id ? "for-b" : "for-a"}">
-    <td class="l"><span class="who">${logo(G.T[p.team])}<span class="nm">${esc(p.name)}</span><small>${role(p)}</small></span></td><td class="sl">${slab(sgn(Math.round(10 * p.epa) / 10, 1), p.epa / top, p.epa > 0.05 ? "" : "off")}</td></tr>`).join("")}</tbody></table>`;
+  const role = (p) => ROLES.filter(([k]) => p[k]).sort((a, b) => p[b[0]] - p[a[0]]).map(([k, l]) => `${p[k]} ${l}${p[k] === 1 ? "" : "s"}`).join(", ");
+  return `<table class="tbl plain box"><thead><tr><th class="l"><span class="sr">Player</span></th><th class="on"${say(`${E} on the player’s dropbacks, runs, and targets. A completion counts for the passer and the receiver.`)}><span>EPA</span></th></tr></thead><tbody>${xs.map((p) => `<tr>
+    <td class="l"><span class="who">${logo(G.T[p.team])}<span class="id"><span class="nm">${esc(p.name)}</span><small>${role(p)}</small></span></span></td><td class="main">${sgn(Math.round(10 * p.epa) / 10, 1)}</td></tr>`).join("")}</tbody></table>`;
 }
 
 // ---------------------------------------------------------------- every drive, newest first
@@ -92,7 +92,7 @@ function folds(G) {
   return G.drives.map((d) => {
     const t = G.T[d.team], own = (v) => (isNum(v) && t ? (t.side === "home" ? v : -v) : null), rated = d.plays.filter((p) => p.kind !== "other" && isNum(p.dwp)), going = d === now && !d.result;   // the feed names the result as soon as a drive ends
     return { key: `d${d.id}`, title: going ? "In progress" : d.result || "Drive", sub: [d.desc.replace(/-(?=\d)/g, "−"), d.q ? `${qName(d.q)} ${d.clk || ""}` : ""].filter(Boolean).join(", "), team: d.team, d: rated.length ? own(rated.reduce((s, p) => s + p.dwp, 0)) : null, now: going,
-      rows: () => d.plays.map((p) => ({ clk: p.clk || "", text: told(p), note: p.kind !== "other" && p.valid ? downs(p.s) : "", quiet: p.kind === "other", score: isNum(p.epa) ? sgn(p.epa, 1) : "", scored: p.hs1 !== p.hs0 || p.as1 !== p.as0, d: own(p.dwp), big: isNum(p.dwp) && Math.abs(p.dwp) >= 0.08, helped: p.dwp > 0 ? "b" : "a" })) };
+      rows: () => d.plays.map((p) => ({ clk: p.clk || "", text: told(p), note: p.kind !== "other" && p.valid ? downs(p.s) : "", quiet: p.kind === "other", score: isNum(p.epa) ? sgn(p.epa, 1) : "", scored: p.hs1 !== p.hs0 || p.as1 !== p.as0, d: own(p.dwp), big: isNum(p.dwp) && Math.abs(p.dwp) >= 0.08 })) };
   }).reverse();
 }
 

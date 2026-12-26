@@ -9,7 +9,7 @@ import { pick, gameList, fold } from "./parts.js";
 import { keep, roomy } from "./shell.js";
 import { teamTabs, teamRow, confPick, confAsked, inPick, forAddress } from "./teams.js";
 import { col, table, settle, sortBy, opened } from "./table.js";
-import { toGame, COLUMNS } from "./games.js";
+import { toGame, SPREADS } from "./games.js";
 
 // ---------------------------------------------------------------- the columns
 const p = (k, label, tip) => col(k, label, "%", 1, `Chance ${tip}.`);
@@ -39,7 +39,7 @@ function rounds(d, all) {
   return [...new Set(found.map((x) => x.round))].reverse().map((r) => {
     const gs = found.filter((x) => x.round === r).map((x) => { const g = toGame(x.g); return { ...g, tag: g.tag.replace(/^CFP .*?( at the |Game)(, )?/, "") }; });
     const lists = PART.map(([state, word]) => [word, gs.filter((g) => g.state === state)]).filter(([, xs]) => xs.length);
-    return gameList(COLUMNS, lists.map(([word, xs]) => [`${esc(plain(r))}${lists.length > 1 ? ` <small>${word}</small>` : ""}`, xs]));
+    return gameList(SPREADS, lists.map(([word, xs]) => [`${esc(plain(r))}${lists.length > 1 ? ` <small>${word}</small>` : ""}`, xs]));
   }).join("");
 }
 // the seeds as they stand

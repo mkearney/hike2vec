@@ -10,7 +10,7 @@ import { teamVars, css, TRAIL, LINE } from "./colors.js";
 import { ICON, lead, gameList, strip, words, sheet } from "./parts.js";
 import { facts, injuries, schedule, season, slate } from "./profile.js";
 import { peers } from "./teams.js";
-import { toGame, COLUMNS, kickoff, lastName } from "./games.js";
+import { toGame, SPREADS, kickoff, lastName } from "./games.js";
 import { playerHref } from "./player.js";
 import { redraw, keep } from "./shell.js";
 import { col, table, settle, sortBy, opened, step } from "./table.js";
@@ -95,7 +95,7 @@ async function viewTeam([slug], params) {
     return `<div class="open"><div>${lead(t, { name, sub: esc([CFB ? (pollRank(name) ? `No. ${pollRank(name)}` : "") : t.name.replace(name, "").trim(), rec(t).replaceAll("-", "–"), `${t.div}${t.conf === "FCS" ? " (FCS)" : ""}`].filter(Boolean).join(", ")), num: sgn(t.power), cap: `Power, ${ord(t.rank)} of ${RATINGS.teams.length}${by ? `, ${by > 0 ? "up" : "down"} ${Math.abs(by)} this week` : ""}` })}
         ${about}</div>
       <div><div class="slate" style="${css(teamVars(t, TRAIL))}"></div>
-        ${g ? `<section class="sec"><div class="hd"><h2>${g.state === "in" ? "On now" : g.state === "post" ? "Just over" : "Next"}</h2><a href="${href("matchup")}?a=${encodeURIComponent(name)}">Other matchups ${ICON.right}</a></div>${gameList(COLUMNS, [[kickoff(g.start), [g]]])}</section>` : ""}${injuries(hurting, CFB ? "Availability" : "Injuries")}</div></div>
+        ${g ? `<section class="sec"><div class="hd"><h2>${g.state === "in" ? "On now" : g.state === "post" ? "Just over" : "Next"}</h2><a href="${href("matchup")}?a=${encodeURIComponent(name)}">Other matchups ${ICON.right}</a></div>${gameList(SPREADS, [[kickoff(g.start), [g]]])}</section>` : ""}${injuries(hurting, CFB ? "Availability" : "Injuries")}</div></div>
       <div class="both">${end(t, "o", all)}${end(t, "d", all)}</div>
       <section class="sec"><div class="hd"><h2>Players</h2>${words("side", [["", "Offense"], ["d", "Defense"]], S.side)}</div>
         ${table({ id: `players${S.side}`, rows, cols: V.cols, main: "imp", state: S, least: 142, first: `<b>${rows.length} players</b>`, who: (p) => ({ id: p.id, href: playerHref(p), team: t, bare: true, name: p.name }), empty: `<p class="none">Nobody has enough plays yet.</p>` })}
