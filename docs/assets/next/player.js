@@ -1,6 +1,6 @@
 // A player's own page: Impact on the team's colors, where the player ranks at the position, the contract, and every season.
 
-import { esc, isNum, fmt, sgn, ord, slugify, pctRank } from "../js/util.js";
+import { esc, isNum, fmt, sgn, ord, slugify } from "../js/util.js";
 import { CFB, href } from "../js/league.js";
 import { get, teams, TEAMS } from "../js/data.js";
 import { money, deal } from "../js/contracts.js";
@@ -59,7 +59,11 @@ async function viewPlayer([slug, id], params) {
 
   // who the player is ranked against: everyone with enough plays at the position, and in college at the same level
   const level = (x) => (CFB ? (TEAMS[x.team] || {}).conf : ""), pool = every.players.filter((x) => T.pos.includes(x.pos) && enough(T, x) && level(x) === level(now)), ranked = pool.includes(now), who = `${CFB ? `${level(now)} ` : ""}${noun}`;
-  const place = (k, up = 1) => { const xs = pool.map((x) => x[k]).filter(isNum); return { at: 1 + xs.filter((v) => up * (v - now[k]) > 0).length, n: xs.length, p: pctRank(xs, now[k]) }; };
+  // The data leaves out a count of nothing (a lineman without a sack), and a rate for a player who never had the play.
+  const place = (k, up = 1) => {
+    const none = /_(imp|val|pp|epa)$|^wpa$/.test(k) ? null : 0, xs = pool.map((x) => x[k] ?? none).filter(isNum), at = 1 + xs.filter((v) => up * (v - now[k]) > 0).length;
+    return { at, n: xs.length, p: xs.length > 1 ? 1 - (at - 1) / (xs.length - 1) : 1 };   // p: how far up the list that is
+  };
   // A role with a handful of career plays (a running back's trick-play pass) doesn't count, unless it's all a skill player
   // has. A lineman's or defender's stray carry never does when there's a WPA to show instead.
   const rows = [...p.career, ...(p.post || [])], sum = (k) => (p.total && p.total[k]) || p.career.reduce((a, r) => a + (r[k] || 0), 0), skill = ["QB", "RB", "FB", "WR", "TE"].includes(p.pos) || !rows.some((r) => isNum(r.wpa));
@@ -75,10 +79,10 @@ async function viewPlayer([slug, id], params) {
   const byKey = (k) => T.cols.find((c) => c.k === k), at = (c) => (ranked && c.up > 0 ? ord(place(c.k).at) : ""), of = (made, tried) => `${now[made] || 0}/${now[tried] || 0}`;
   const kicks = [now.fga && ["Field goals", of("fgm", "fga"), at(byKey("fgm")), "Made and attempted, and the rank in field goals made."], now.xpa && ["Extra points", of("xpm", "xpa"), at(byKey("xpm")), "Made and attempted, and the rank in extra points made."]];
   const four = [...(tab === "K" ? kicks.filter(Boolean) : plain.map(byKey).filter((c) => c && isNum(now[c.k])).map((c) => [c.label, textOf(c, now), at(c), c.tip])), ...(now.g ? [["Games", now.g, "", "Games played."]] : [])];
-  const row = (k, name, text, tip, up = 1) => { const x = place(k, up); return strip(name, field(10, 11 + 98 * Math.min(1, up > 0 ? x.p : 1 - x.p), "one"), ord(x.at), tip, text); };
+  const row = (k, name, text, tip, up = 1) => { const x = place(k, up); return strip(name, field(10, 11 + 98 * x.p, "one"), ord(x.at), tip, text); };
   const ranks = () => {
     const cs = T.cols.filter((c) => c.up && !plain.includes(c.k) && isNum(now[c.k]) && !(from === now && c.k === main)), lead = [T.main, "wpa"].map((k) => cs.find((c) => c.k === k)).filter((c, i, xs) => c && xs.indexOf(c) === i);
-    const other = roles.filter((k) => `${k}_imp` !== T.main && isNum(now[`${k}_imp`])).map((k) => row(`${k}_imp`, `${ROLE[k][0]} impact`, sgn(now[`${k}_imp`], 2), `Points a game over a typical backup, from ${ROLE[k][1].toLowerCase()} alone.`));
+    const other = roles.filter((k) => `${k}_imp` !== T.main && Math.abs(now[`${k}_imp`]) >= 0.005).map((k) => row(`${k}_imp`, `${ROLE[k][0]} impact`, sgn(now[`${k}_imp`], 2), `Points a game over a typical backup, from ${ROLE[k][1].toLowerCase()} alone.`));
     return [...lead.map((c) => row(c.k, LONG[c.k] || c.label, textOf(c, now), c.tip, c.up)), ...other, ...cs.filter((c) => !lead.includes(c)).map((c) => row(c.k, c.k === "tgt_val" && tab === "RB" ? "Receiving value" : LONG[c.k] || c.label, textOf(c, now), c.tip, c.up))].join("");
   };
 

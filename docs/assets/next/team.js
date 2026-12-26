@@ -56,7 +56,7 @@ const NEAR = 5;   // how many games the schedule shows on each side of today, an
 function starter(t, link) {
   const asks = t.qb_status === "Questionable", left = /^no longer/.test(t.qb_usual_status || "");
   return [t.qb && ["Quarterback", link(t.qb, t.qb_id), `${sgn(t.qb_val, 3)} EPA a dropback`, "The expected starter, and the expected points the player adds per dropback, compared with an average starter."],
-    t.qb && Math.abs(t.qb_pts || 0) >= 0.3 && ["Against recent starters", `${sgn(t.qb_pts)} points`, "", "Points a game this starter adds or costs, compared with whoever has started the team’s recent games."],
+    t.qb && Math.abs(t.qb_pts || 0) >= 0.3 && ["Compared with recent starters", `${sgn(t.qb_pts)} points`, "", "Points a game this starter adds or costs, compared with whoever has started the team’s recent games."],
     t.qb_changed && t.qb_usual && ["Started last game", link(t.qb_usual), left ? "off the roster" : t.qb_usual_status !== "Active" ? esc(lower(t.qb_usual_status)) : ""],
     t.qb_reg && ["Usual starter", link(t.qb_reg), esc(lower(t.qb_reg_status || "injured"))],
     t.qb_reg && [`${lastName(t.qb_reg)} back`, `${pct(t.qb_reg_po)}`, `${pct(t.qb_reg_next)} next game, by the playoffs`, "How fast injured starters have come back since 2008. The playoff odds play out both."],

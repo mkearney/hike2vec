@@ -181,8 +181,7 @@ const newLook = (feed) => async (page) => {
 };
 async function newRendered(page, view) {
   await page.waitForSelector(`#app[data-view="${view}"] h1`, { state: "attached", timeout: 30000 });
-  const text = await page.locator("#app").innerText();
-  if (/Could not load data/.test(text)) throw new Error(`error: ${text.slice(0, 160)}`);
+  if (await page.locator('#app [data-set="again"]').count()) throw new Error("the page says it didn't load");
   await fits(page, "upright");
   // The margins an iPhone's camera needs in Safari, which this browser can't report. A phone has them by the time it
   // tells the page it turned, so they're set first: the page fits its names to the room it has at that moment.
