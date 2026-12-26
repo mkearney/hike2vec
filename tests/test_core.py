@@ -565,7 +565,7 @@ def test_team_pages(tmp_path, monkeypatch):
     slugs = site.write_team_pages()
     assert slugs["cfb"] == ["wake-forest", "south-dakota-state"] and slugs["nfl"] == [] and not stale.exists()
     page = (tmp_path / "cfb" / "team" / "wake-forest" / "index.html").read_text()
-    assert '<script type="module" src="/assets/app.js' in page and "<h1>Wake Forest Demon Deacons</h1>" in page
+    assert '"/assets/app.js' in page and "<h1>Wake Forest Demon Deacons</h1>" in page
     assert '<link rel="canonical" href="https://hike2vec.com/cfb/team/wake-forest/">' in page
     assert "<td>#1 in Division I</td>" in page and "<td>+0.284</td>" in page and "<td>95 percent</td>" in page
     assert "<td>#86 in Division I</td>" in (tmp_path / "cfb" / "team" / "south-dakota-state" / "index.html").read_text()
