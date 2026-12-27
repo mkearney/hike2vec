@@ -54,7 +54,7 @@ function seasonTape(a, b) {
   const better = (d) => (Math.abs(d) < 1e-9 ? "" : d > 0 ? "a" : "b"), poll = (k) => (isNum(a[k]) || isNum(b[k]) ? [[k === "rank_cfp" ? "CFP ranking" : "AP poll", ...[a, b].map((t) => (isNum(t[k]) ? ord(t[k]) : "–")), better((b[k] ?? 99) - (a[k] ?? 99))]] : []);
   return tape([["Power rank", ord(a.rank), ord(b.rank), better(b.rank - a.rank), "Our ranking of every team"], ...(CFB ? [...poll("rank_cfp"), ...poll("rank_ap")] : []), ["Record", ...[a, b].map((t) => rec(t).replace(/-/g, "–")), ""],
     ...(a.qb && b.qb ? [["Quarterback", esc(a.qb), esc(b.qb), better(a.qb_val - b.qb_val), "Expected starters"]] : []),
-    ...SEASON.filter(([, k]) => isNum(a[k]) && isNum(b[k])).map(([label, k, d, s, tip]) => { const f = (v) => (d === "%" ? pct(v) : d === 2 || k === "sos" ? sgn(v, d) : fmt(v, d)); return [label, f(a[k]), f(b[k]), better(s * (a[k] - b[k])), tip]; })]);
+    ...SEASON.filter(([, k]) => isNum(a[k]) && isNum(b[k])).map(([label, k, d, s, tip]) => { const f = (v) => (d === "%" ? pct(v) : d === 2 || k === "sos" ? sgn(v, d) : fmt(v, d)); return [label, f(a[k]), f(b[k]), better(s * (a[k] - b[k])), tip]; })], a, b);
 }
 
 // ---------------------------------------------------------------- the page
