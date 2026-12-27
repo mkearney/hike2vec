@@ -170,7 +170,7 @@ def structured(*, title: str, desc: str, url: str, image: str | None, S: dict, l
     else:
         page["about"] = [{"@type": "SportsOrganization", "name": n} for n in ABOUT.values()]
     site = {"@type": "WebSite", "@id": site_id, "url": f"{SITE_URL}/", "name": "hike2vec",
-            "description": "Free football ratings and forecasts built from play-by-play data.", "inLanguage": "en"}
+            "description": "Free football analytics built from play-by-play data.", "inLanguage": "en"}
     return {"@context": "https://schema.org", "@graph": [site, page, *graph_extra]}
 
 
@@ -380,7 +380,7 @@ def fallback_page() -> str:
   <script>
     for (const href of ({json.dumps(extra)})[location.pathname.split("/")[2]] || []) document.head.append(Object.assign(document.createElement("link"), {{ rel: "modulepreload", href }}));
   </script>'''
-    return head(title="hike2vec", desc="Football ratings and forecasts.", path="", img=None, stamp=None, img_alt="",
+    return head(title="hike2vec", desc="Football Analytics.", path="", img=None, stamp=None, img_alt="",
                 first=start(None, "home"), then=then, index=False) + body(None, "home", '''<section class="basic"><h1>No page here</h1>
     <noscript><p>Player and game pages need JavaScript.</p></noscript></section>''')
 
@@ -450,13 +450,13 @@ def home_page(summaries: dict | None = None) -> str:
     fives = "".join(f'<h2><a href="{address(x["league"])}">{MENU_NAMES[x["league"]]}</a></h2><ol>{"".join(team(x["league"], t) for t in x["top"])}</ol>'
                     for x in home_data()["leagues"])
     H = summaries.get("home", {})
-    alt = "hike2vec: football ratings and forecasts for the NFL and college football" + "".join(
+    alt = "hike2vec: football analytics for the NFL and college football" + "".join(
         f". {LEAGUES[lg]['name']} top 3: " + ", ".join(t["team"] for t in summaries[lg]["top"][:3])
         for lg in LEAGUES if summaries.get(lg, {}).get("top"))
     hv = H.get("v") or version(SITE_ROOT / "share.png")
-    return head(title="hike2vec · Football ratings and forecasts", desc=H.get("desc", ""), path="", img="share.png" if hv else None,
+    return head(title="hike2vec · Football Analytics", desc=H.get("desc", ""), path="", img="share.png" if hv else None,
                 stamp=hv, img_alt=alt + ".", first=start(None, "home"), then=preload(code("home")), S=H) + body(None, "home", f'''<section class="basic">
-    <h1>Football ratings and forecasts</h1>
+    <h1>Football Analytics</h1>
     <p>The top five teams in each league by Power, which is points better than an average team.</p>
     {fives}</section>''')
 

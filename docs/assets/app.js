@@ -52,7 +52,7 @@ start({
     record: page("record", "viewRecord"), styles: page("styles", "viewStyles"), epa: page("epa", "viewEpa"), method: page("method", "viewMethod"),
     ...(CFB ? { prospects: page("prospects", "viewProspects") } : {}),
   },
-  titles: { home: "Football ratings and forecasts", games: "Games", game: "Game", matchup: "Matchups", ratings: "Teams", team: "Team", playoffs: "Playoffs", players: "Players", player: "Player", prospects: "Prospects", record: "Track record", method: "Method", styles: "Styles", epa: "EPA per play" },
+  titles: { home: "Football Analytics", games: "Games", game: "Game", matchup: "Matchups", ratings: "Teams", team: "Team", playoffs: "Playoffs", players: "Players", player: "Player", prospects: "Prospects", record: "Track record", method: "Method", styles: "Styles", epa: "EPA per play" },
   links: [["Simulated bets", "https://hoop2vec.net/bets/"], ["GitHub", "https://github.com/mkearney/hike2vec"]],
   search,
 }).then(() => loadModel().catch(() => {}));   // a tap on a game opens its matchup right away
