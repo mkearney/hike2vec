@@ -34,17 +34,19 @@ function status(G) {
 const downs = (s) => `${ord(s.down)} & ${s.togo >= s.yl ? "Goal" : s.togo}`;
 // yl counts the yards left to the other team's end zone: over 50 is still the offense's own side
 const spot = (G, s) => { const them = s.team === G.home.id ? G.away : G.home; return s.yl === 50 ? "midfield" : s.yl > 50 ? `${G.T[s.team].abbr} ${100 - s.yl}` : `${them.abbr} ${s.yl}`; };
-function aside(G) {
-  const last = G.plays[G.plays.length - 1], s = last && last.e;
-  return G.state === "in" && s && s.down >= 1 && s.down <= 4 && s.yl >= 1 && G.T[s.team] ? esc(`${downs(s)} at ${spot(G, s)}`) : "";
+// the next play's down and spot, or nothing when the last play's don't carry over: at halftime, and after the fourth quarter
+function next(G) {
+  const last = G.plays[G.plays.length - 1], s = last && last.e, over = /HALFTIME/.test(phase(G)) || (/END_PERIOD/.test(phase(G)) && G.q >= 4);
+  return G.state === "in" && !over && s && s.down >= 1 && s.down <= 4 && s.yl >= 1 && G.T[s.team] ? s : null;
 }
+const aside = (G) => { const s = next(G); return s ? esc(`${downs(s)} at ${spot(G, s)}`) : ""; };
 // The field, with the ball where the forecast has it before the game, and where it really is during one. The visitors
 // defend the end zone on the left.
 function scene(G) {
-  const last = G.plays[G.plays.length - 1], s = last && last.e, on = G.state === "in" && s && s.down >= 1 && s.down <= 4 && s.yl >= 1 && G.T[s.team];
-  if (!on && !(G.state === "pre" && G.pg)) return "";
-  const way = on && s.team === G.home.id ? -1 : 1, goal = way > 0 ? 110 : 10, X = on ? goal - way * s.yl : 60 + 50 * clamp(G.pg.margin / 14, -1, 1), side = (t) => ({ name: t.nick, src: logoUrl(t) });
-  return `<div class="turf" style="${css(gameVars(G.away, G.home, G.neutral ? "" : "b"))}">${gridiron(X, side(G.away), side(G.home), on && s.togo < s.yl ? X + way * s.togo : null)}</div>`;
+  const s = next(G);
+  if (!s && !(G.state === "pre" && G.pg)) return "";
+  const way = s && s.team === G.home.id ? -1 : 1, goal = way > 0 ? 110 : 10, X = s ? goal - way * s.yl : 60 + 50 * clamp(G.pg.margin / 14, -1, 1), side = (t) => ({ name: t.nick, src: logoUrl(t) });
+  return `<div class="turf" style="${css(gameVars(G.away, G.home, G.neutral ? "" : "b"))}">${gridiron(X, side(G.away), side(G.home), s && s.togo < s.yl ? X + way * s.togo : null)}</div>`;
 }
 // timeouts left, as three marks after the name
 function timeouts(G, t) {

@@ -68,7 +68,7 @@ async function viewGames(args, params) {
   const done = new Set(d.results.map((x) => String(x.id))), byWeek = new Map();
   for (const x of [...d.results, ...d.upcoming.filter((x) => !done.has(String(x.id)))]) { if (!byWeek.has(x.label)) byWeek.set(x.label, []); byWeek.get(x.label).push(x); }
   const weeks = [...byWeek.keys()], team = (n) => TEAMS[n] || {}, ranked = (x) => !!pollRank(x.home) || !!pollRank(x.away);
-  const fits = (x) => !CFB || ((!S.conf || inConf(team(x.home), S.conf) || inConf(team(x.away), S.conf)) && (!S.ranked || ranked(x)));
+  const inside = (x) => !S.conf || inConf(team(x.home), S.conf) || inConf(team(x.away), S.conf), fits = (x) => !CFB || (inside(x) && (!S.ranked || ranked(x)));
   const confs = (lvl) => [...new Set(RATINGS.teams.filter((t) => t.conf === lvl).map((t) => t.div))].filter(Boolean).sort().map((c) => [`${lvl}:${c}`, c]), fbs = confs("FBS"), fcs = confs("FCS");
   if (CFB && (params.has("show") || params.has("conf"))) { S.ranked = params.get("show") !== "all"; S.conf = params.get("conf") || "FBS"; }
   if (CFB && !["", "FBS", "FCS", ...[...fbs, ...fcs].map(([v]) => v)].includes(S.conf)) S.conf = "";   // "all" is every level
@@ -84,6 +84,7 @@ async function viewGames(args, params) {
       spreads: SPREADS, group: (g) => kickoff(g.start),
       filters: CFB ? pick("show", [["1", "Ranked teams"], ["0", "All games"]], S.ranked ? "1" : "0", "Which games")
         + pick("conf", [["", "All of college"], ["FBS", "FBS"], ["FCS", "FCS"], { label: "FBS conferences", opts: fbs }, { label: "FCS conferences", opts: fcs }], S.conf, "Level or conference") : "",
+      hidden: CFB && S.ranked ? all.filter((x) => inside(x) && !ranked(x)).map(toGame).filter((g) => g.state === "in").length : 0,
       // a conference or the FCS means all its games: the polls only rank FBS teams
       set: { show(v) { S.ranked = v === "1"; saved(); }, conf(v) { S.conf = v; if (v && v !== "FBS") S.ranked = false; saved(); } },
       earlier: before && S.week === now ? { key: before, label: `${before} results` } : null,
