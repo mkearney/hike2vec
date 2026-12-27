@@ -1,6 +1,6 @@
 // Games: a week of games with our forecasts next to the betting lines, live scores, and results.
 
-import { esc, isNum, pct, ord, inTZ } from "./util.js";
+import { esc, isNum, ord, inTZ } from "./util.js";
 import { CFB, href } from "./league.js";
 import { get, teams, wxText, wxNotable, TEAMS, RATINGS, pollRank, liveOK, labHref, inConf } from "./data.js";
 import { qName } from "./live.js";
@@ -17,16 +17,13 @@ const clockOf = (b) => (/HALFTIME/.test(b.name || "") ? "Half" : between(b) ? `E
 // last name only, with a suffix that belongs to it ("Marvin Harrison Jr." reads "Harrison Jr.")
 const lastName = (n) => { const w = String(n || "").trim().split(/\s+/); return w.slice(w.length > 2 && /^(jr|sr|ii|iii|iv|v)\.?$/i.test(w[w.length - 1]) ? -2 : -1).join(" "); };
 const bowl = (note) => note.replace(/ (?:Presented|Pres\.) by.*/i, "").replace("College Football Playoff", "CFP");
-// a line about the game: its bowl, a neutral city, weather that matters, a quarterback who might not start, a team with
-// nothing left to play for, and the down and distance while it's on
+// a line about the game: its bowl, a neutral city, weather that matters, a team with nothing left to play for,
+// and the down and distance while it's on
 function tagOf(x, state, sb) {
   const out = [x.note && bowl(x.note), x.neutral && x.city], sit = state === "in" && !between(sb) ? sb.sit : null;
   if (state === "pre") {
     if (wxNotable(x.wx)) out.push(wxText(x.wx));
-    for (const k of ["away", "home"]) {
-      if (isNum(x[`qb_${k}_p`])) out.push(`${lastName(x[`qb_${k}`])} ${pct(x[`qb_${k}_p`])} to start`);
-      if (isNum(x[`settled_${k}`])) out.push(`${x[k]} locked into the ${ord(x[`settled_${k}`])} seed`);
-    }
+    for (const k of ["away", "home"]) if (isNum(x[`settled_${k}`])) out.push(`${x[k]} locked into the ${ord(x[`settled_${k}`])} seed`);
   }
   if (sit && sit.dd && sit.spot) out.push(`${sit.dd} at ${sit.spot}`);
   return out.filter(Boolean).join(", ");
@@ -41,7 +38,7 @@ function toGame(x) {
     spreads: [isNum(x.margin) ? -x.margin : null, isNum(x.line) ? x.line : null], made: isNum(x.pts_away) && isNum(x.pts_home) ? `${Math.round(x.pts_away)}–${Math.round(x.pts_home)}` : "" };
   const side = (k) => {
     const pts = done ? x[`${k}_pts`] : state === "pre" ? null : sb[k].score;
-    return { t: TEAMS[x[k]] || { team: x[k], rank: 999 }, name: x[k], rank: pollRank(x[k]), under: state === "post" ? "" : esc(lastName(x[`qb_${k}`])), pts: isNum(pts) ? Math.round(pts) : "",
+    return { t: TEAMS[x[k]] || { team: x[k], rank: 999 }, name: x[k], rank: pollRank(x[k]), pts: isNum(pts) ? Math.round(pts) : "",
       has: state === "in" && !between(sb) && !!sb.sit && sb.sit.poss === sb[k].id };
   };
   g.a = side("away"); g.b = side("home");
