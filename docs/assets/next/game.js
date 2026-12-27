@@ -6,7 +6,7 @@ import { get, wxText, TEAMS, labHref } from "../js/data.js";
 import { FEED, LIVE, liveModel, qName, toCap, cleanText, readGame, liveStats } from "../js/live.js";
 import { logo, logoUrl, gameVars, css } from "./colors.js";
 import { gridiron } from "../js/field.js";
-import { say, slab, spread } from "./parts.js";
+import { say, spread } from "./parts.js";
 import { gamePage } from "./gamepage.js";
 
 // What happened on a play. The stats crews write for each other, so this drops what a fan can't use (formations, jersey
@@ -34,17 +34,19 @@ function status(G) {
 const downs = (s) => `${ord(s.down)} & ${s.togo >= s.yl ? "Goal" : s.togo}`;
 // yl counts the yards left to the other team's end zone: over 50 is still the offense's own side
 const spot = (G, s) => { const them = s.team === G.home.id ? G.away : G.home; return s.yl === 50 ? "midfield" : s.yl > 50 ? `${G.T[s.team].abbr} ${100 - s.yl}` : `${them.abbr} ${s.yl}`; };
-function aside(G) {
-  const last = G.plays[G.plays.length - 1], s = last && last.e;
-  return G.state === "in" && s && s.down >= 1 && s.down <= 4 && s.yl >= 1 && G.T[s.team] ? esc(`${downs(s)} at ${spot(G, s)}`) : "";
+// the next play's down and spot, or nothing when the last play's don't carry over: at halftime, and after the fourth quarter
+function next(G) {
+  const last = G.plays[G.plays.length - 1], s = last && last.e, over = /HALFTIME/.test(phase(G)) || (/END_PERIOD/.test(phase(G)) && G.q >= 4);
+  return G.state === "in" && !over && s && s.down >= 1 && s.down <= 4 && s.yl >= 1 && G.T[s.team] ? s : null;
 }
+const aside = (G) => { const s = next(G); return s ? esc(`${downs(s)} at ${spot(G, s)}`) : ""; };
 // The field, with the ball where the forecast has it before the game, and where it really is during one. The visitors
 // defend the end zone on the left.
 function scene(G) {
-  const last = G.plays[G.plays.length - 1], s = last && last.e, on = G.state === "in" && s && s.down >= 1 && s.down <= 4 && s.yl >= 1 && G.T[s.team];
-  if (!on && !(G.state === "pre" && G.pg)) return "";
-  const way = on && s.team === G.home.id ? -1 : 1, goal = way > 0 ? 110 : 10, X = on ? goal - way * s.yl : 60 + 50 * clamp(G.pg.margin / 14, -1, 1), side = (t) => ({ name: t.nick, src: logoUrl(t) });
-  return `<div class="turf" style="${css(gameVars(G.away, G.home, G.neutral ? "" : "b"))}">${gridiron(X, side(G.away), side(G.home), on && s.togo < s.yl ? X + way * s.togo : null)}</div>`;
+  const s = next(G);
+  if (!s && !(G.state === "pre" && G.pg)) return "";
+  const way = s && s.team === G.home.id ? -1 : 1, goal = way > 0 ? 110 : 10, X = s ? goal - way * s.yl : 60 + 50 * clamp(G.pg.margin / 14, -1, 1), side = (t) => ({ name: t.nick, src: logoUrl(t) });
+  return `<div class="turf" style="${css(gameVars(G.away, G.home, G.neutral ? "" : "b"))}">${gridiron(X, side(G.away), side(G.home), s && s.togo < s.yl ? X + way * s.togo : null)}</div>`;
 }
 // timeouts left, as three marks after the name
 function timeouts(G, t) {
@@ -81,9 +83,9 @@ const ROLES = [["db", "dropback"], ["ru", "run"], ["tg", "target"]];
 function players(G) {
   const all = stats(G).players.filter((p) => p.db + p.ru + p.tg >= 3).sort((a, b) => b.epa - a.epa), xs = all.length > 10 ? [...all.slice(0, 7), ...all.slice(-3)] : all;   // the best, then the worst
   if (!xs.length) return "";
-  const role = (p) => ROLES.filter(([k]) => p[k]).sort((a, b) => p[b[0]] - p[a[0]]).map(([k, l]) => `${p[k]} ${l}${p[k] === 1 ? "" : "s"}`).join(", "), top = Math.max(xs[0].epa, 1);
-  return `<table class="tbl plain box"><thead><tr><th class="l"><span class="sr">Player</span></th><th class="on"${say(`${E} on the player’s dropbacks, runs, and targets. A completion counts for the passer and the receiver.`)}><span>EPA</span></th></tr></thead><tbody>${xs.map((p, i) => `<tr class="${p.team === G.home.id ? "for-b" : "for-a"}">
-    <td class="l"><span class="who">${logo(G.T[p.team])}<span class="nm">${esc(p.name)}</span><small>${role(p)}</small></span></td><td class="sl">${slab(sgn(Math.round(10 * p.epa) / 10, 1), p.epa / top, p.epa > 0.05 ? "" : "off")}</td></tr>`).join("")}</tbody></table>`;
+  const role = (p) => ROLES.filter(([k]) => p[k]).sort((a, b) => p[b[0]] - p[a[0]]).map(([k, l]) => `${p[k]} ${l}${p[k] === 1 ? "" : "s"}`).join(", ");
+  return `<table class="tbl plain box"><thead><tr><th class="l"><span class="sr">Player</span></th><th class="on"${say(`${E} on the player’s dropbacks, runs, and targets. A completion counts for the passer and the receiver.`)}><span>EPA</span></th></tr></thead><tbody>${xs.map((p) => `<tr>
+    <td class="l"><span class="who">${logo(G.T[p.team])}<span class="id"><span class="nm">${esc(p.name)}</span><small>${role(p)}</small></span></span></td><td class="main">${sgn(Math.round(10 * p.epa) / 10, 1)}</td></tr>`).join("")}</tbody></table>`;
 }
 
 // ---------------------------------------------------------------- every drive, newest first
@@ -92,7 +94,7 @@ function folds(G) {
   return G.drives.map((d) => {
     const t = G.T[d.team], own = (v) => (isNum(v) && t ? (t.side === "home" ? v : -v) : null), rated = d.plays.filter((p) => p.kind !== "other" && isNum(p.dwp)), going = d === now && !d.result;   // the feed names the result as soon as a drive ends
     return { key: `d${d.id}`, title: going ? "In progress" : d.result || "Drive", sub: [d.desc.replace(/-(?=\d)/g, "−"), d.q ? `${qName(d.q)} ${d.clk || ""}` : ""].filter(Boolean).join(", "), team: d.team, d: rated.length ? own(rated.reduce((s, p) => s + p.dwp, 0)) : null, now: going,
-      rows: () => d.plays.map((p) => ({ clk: p.clk || "", text: told(p), note: p.kind !== "other" && p.valid ? downs(p.s) : "", quiet: p.kind === "other", score: isNum(p.epa) ? sgn(p.epa, 1) : "", scored: p.hs1 !== p.hs0 || p.as1 !== p.as0, d: own(p.dwp), big: isNum(p.dwp) && Math.abs(p.dwp) >= 0.08, helped: p.dwp > 0 ? "b" : "a" })) };
+      rows: () => d.plays.map((p) => ({ clk: p.clk || "", text: told(p), note: p.kind !== "other" && p.valid ? downs(p.s) : "", quiet: p.kind === "other", score: isNum(p.epa) ? sgn(p.epa, 1) : "", scored: p.hs1 !== p.hs0 || p.as1 !== p.as0, d: own(p.dwp), big: isNum(p.dwp) && Math.abs(p.dwp) >= 0.08 })) };
   }).reverse();
 }
 

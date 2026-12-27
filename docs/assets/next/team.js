@@ -10,7 +10,7 @@ import { teamVars, css, TRAIL, LINE } from "./colors.js";
 import { ICON, lead, gameList, strip, words, sheet } from "./parts.js";
 import { facts, injuries, schedule, season, slate } from "./profile.js";
 import { peers } from "./teams.js";
-import { toGame, COLUMNS, kickoff, lastName } from "./games.js";
+import { toGame, SPREADS, kickoff, lastName } from "./games.js";
 import { playerHref } from "./player.js";
 import { redraw, keep } from "./shell.js";
 import { col, table, settle, sortBy, opened, step } from "./table.js";
@@ -83,8 +83,8 @@ async function viewTeam([slug], params) {
 
   const fixture = (x) => {
     const home = x.home === name, opp = home ? x.away : x.home, o = TEAMS[opp], done = isNum(x.home_pts), [us, them] = home ? [x.home_pts, x.away_pts] : [x.away_pts, x.home_pts];
-    return { id: x.id, done, when: x.stype === 3 ? day(x.date) : x.label.replace("Week ", "Wk "), away: !home && !x.neutral, t: o, name: opp, rank: pollRank(opp), won: !done || us === them ? null : us > them, p: home ? x.p_home : 1 - x.p_home,
-      res: done ? `${us > them ? "W" : us < them ? "L" : "T"} ${us}–${them}${x.ot ? " OT" : ""}` : isNum(x.margin) ? sgn(home ? -x.margin : x.margin) : "",
+    return { id: x.id, done, when: x.stype === 3 ? day(x.date) : x.label.replace("Week ", "Wk "), away: !home && !x.neutral, t: o, name: opp, rank: pollRank(opp), won: !done || us === them ? null : us > them, p: home ? x.p_home : 1 - x.p_home, ot: x.ot,
+      res: done ? `${us > them ? "W" : us < them ? "L" : "T"} ${us}–${them}` : isNum(x.margin) ? sgn(home ? -x.margin : x.margin) : "",
       href: done && liveOK(x) ? href("game", x.id) : !o ? "" : done ? href("team", o.slug) : labHref(name, opp, x.neutral ? "n" : home ? "a" : "b", x.stype === 3) };
   };
   const list = d.schedule.map(fixture), left = list.filter((g) => !g.done), over = list.filter((g) => g.done).reverse(), next = () => { const x = d.schedule.find((y) => !isNum(y.home_pts)); return x ? toGame(x) : null; };
@@ -95,7 +95,7 @@ async function viewTeam([slug], params) {
     return `<div class="open"><div>${lead(t, { name, sub: esc([CFB ? (pollRank(name) ? `No. ${pollRank(name)}` : "") : t.name.replace(name, "").trim(), rec(t).replaceAll("-", "–"), `${t.div}${t.conf === "FCS" ? " (FCS)" : ""}`].filter(Boolean).join(", ")), num: sgn(t.power), cap: `Power, ${ord(t.rank)} of ${RATINGS.teams.length}${by ? `, ${by > 0 ? "up" : "down"} ${Math.abs(by)} this week` : ""}` })}
         ${about}</div>
       <div><div class="slate" style="${css(teamVars(t, TRAIL))}"></div>
-        ${g ? `<section class="sec"><div class="hd"><h2>${g.state === "in" ? "On now" : g.state === "post" ? "Just over" : "Next"}</h2><a href="${href("matchup")}?a=${encodeURIComponent(name)}">Other matchups ${ICON.right}</a></div>${gameList(COLUMNS, [[kickoff(g.start), [g]]])}</section>` : ""}${injuries(hurting, CFB ? "Availability" : "Injuries")}</div></div>
+        ${g ? `<section class="sec"><div class="hd"><h2>${g.state === "in" ? "On now" : g.state === "post" ? "Just over" : "Next"}</h2><a href="${href("matchup")}?a=${encodeURIComponent(name)}">Other matchups ${ICON.right}</a></div>${gameList(SPREADS, [[kickoff(g.start), [g]]])}</section>` : ""}${injuries(hurting, CFB ? "Availability" : "Injuries")}</div></div>
       <div class="both">${end(t, "o", all)}${end(t, "d", all)}</div>
       <section class="sec"><div class="hd"><h2>Players</h2>${words("side", [["", "Offense"], ["d", "Defense"]], S.side)}</div>
         ${table({ id: `players${S.side}`, rows, cols: V.cols, main: "imp", state: S, least: 142, first: `<b>${rows.length} players</b>`, who: (p) => ({ id: p.id, href: playerHref(p), team: t, bare: true, name: p.name }), empty: `<p class="none">Nobody has enough plays yet.</p>` })}
@@ -106,7 +106,7 @@ async function viewTeam([slug], params) {
       ${years.length ? `<section class="sec"><h2>Every season</h2>${sheet(["Season", "W-L", "Net", "EPA", "Postseason"], seen.map((h) => [h.season, rec(h).replaceAll("-", "–"), sgn(h.net), sgn(h.epa_net, 3), esc(h.post || "")]))}${years.length > NEAR ? more("years", S.years, `All ${years.length} seasons`, "Fewer seasons") : ""}</section>` : ""}</div></div>`;
   };
   // every game of the season, drawn at the top
-  const every = d.schedule.map((x) => { const f = fixture(x), home = x.home === name, m = home ? x.margin : -x.margin; return { when: x.stype === 3 ? day(x.date) : x.label, t: f.t, name: f.name, at: f.away ? "at" : "vs", done: f.done, v: f.done ? (home ? 1 : -1) * (x.home_pts - x.away_pts) : m, score: f.done ? f.res : "", p: f.p, m }; });
+  const every = d.schedule.map((x) => { const f = fixture(x), home = x.home === name, m = home ? x.margin : -x.margin; return { when: x.stype === 3 ? day(x.date) : x.label, t: f.t, name: f.name, at: f.away ? "at" : "vs", done: f.done, v: f.done ? (home ? 1 : -1) * (x.home_pts - x.away_pts) : m, score: f.done ? `${f.res}${x.ot ? " OT" : ""}` : "", p: f.p, m }; });
   // Power before each week's games, from what was known then
   const weeks = d.power.map(([w, p], i) => ({ when: w <= REG_WEEKS ? `Week ${w}` : "Now", v: [p], rank: [i === d.power.length - 1 ? t.rank : null] })), ticks = d.power.map(([w], i) => [i, `${i ? "" : "Week "}${w}`, w]).filter(([, , w]) => w % 4 === 1 && w <= REG_WEEKS).map(([i, l]) => [i, l]);
   const own = () => keep({ side: S.side, games: S.all ? "all" : "", seasons: S.years ? "all" : "", sort: S.sort, flip: S.flip }), after = () => { settle(); slate($(".slate"), every, []); season($(".run"), { names: ["Power"], rows: weeks, ticks }); };
