@@ -224,7 +224,7 @@ def league_card(league: str, S: dict):
 
 
 def home_card(S: dict):
-    return cards.home(_wordmark(), _logo, title="Football ratings and forecasts", at=f"Updated {S['home']['at']}",
+    return cards.home(_wordmark(), _logo, title="Football Analytics", at=f"Updated {S['home']['at']}",
                       leagues=[(name, S[lg]["top"][:2]) for lg, name in (("nfl", "NFL"), ("cfb", "College")) if S[lg].get("top")])
 
 
