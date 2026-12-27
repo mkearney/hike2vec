@@ -14,7 +14,7 @@ def no_data(tmp_path, monkeypatch):
 
 
 def test_every_ball_points_at_the_one_in_the_logo():
-    pages = {"home": site.chooser_page(), "league": site.league_page("nfl"), "top 25": site.top25_page("cfb"),
+    pages = {"home": site.home_page(), "league": site.league_page("nfl"), "top 25": site.top25_page("cfb"),
              "missing page": site.fallback_page(), "favicon": brand.favicon().replace("'", '"')}
     for name, page in pages.items():
         ids = re.findall(r'id="(h2v-[a-z]+)"', page)

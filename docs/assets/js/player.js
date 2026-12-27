@@ -1,18 +1,16 @@
 // A player's own page: Impact on the team's colors, where the player ranks at the position, the contract, and every season.
 
-import { esc, isNum, fmt, sgn, ord, slugify } from "../js/util.js";
-import { CFB, href } from "../js/league.js";
-import { get, teams, TEAMS } from "../js/data.js";
-import { money, deal } from "../js/contracts.js";
-import { field } from "../js/field.js";
+import { esc, isNum, fmt, sgn, ord, slugify } from "./util.js";
+import { CFB, href } from "./league.js";
+import { get, teams, TEAMS } from "./data.js";
+import { money, deal } from "./contracts.js";
+import { field } from "./field.js";
 import { teamVars, css, TRAIL } from "./colors.js";
 import { ICON, lead, words, strip, hurt } from "./parts.js";
 import { facts, ledger, slides } from "./profile.js";
 import { textOf } from "./table.js";
 import { keep } from "./shell.js";
 import { TABS, tabOf, enough, rates, inPost } from "./stats.js";
-
-const playerHref = (p) => href("player", slugify(p.team), p.id);
 
 // ---------------------------------------------------------------- words
 // what each tab's players are called, and the plain numbers that start their pages
@@ -103,4 +101,4 @@ async function viewPlayer([slug, id], params) {
   return { title: `${p.name}, ${team}`, html, after: slides, set: { phase(v) { S.phase = v; keep({ phase: v }); return ""; } } };
 }
 
-export { viewPlayer, playerHref };
+export { viewPlayer };

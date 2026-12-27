@@ -1,15 +1,14 @@
-"""The hike2vec identity: the logo, the bracket mark, the ball, and four spot illustrations.
+"""The hike2vec identity: the logo, the bracket mark, and the ball.
 
 The logo is the bracket mark (a football between vector brackets) followed by the wordmark "hike2vec" set in
 JetBrains Mono ExtraBold, with a leather-brown 2. It is hoop2vec's logo with the ball swapped. All of it is SVG paths
 (the letters are the font's own outlines), so the logo is sharp at any size, needs no web font, and never shifts while
-fonts load. The mark also stands alone (favicon, app icons, loading state, home hero), and so does the ball (the field
-strips, who has the ball in a live game). Spot art: Seam Vector (ratings: an arrow leaves the ball's nose), Play Call
-(the matchup model: O's, X's and routes), Pass Arc (forecasts: a pass toward the goalposts) and Style Ball (team
-identities scattered across the ball).
+fonts load. The whole logo goes on what people share, the Top 25 page and the share images. The mark stands alone in the
+top bar, the favicon, and the app icons. The ball stands alone all over: on the menu, on the fields, and beside whoever
+has it in a live game.
 
-Inline SVGs carry no colors of their own: classes map to theme tokens in style.css (``.art .f-ink`` etc.), so every
-mark follows the light/dark theme. The ball is written into the page once, inside the logo, and every other ball on
+Inline SVGs carry no colors of their own: classes map to theme tokens in style.css (``.f-ink`` etc.), so the logo
+follows the light/dark theme. The ball is written into the page once, inside the logo, and every other ball on
 the page points at it. The favicon and the PNG icons, which can't read the page's CSS, carry their own colors.
 """
 from __future__ import annotations
@@ -18,18 +17,16 @@ import math
 import re
 from pathlib import Path
 
-# Light-theme brand colors. style.css holds the same values as tokens (--text, --bg, --brand, --ball-hi, --ball-mid,
+# Light-theme brand colors. style.css holds the same values as tokens (--ink, --bg, --brand, --ball-hi, --ball-mid,
 # --ball-lo) along with their dark-theme versions; these are for the favicon, icons and share images, which can't read
 # it. BALL is the ball's gradient, top to bottom, as (offset, class, color).
-INK, BG, BRAND = "#0b0b0b", "#f6f6f4", "#98481a"
+INK, BG, BRAND = "#0b0c0e", "#ffffff", "#98481a"
 BALL = ((0, "ball-hi", "#cc7434"), (.45, "ball-mid", "#a5501d"), (1, "ball-lo", "#702a07"))
 FONT = Path(__file__).resolve().parent / "fonts" / "JetBrainsMono-ExtraBold.ttf"    # the wordmark, for share images
 
-# Default (light theme) colors written onto each shape, so the art renders correctly even before or without
+# Default (light theme) colors written onto each shape, so the logo renders correctly even before or without
 # style.css. The theme classes in style.css override these attributes.
-DEFAULTS = {"f-ink": ("fill", INK), "s-ink": ("stroke", INK), "f-brand": ("fill", BRAND), "s-brand": ("stroke", BRAND),
-            "f-cut": ("fill", BG), "s-cut": ("stroke", BG), "f-lace": ("fill", BG),
-            "s-lace": ("stroke", BG), "s-blue": ("stroke", "#2a78d6")}
+DEFAULTS = {"f-ink": ("fill", INK), "f-brand": ("fill", BRAND), "f-lace": ("fill", BG), "s-lace": ("stroke", BG)}
 
 
 def _paint(svg: str) -> str:
@@ -38,10 +35,6 @@ def _paint(svg: str) -> str:
                         for a, v in [DEFAULTS[c]] if f" {a}=" not in m.group(2))
         return f'class="{m.group(1)}"{attrs}{m.group(2)}'
     return re.sub(r'class="([^"]*)"([^>]*)', lambda m: one(m) if not m.group(1).startswith("art") else m.group(0), svg)
-
-
-def _r(x: float) -> str:
-    return f"{x:.1f}".rstrip("0").rstrip(".")
 
 
 def _n(x: float) -> str:
@@ -105,7 +98,6 @@ def _round_points(cs, n: int = 12) -> list:
 _LEFT, _RIGHT = _chevron(-1), _chevron(1)
 BRACKETS = _round_path(_LEFT) + _round_path(_RIGHT)
 HALF_W = RADII[5] - _LEFT[5][2][0]              # the rounded outer point: the mark is 2 x HALF_W wide, 100 tall
-MARK_VIEWBOX = f"{_n(-HALF_W)} -50 {_n(2 * HALF_W)} 100"
 BALL_W = 106                                   # length of the ball between the brackets
 
 
@@ -175,28 +167,15 @@ def _defs(*kinds: str) -> str:
             f'y2="{_n(top)}">{stops}</linearGradient>{balls}</defs>')
 
 
-def _ball(cx: float = 0, cy: float = 0, w: float = BALL_W, turn: float = 0, which: str = "ball") -> str:
-    """The ball inside another drawing, w units long, centred on (cx, cy) and turned ``turn`` degrees. ``which`` is
-    "ball" or "dot"."""
-    move = " ".join(([f"translate({_r(cx)} {_r(cy)})"] if cx or cy else []) + ([f"rotate({_n(turn)})"] if turn else [])
-                    + ([f"scale({w / (2 * FB_A):.4g})"] if w != 2 * FB_A else []))
-    return f'<use href="#h2v-{which}"' + (f' transform="{move}"' if move else "") + "/>"
+def _ball(which: str) -> str:
+    """The ball in its place between the brackets: "ball" or "dot"."""
+    return f'<use href="#h2v-{which}" transform="scale({BALL_W / (2 * FB_A):.4g})"/>'
 
 
 def ball(which: str = "ball") -> str:
     """The ball alone, for inline use: "ball", or "dot" at about 18 pixels or less."""
     return (f'<svg class="art {which}" viewBox="-56 -36 112 72" width="18" height="11.6" aria-hidden="true">'
             f'<use href="#h2v-{which}"/></svg>')
-
-
-def _mark_shapes(which: str = "ball") -> str:
-    return f'<path class="f-ink" d="{BRACKETS}"/>{_ball(which=which)}'
-
-
-def mark(cls: str = "brand-mark") -> str:
-    """The bracket mark alone, for inline use. Its ball is the one defined in the page's logo."""
-    return _paint(f'<svg class="art {cls}" viewBox="{MARK_VIEWBOX}" width="{_n(0.24 * 2 * HALF_W)}" height="24" '
-                  f'aria-hidden="true">{_mark_shapes()}</svg>')
 
 
 # ------------------------------------------------------------------ the logo: ⟨football⟩ hike2vec
@@ -240,14 +219,21 @@ _INK_WORD = "".join(_shift(GLYPHS[c], TEXT_X + i * ADVANCE) for i, c in enumerat
 _TWO = _shift(GLYPHS["2"], TEXT_X + WORD.index("2") * ADVANCE)
 
 
+def mark(height: int = 20) -> str:
+    """The mark alone, for the top bar. It also carries the page's one copy of the ball."""
+    return _paint(f'<svg class="art" viewBox="{_n(-HALF_W)} -50 {_n(2 * HALF_W)} 100" width="{_n(height * HALF_W / 50)}" '
+                  f'height="{height}" aria-hidden="true">{_defs("ball", "dot")}<path class="f-ink" d="{BRACKETS}"/>'
+                  f'{_ball("ball")}</svg>')
+
+
 def logo(height: int = 28) -> str:
-    """The logo for the top bar: mark and wordmark in one SVG, sized by its height. It also carries the page's one
-    copy of the ball."""
+    """The mark and the wordmark in one SVG, sized by its height, for a page that people share. It carries the page's
+    one copy of the ball too."""
     top = -CAP_MID - MARK_EM / 2
-    return _paint(f'<svg class="art brand-logo" viewBox="0 {_n(top)} {_n(LOGO_W)} {MARK_EM}" '
+    return _paint(f'<svg class="art" viewBox="0 {_n(top)} {_n(LOGO_W)} {MARK_EM}" '
                   f'width="{_n(height * LOGO_W / MARK_EM)}" height="{height}" aria-hidden="true">'
                   f'{_defs("ball", "dot")}<g transform="translate({_n(HALF_W * MARK_SCALE)} {-CAP_MID}) scale({_n(MARK_SCALE)})">'
-                  f'{_mark_shapes()}</g>'
+                  f'<path class="f-ink" d="{BRACKETS}"/>{_ball("ball")}</g>'
                   f'<path class="f-ink" d="{_INK_WORD}"/><path class="f-brand" d="{_TWO}"/></svg>')
 
 
@@ -257,83 +243,13 @@ def favicon() -> str:
     s = HALF_W + 1
     svg = _paint(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{_n(-s)} {_n(-s)} {_n(2 * s)} {_n(2 * s)}">'
                  f'<style>.k{{fill:{INK}}}@media (prefers-color-scheme:dark){{.k{{fill:#eef1f5}}}}</style>'
-                 f'{_defs("dot")}<path class="k" d="{BRACKETS}"/>{_ball(which="dot")}</svg>')
+                 f'{_defs("dot")}<path class="k" d="{BRACKETS}"/>{_ball("dot")}</svg>')
     return "data:image/svg+xml," + svg.replace('"', "'").replace("#", "%23")
 
 
-# ------------------------------------------------------------------ spot illustrations (120 x 120)
-def _vector() -> str:
-    """Ratings: the ball, with a vector arrow leaving its nose."""
-    return (_ball(44, 60, 76) + '<path class="s-ink" d="M86 60H104" stroke-width="5" stroke-linecap="round"/>'
-            '<path class="f-ink s-ink" d="M99 49L113 60L99 71Z" stroke-width="3" stroke-linejoin="round"/>')
-
-
-def _head(tip, frm, cls: str, size: float = 9.0) -> str:
-    """A filled arrowhead at ``tip``, pointing away from ``frm``."""
-    dx, dy = tip[0] - frm[0], tip[1] - frm[1]
-    n = math.hypot(dx, dy) or 1
-    ux, uy = dx / n, dy / n
-    bx, by = tip[0] - ux * size, tip[1] - uy * size
-    px, py = -uy * size * 0.55, ux * size * 0.55
-    return (f'<path class="{cls}" d="M{_r(tip[0])} {_r(tip[1])}L{_r(bx + px)} {_r(by + py)}L{_r(bx - px)} {_r(by - py)}Z"/>')
-
-
-def _neural() -> str:
-    """The matchup model as a play call: O's on the line, routes with arrowheads, X's for the defense."""
-    out = '<path class="s-ink" d="M8 84H112" stroke-width="2" stroke-dasharray="4 4" opacity=".55"/>'
-    # routes: a post on the left, a go up the middle, a curling slant on the right (the brand-colored one)
-    out += '<path class="s-ink" d="M26 84V50L42 32" fill="none" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>'
-    out += _head((46, 27.5), (42, 32), "f-ink", 10)
-    out += '<path class="s-ink" d="M60 82V30" fill="none" stroke-width="4.5" stroke-linecap="round"/>'
-    out += _head((60, 22), (60, 30), "f-ink", 10)
-    out += '<path class="s-brand" d="M94 84Q94 52 76 42" fill="none" stroke-width="4.5" stroke-linecap="round"/>'
-    out += _head((71, 39.5), (76, 42), "f-brand", 11)
-    # the offense: O's on the line of scrimmage
-    out += "".join(f'<circle class="f-cut s-ink" cx="{x}" cy="96" r="8" stroke-width="4"/>' for x in (26, 60, 94))
-    # the defense: X's
-    for x, y in ((40, 58), (82, 62)):
-        out += f'<path class="s-blue" d="M{x - 6} {y - 6}L{x + 6} {y + 6}M{x + 6} {y - 6}L{x - 6} {y + 6}" stroke-width="4.5" stroke-linecap="round"/>'
-    return out
-
-
-def _arc() -> str:
-    """Forecasts: a pass dotted along its arc toward the goalposts."""
-    p0, p1, p2 = 98, 14, 46
-    qa = 2 * (p2 - 2 * p1 + p0)
-    qb = p2 - p0 - qa
-    pts = [(10 + 70 * t, qa * t * t + qb * t + p0) for t in (k / 2000 * 0.74 for k in range(2001))]
-    cum = [0.0]
-    for p, q in zip(pts, pts[1:]):
-        cum.append(cum[-1] + math.hypot(q[0] - p[0], q[1] - p[1]))
-    dots, n = "", 8
-    for i in range(n):
-        target = cum[-1] * i / (n - 1)
-        x, y = pts[min(range(len(cum)), key=lambda j: abs(cum[j] - target))]
-        f = i / (n - 1)
-        dots += f'<circle class="f-ink" cx="{_r(x)}" cy="{_r(y)}" r="{1.9 + 1.9 * f:.2f}" opacity="{0.45 + 0.55 * f:.2f}"/>'
-    return (dots + '<path class="s-ink" d="M98 106V72M84 72H112M84 72V28M112 72V28" stroke-width="5" stroke-linecap="round" fill="none"/>'
-            + _ball(64, 37, 31, -20, "dot"))
-
-
-def _latent() -> str:
-    """Team styles: teams scattered across the ball, as points in a style space."""
-    pts = [(24, 52, 3.6), (32, 72, 3), (50, 38, 3), (88, 50, 3.6), (96, 66, 3), (72, 82, 3.6)]
-    return (_ball(60, 60, 112)
-            + "".join(f'<circle class="f-ink s-cut" cx="{x}" cy="{y}" r="{r}" stroke-width="2"/>' for x, y, r in pts))
-
-
-ART = {"vector": _vector, "neural": _neural, "arc": _arc, "latent": _latent}
-
-
-def art(name: str, cls: str = "spot") -> str:
-    return _paint(f'<svg class="art {cls}" viewBox="0 0 120 120" width="40" height="40" aria-hidden="true">{ART[name]()}</svg>')
-
-
 def templates() -> str:
-    """<template> elements holding the mark and the spot art, read by app.js (one source for the SVGs)."""
-    return ("".join(f'<template id="art-{k}">{art(k)}</template>' for k in ART)
-            + f'<template id="art-mark">{mark("spot")}</template><template id="art-ball">{ball()}</template>'
-            + f'<template id="art-dot">{ball("dot")}</template>')
+    """<template> elements holding the two sizes of the ball, for the app to copy (one source for the SVGs)."""
+    return f'<template id="art-ball">{ball()}</template><template id="art-dot">{ball("dot")}</template>'
 
 
 # ------------------------------------------------------------------ raster (share images, PNG icons)

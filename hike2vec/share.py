@@ -1,15 +1,15 @@
 """Link previews: page summaries and 1200x630 share images built from the day's data.
 
-Crawlers (iMessage, Slack, X, Discord) read static <meta> tags and never run the app, so every publish rewrites
-them: site.py puts the summary in the description and Open Graph tags, and this module draws the cards they point
-to: docs/<league>/share.png (the league, the title favorite, and the top five with bars for Power), docs/share.png
-(both leagues), and docs/<league>/team/<slug>/share.png for every team (its numbers, their ranks, and Power by week).
-Each card shows when its data was updated. The page's image URL ends in ?v= and a hash of the image's bytes, so the
-URL changes exactly when the picture does, and apps that cache previews by image URL fetch the new one.
+Crawlers (iMessage, Slack, X, Discord) read static <meta> tags and never run the app, so every publish rewrites them.
+site.py puts the summary in the description and Open Graph tags. This module gathers the words and numbers for the
+pictures they point to, and cards.py draws them: docs/<league>/share.png (the top five and their title odds),
+docs/share.png (the best two in both leagues), and docs/<league>/team/<slug>/share.png for every team (its Power, every
+game so far and to come, and a few more numbers). Each picture says when its data was updated. The page's image URL ends
+in ?v= and a hash of the image's bytes, so the URL changes exactly when the picture does, and apps that cache previews
+by image URL fetch the new one.
 
-Fonts are bundled (hike2vec/fonts: Inter, and JetBrains Mono for the logo; SIL OFL) so local runs and CI draw the
-same image. Team logos are downloaded once into data/logos (the Pages workflow keeps that folder in its cache); a team
-whose logo can't be fetched gets its initials in a circle of its color.
+Team logos are downloaded once into data/logos (the Pages workflow keeps that folder in its cache). A team whose logo
+can't be fetched gets its initials instead.
 
 The site's address comes from HIKE2VEC_SITE_URL (default: https://hike2vec.com, the custom domain in docs/CNAME).
 """
@@ -26,14 +26,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from . import cards
-from .brand import BRAND
 from .config import ROOT, SITE_ROOT
 
 SITE_URL = os.environ.get("HIKE2VEC_SITE_URL", "https://hike2vec.com").rstrip("/")
-W, H = 1200, 630
-FONTS = Path(__file__).resolve().parent / "fonts"
-C = {"bg": "#f6f6f4", "surface": "#fcfcfb", "line": "#e3e2de", "text": "#111111", "text2": "#52514e",
-     "text3": "#8e8d86", "accent": "#2a78d6"}
 NAMES = {"nfl": "NFL", "cfb": "College football"}
 TITLE = {"nfl": "Super Bowl", "cfb": "national title"}
 
@@ -83,13 +78,9 @@ def _iso(updated):
         return None
 
 
-def _pct(p: float) -> str:
-    return "<1%" if p < 0.005 else f"{round(100 * p)}%"
-
-
 def summary(league: str) -> dict:
     r = _load(league, "ratings.json")
-    out = {"league": league, "top": [], "headline": None, "updated": None, "stamp": None}
+    out = {"league": league, "top": [], "headline": None, "updated": None}
     base = ("NFL power ratings, game forecasts, quarterback and player values, team styles, and playoff odds, "
             "updated as games finish." if league == "nfl" else
             "College football power ratings for every FBS and FCS team, game forecasts, quarterback and player values, "
@@ -99,21 +90,17 @@ def summary(league: str) -> dict:
         return out
     d = et_date(r["updated"])
     out["updated"] = f"{d:%b} {d.day}, {d.year}"
-    out["stamp"] = f"{d:%Y%m%d}"
     out["iso"] = _iso(r["updated"])
     out["at"] = et_time(r["updated"])
-    out["label"] = r.get("label")
-    out["top"] = [{k: t.get(k) for k in ("rank", "team", "power", "logo", "color", "alt_color", "abbr")}
+    out["top"] = [{k: t.get(k) for k in ("rank", "team", "power", "logo", "color", "alt_color", "abbr", "p_champ")}
                   for t in sorted(r["teams"], key=lambda t: t["rank"])[:5]]
     no1 = out["top"][0]["team"]
     fav = max(r["teams"], key=lambda t: t.get("p_champ") or 0)
     ttl = TITLE.get(league, "title")
     if fav.get("p_champ"):
-        out["fav"] = {"team": fav["team"], "p": fav["p_champ"], "logo": fav.get("logo"), "color": fav.get("color"), "alt_color": fav.get("alt_color"),
-                      "abbr": fav.get("abbr"), "what": f"to win the {ttl}"}
-        out["headline"] = f"{ttl[0].upper() + ttl[1:]} favorite: {fav['team']}, {_pct(fav['p_champ'])}"
-        fact = (f"No. 1 today and the {ttl} favorite: {no1} ({_pct(fav['p_champ'])})." if fav["team"] == no1
-                else f"No. 1 today: {no1}. {ttl[0].upper() + ttl[1:]} favorite: {fav['team']} ({_pct(fav['p_champ'])}).")
+        out["headline"] = f"{ttl[0].upper() + ttl[1:]} favorite: {fav['team']}, {cards.percent(fav['p_champ'])}"
+        fact = (f"No. 1 today and the {ttl} favorite: {no1} ({cards.percent(fav['p_champ'])})." if fav["team"] == no1
+                else f"No. 1 today: {no1}. {ttl[0].upper() + ttl[1:]} favorite: {fav['team']} ({cards.percent(fav['p_champ'])}).")
     else:
         out["headline"] = f"No. 1 today: {no1}"
         fact = f"No. 1 today: {no1}."
@@ -126,80 +113,14 @@ def build_summaries() -> dict:
     s = {lg: summary(lg) for lg in LEAGUES}
     first = max(s.values(), key=lambda x: x.get("iso") or "")    # the league updated most recently
     s["home"] = {"desc": "Football power ratings, game forecasts, quarterback values, and playoff odds, updated as games "
-                         "finish. Free, no ads.", "stamp": first.get("stamp"), "iso": first.get("iso"),
-                 "updated": first.get("updated"), "at": first.get("at")}
+                         "finish. Free, no ads.", "iso": first.get("iso"), "at": first.get("at")}
     return s
 
 
-
-
-# ------------------------------------------------------------------ drawing
-# One look for every card: the page's off-white background, the logo top left, the update time top right, the
-# address bottom left, and a thin band of brand color along the bottom edge. Text is big enough to read in a phone's
-# preview (about 500 pixels wide, so 24 pixels here end up around 10). Everything stays at least M pixels from the
-# edges, since some apps crop the card a little or show only its middle.
-M = 64
-BAND = 10
-LOGO_Y, LOGO_H = 51, 45     # the logo sits at (M, LOGO_Y), its brackets LOGO_H tall
+# ------------------------------------------------------------------ pictures
+# cards.py draws them. This is what it needs from the site: the logos, the words, and the numbers.
+LOGO_H = 45                                     # how tall the brackets of the site's logo are
 LOGO_CACHE = ROOT / "data" / "logos"
-NAME = "hike2vec"
-
-
-@lru_cache(maxsize=None)
-def _font(weight: str, size: int):
-    from PIL import ImageFont
-    try:
-        return ImageFont.truetype(str(FONTS / f"Inter-{weight}.otf"), size)
-    except OSError:
-        return ImageFont.load_default(size)
-
-
-def _rgb(h: str) -> tuple[int, int, int]:
-    h = h.lstrip("#")
-    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
-
-
-def _lum(h: str) -> float:
-    """Relative luminance (WCAG), 0 for black to 1 for white."""
-    f = lambda c: c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4  # noqa: E731
-    r, g, b = (f(c / 255) for c in _rgb(h))
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b
-
-
-def _mix(a: str, b: str, t: float) -> str:
-    """a blended toward b by t (0 = a, 1 = b)."""
-    return "#" + "".join(f"{round(x + (y - x) * t):02x}" for x, y in zip(_rgb(a), _rgb(b)))
-
-
-def team_color(t: dict) -> str:
-    """The team's color, or its second color, whichever reads on the light background (about a 3:1 contrast at
-    least). Dark gray if neither does."""
-    for k in ("color", "alt_color"):
-        c = str(t.get(k) or "")
-        if len(c) == 6 and all(x in "0123456789abcdefABCDEF" for x in c) and _lum(c) < 0.3:
-            return "#" + c.lower()
-    return C["text2"]
-
-
-def _fit(d, text: str, font, width: float) -> str:
-    if d.textlength(text, font=font) <= width:
-        return text
-    while text and d.textlength(text + "…", font=font) > width:
-        text = text[:-1]
-    return text.rstrip() + "…"
-
-
-def _sized(d, text: str, weight: str, size: int, width: float, smallest: int):
-    """The largest font from size down to smallest that fits text in width (None if even the smallest doesn't)."""
-    for s in range(size, smallest - 1, -2):
-        if d.textlength(text, font=_font(weight, s)) <= width:
-            return _font(weight, s)
-    return None
-
-
-def _signed(v: float, digits: int = 1) -> str:
-    x = round(v, digits)
-    return f"{'+' if x > 0 else '−' if x < 0 else ''}{abs(x):.{digits}f}"
 
 
 def _logo_file(url: str) -> Path:
@@ -207,8 +128,8 @@ def _logo_file(url: str) -> Path:
 
 
 def fetch_logos(urls) -> None:
-    """Download any team logos missing from the cache, several at a time. Failures are skipped (the card draws the
-    team's initials instead)."""
+    """Download any team logos missing from the cache, several at a time. Failures are skipped: the picture has the
+    team's initials instead."""
     from concurrent.futures import ThreadPoolExecutor
     need = sorted({u for u in urls if u and not _logo_file(u).exists()})
     if not need:
@@ -248,65 +169,36 @@ def _logo(url: str | None, size: int):
         return None
 
 
-def _team_mark(img, d, t: dict, cx: float, cy: float, size: int):
-    """The team's logo centred on (cx, cy), or its initials in a circle of its color."""
-    lg = _logo(t.get("logo"), size)
-    if lg is not None:
-        img.alpha_composite(lg, (round(cx - lg.width / 2), round(cy - lg.height / 2)))
-        return
-    r = size * 0.46
-    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=team_color(t))
-    ab = (t.get("abbr") or "".join(w[0] for w in str(t.get("team", "?")).split()[:3])).upper()[:4]
-    f = _sized(d, ab, "ExtraBold", round(size * 0.42), 1.5 * r, 8) or _font("ExtraBold", 8)
-    d.text((cx, cy), ab, font=f, fill="#ffffff", anchor="mm")
-
-
-@lru_cache(maxsize=4)
-def _brand_layer(height: int):
+@lru_cache(maxsize=1)
+def _wordmark():
+    """The site's logo, for the top of every picture."""
     from PIL import Image
     from .brand import LOGO_W, MARK_EM, draw_logo
-    layer = Image.new("RGBA", (round(height * LOGO_W / MARK_EM) + 8, height + 8), (0, 0, 0, 0))
-    draw_logo(layer, 0, 0, height, ink=C["text"])
+    layer = Image.new("RGBA", (round(LOGO_H * LOGO_W / MARK_EM) + 8, LOGO_H + 8), (0, 0, 0, 0))
+    draw_logo(layer, 0, 0, LOGO_H)
     return layer
 
 
-def _canvas(at: str | None, url_path: str):
-    """A blank card: background, logo, update time, address and the brand band. Returns (image, draw)."""
-    from PIL import Image, ImageDraw
-    img = Image.new("RGBA", (W, H), C["bg"])
-    d = ImageDraw.Draw(img)
-    img.alpha_composite(_brand_layer(LOGO_H), (M, LOGO_Y))
-    if at:
-        f = _font("Medium", 24)
-        text = f"Updated {at}"
-        x = W - M - d.textlength(text, font=f)
-        d.ellipse((x - 26, 73 - 6, x - 14, 73 + 6), fill=BRAND)
-        d.text((W - M, 73), text, font=f, fill=C["text2"], anchor="rm")
-    d.text((M, H - BAND - 46), SITE_URL.split("://", 1)[-1] + url_path, font=_font("Medium", 24), fill=C["text3"],
-           anchor="ls")
-    d.rectangle((0, H - BAND, W, H), fill=BRAND)
-    return img, d
-
-
 def _encode(img) -> bytes:
-    """The card as PNG bytes. 256 colors, no dithering: it looks the same here and the file is about a third the
-    size. The logo's ball is small but has a lot of shades, so six more copies of it sit below the card while the
-    colors are picked. Without them it comes out blotchy."""
+    """The picture as PNG bytes. 256 colors, no dithering: it looks the same here and the file is about a third the
+    size. The logo's ball is small but has a lot of shades, so six more copies of it sit below the picture while the colors are
+    picked. Without them it comes out blotchy."""
     from PIL import Image
-    tall = Image.new("RGB", (W, H + LOGO_H), C["bg"])
+    w, h = img.size
+    tall = Image.new("RGB", (w, h + LOGO_H), "#ffffff")
     tall.paste(img.convert("RGB"), (0, 0))
-    x, y = cards.LOGO if NEW_LOOK else (M, LOGO_Y)
+    x, y = cards.LOGO
     ball = tall.crop((x + LOGO_H // 4, y, x + LOGO_H // 4 + LOGO_H, y + LOGO_H))   # between the brackets
     for i in range(6):
-        tall.paste(ball, (i * LOGO_H, H))
+        tall.paste(ball, (i * LOGO_H, h))
     buf = io.BytesIO()
-    tall.quantize(256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).crop((0, 0, W, H)).save(
+    tall.quantize(256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).crop((0, 0, w, h)).save(
         buf, "PNG", compress_level=9)
     return buf.getvalue()
 
 
 def _write(data: bytes, path: Path) -> str:
-    """Write a card and return a short hash of its bytes (the version in the page's image URL)."""
+    """Write a picture and return a short hash of its bytes (the version in the page's image URL)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
     return hashlib.sha1(data).hexdigest()[:10]
@@ -324,203 +216,52 @@ def version(path: Path) -> str | None:
         return None
 
 
-def _top_panel(img, d, top: list, box: tuple, rows: int = 5, title: str = "TOP 5 TODAY"):
-    """A card of the top teams: rank, logo, name, a bar for Power, and the number."""
-    x0, y0, x1, y1 = box
-    d.rounded_rectangle(box, radius=28, fill=C["surface"], outline=C["line"], width=2)
-    pad = 34
-    d.text((x0 + pad, y0 + 50), title, font=_font("SemiBold", 21), fill=C["text3"], anchor="ls")
-    d.text((x1 - pad, y0 + 50), "POWER", font=_font("SemiBold", 21), fill=C["text3"], anchor="rs")
-    top = top[:rows]
-    hi = max([t["power"] for t in top if t.get("power") is not None] + [1e-9])
-    row_h = (y1 - y0 - 76) / max(rows, 1)
-    logo = min(52, round(row_h * 0.62))
-    name_f = _font("SemiBold", 31 if row_h > 80 else 27)
-    val_f = _font("SemiBold", 29 if row_h > 80 else 25)
-    for i, t in enumerate(top):
-        top_y = y0 + 70 + i * row_h
-        cy = top_y + row_h / 2 - 6
-        if i:
-            d.line((x0 + pad, top_y, x1 - pad, top_y), fill=C["line"], width=2)
-        d.text((x0 + pad + 10, cy), str(t["rank"]), font=_font("SemiBold", 26), fill=C["text3"], anchor="mm")
-        _team_mark(img, d, t, x0 + pad + 30 + logo / 2 + 14, cy + 4, logo)
-        nx = x0 + pad + 30 + logo + 34
-        val = _signed(t["power"]) if t.get("power") is not None else ""
-        vw = d.textlength("+00.0", font=val_f)
-        d.text((nx, cy - 4), _fit(d, t["team"], name_f, x1 - pad - vw - 24 - nx), font=name_f, fill=C["text"],
-               anchor="ls")
-        d.text((x1 - pad, cy + 6), val, font=val_f, fill=C["text"], anchor="rm")
-        if t.get("power") is not None and t["power"] > 0:
-            bw = (x1 - pad - vw - 28 - nx) * t["power"] / hi
-            d.rounded_rectangle((nx, cy + 10, nx + max(bw, 10), cy + 20), radius=5, fill=team_color(t))
-
-
-def _pct_big(p: float) -> str:
-    return "<1%" if p < 0.005 else f"{round(100 * p)}%"
-
-
-def render_league(league: str, S: dict, path: Path) -> str:
-    img, d = _canvas(S.get("at"), f"/{league}")
-    big, small = {"nfl": ("NFL", "power ratings"), "cfb": ("College", "football power ratings")}[league]
-    if S.get("label"):
-        small += f" · {S['label']}"
-    d.text((M - 4, 236), big, font=_font("ExtraBold", 112), fill=C["text"], anchor="ls")
-    f = _sized(d, small, "SemiBold", 34, 520, 26) or _font("SemiBold", 26)
-    d.text((M, 290), _fit(d, small, f, 520), font=f, fill=C["text2"], anchor="ls")
-    fav = S.get("fav")
-    lead = fav or (S.get("top") or [None])[0]
-    if lead:                                    # the title favorite and their odds (or, without odds, No. 1)
-        label = f"{TITLE[league]} favorite" if fav else "No. 1 today"
-        d.text((M, 392), label.upper(), font=_font("SemiBold", 21), fill=C["text3"], anchor="ls")
-        _team_mark(img, d, lead, M + 34, 446, 68)
-        num = _pct_big(fav["p"]) if fav else ""
-        nf = _font("ExtraBold", 56)
-        nw = d.textlength(num, font=nf) if num else 0
-        tf = _sized(d, lead["team"], "ExtraBold", 56, 560 - (M + 88) - nw - 22, 34) or _font("ExtraBold", 34)
-        tw = d.textlength(_fit(d, lead["team"], tf, 560 - (M + 88) - nw - 22), font=tf)
-        d.text((M + 88, 466), _fit(d, lead["team"], tf, 560 - (M + 88) - nw - 22), font=tf, fill=C["text"], anchor="ls")
-        if num:
-            d.text((M + 88 + tw + 20, 466), num, font=nf, fill=BRAND, anchor="ls")
-    _top_panel(img, d, S.get("top", []), (630, 124, W - M, 544))
-    return _save(img, path)
-
-
-def render_home(S: dict, path: Path) -> str:
-    from .site import LEAGUES
-    img, d = _canvas(S["home"].get("at"), "")
-    d.text((M - 3, 182), "Football ratings and forecasts", font=_font("ExtraBold", 58), fill=C["text"], anchor="ls")
-    d.text((M, 226), "Every NFL and Division I team, updated as games finish", font=_font("Medium", 27),
-           fill=C["text2"], anchor="ls")
-    gap = 24
-    cw = (W - 2 * M - gap * (len(LEAGUES) - 1)) / len(LEAGUES)
-    for k, lg in enumerate(LEAGUES):
-        x = M + k * (cw + gap)
-        _top_panel(img, d, S.get(lg, {}).get("top", []), (x, 256, x + cw, 524), rows=3,
-                   title=f"{NAMES[lg].upper()} · TOP 3")
-    return _save(img, path)
-
-
-def render_team(league: str, t: dict, ctx: dict):
-    """A team's card (the image, not yet saved): logo, name, rank and record, four numbers with their ranks, and Power
-    by week."""
-    img, d = _canvas(ctx.get("at"), f"/{league}/team/{t['slug']}")
-    col = team_color(t)
-    tile = (M, 128, M + 340, 468)
-    d.rounded_rectangle(tile, radius=32, fill=_mix(col, C["bg"], 0.88))
-    _team_mark(img, d, t, (tile[0] + tile[2]) / 2, (tile[1] + tile[3]) / 2, 236)
-    x, right = 452, W - M
-    full = t.get("name") or t["team"]
-    f = _sized(d, full, "ExtraBold", 72, right - x, 54)
-    if f is None:
-        full, f = t["team"], _sized(d, t["team"], "ExtraBold", 72, right - x, 40) or _font("ExtraBold", 40)
-    d.text((x - 3, 192), full, font=f, fill=C["text"], anchor="ls")
-    where = "the NFL" if league == "nfl" else "Division I"
-    rec = f"{t.get('w', 0)}-{t.get('l', 0)}" + (f"-{t['t']}" if t.get("t") else "")
-    bits = [f"#{t['rank']} in {where}", rec]
-    if t.get("rank_cfp"):
-        bits.insert(1, f"CFP #{t['rank_cfp']}")
-    if t.get("div"):
-        bits.append(t["div"])
-    d.text((x, 240), _fit(d, " · ".join(bits), _font("SemiBold", 30), right - x), font=_font("SemiBold", 30),
-           fill=C["text2"], anchor="ls")
-    n = ctx["n"]
-    stats = [("POWER", _signed(t["power"]) if t.get("power") is not None else "–", f"#{t['rank']} of {n}"),
-             ("OFFENSE", f"{t['off']:.1f}" if t.get("off") is not None else "–", ctx["off_rank"].get(t["slug"])),
-             ("DEFENSE", f"{t['def']:.1f}" if t.get("def") is not None else "–", ctx["def_rank"].get(t["slug"]))]
-    p = t.get("p_playoffs")
-    if p is not None:
-        stats.append(("PLAYOFFS" if league == "nfl" else "CFP ODDS", _pct_big(p),
-                      f"Proj. {t['proj_w']:.0f} wins" if t.get("proj_w") is not None else None))
-    gap = 16
-    tw = (right - x - gap * (len(stats) - 1)) / len(stats)
-    for i, (lab, val, sub) in enumerate(stats):
-        tx = x + i * (tw + gap)
-        d.rounded_rectangle((tx, 272, tx + tw, 392), radius=20, fill=C["surface"], outline=C["line"], width=2)
-        d.text((tx + 20, 304), lab, font=_font("SemiBold", 18), fill=C["text3"], anchor="ls")
-        d.text((tx + 18, 352), val, font=_sized(d, val, "ExtraBold", 44, tw - 36, 28) or _font("ExtraBold", 28),
-               fill=col if lab == "POWER" else C["text"], anchor="ls")
-        if sub:
-            d.text((tx + 20, 378), _fit(d, sub, _font("Medium", 18), tw - 36), font=_font("Medium", 18),
-                   fill=C["text3"], anchor="ls")
-    pts = ctx["history"].get(t["team"]) or []
-    if len(pts) >= 3:
-        _spark(d, pts, (x, 420, right, 540), col, "POWER BY WEEK", f"Weeks {pts[0][0]} to {pts[-1][0]}",
-               _signed)
-    return img
-
-
-def _spark(d, pts: list, box: tuple, col: str, title: str, span: str, fmt, invert: bool = False):
-    """A small line chart scaled to its own range, with a dot on the latest point. ``invert`` puts low values on top
-    (ranks). Otherwise a faint dashed line marks 0 (an average team) when it's in range. The first and last values
-    are labeled, written by ``fmt``."""
-    x0, y0, x1, y1 = box
-    d.text((x0, y0 + 14), title, font=_font("SemiBold", 18), fill=C["text3"], anchor="ls")
-    d.text((x1, y0 + 14), span, font=_font("Medium", 18), fill=C["text3"], anchor="rs")
-    top, bot = y0 + 40, y1 - 8
-    vals = [v for _, v in pts]
-    lo, hi = min(vals), max(vals)
-    pad = max((hi - lo) * 0.12, 1.0)
-    lo, hi = lo - pad, hi + pad
-    k0, k1 = pts[0][0], pts[-1][0]
-    X = lambda k: x0 + 8 + (x1 - x0 - 16) * (k - k0) / max(k1 - k0, 1)  # noqa: E731
-    def Y(v):
-        f = (v - lo) / (hi - lo)
-        return top + (bot - top) * f if invert else bot - (bot - top) * f
-    if not invert and lo < 0 < hi:
-        for xx in range(round(x0), round(x1), 14):
-            d.line((xx, Y(0), xx + 6, Y(0)), fill=C["line"], width=2)
-    line = [(X(k), Y(v)) for k, v in pts]
-    d.line(line, fill=col, width=5, joint="curve")
-    for x, y in line[:-1]:
-        d.ellipse((x - 3, y - 3, x + 3, y + 3), fill=col)
-    ex, ey = line[-1]
-    d.ellipse((ex - 9, ey - 9, ex + 9, ey + 9), fill=col, outline=C["bg"], width=3)
-    f = _font("SemiBold", 19)
-    for (x, y), v, side in ((line[0], pts[0][1], "l"), (line[-1], pts[-1][1], "r")):
-        up = y - top > 22                       # above the point, or below it when it's near the top
-        d.text((x - 4 if side == "l" else x + 4, y - 14 if up else y + 16), fmt(v), font=f,
-               fill=C["text"] if side == "r" else C["text3"], anchor=side + ("s" if up else "t"))
-
-
-# ------------------------------------------------------------------ the new look's pictures
-# cards.py draws these from the same numbers. They're off until the new look is on for everyone. To see them now, build
-# with NEW_LOOK=1.
-NEW_LOOK = os.environ.get("NEW_LOOK") == "1"
-
-
 def league_card(league: str, S: dict):
-    fav = S.get("fav")
-    lead = fav or S["top"][0]
-    return cards.league(_brand_layer(LOGO_H), _logo, name=NAMES[league], at=f"Updated {S['at']}", lead=lead,
-                        label="Title favorite" if fav else "No. 1 today", top=S["top"],
-                        number=_pct_big(fav["p"]) if fav else cards.signed(lead.get("power")), cap="" if fav else "Power")
+    odds = any(t.get("p_champ") for t in S["top"])
+    return cards.league(_wordmark(), _logo, name=NAMES[league], at=f"Updated {S['at']}", mid="Title" if odds else "",
+                        top=[{**t, "mid": cards.percent(t.get("p_champ") or 0)} for t in S["top"]])
 
 
 def home_card(S: dict):
-    return cards.home(_brand_layer(LOGO_H), _logo, title=("Football ratings", "and forecasts"), at=f"Updated {S['home']['at']}",
-                      leagues=[(name, S[lg]["top"][0]) for lg, name in (("nfl", "NFL"), ("cfb", "College")) if S[lg].get("top")])
+    return cards.home(_wordmark(), _logo, title="Football ratings and forecasts", at=f"Updated {S['home']['at']}",
+                      leagues=[(name, S[lg]["top"][:2]) for lg, name in (("nfl", "NFL"), ("cfb", "College")) if S[lg].get("top")])
+
+
+def season(league: str, t: dict, teams: dict) -> list[dict]:
+    """A team's games for its picture: who against, whether it's over, and the margin, or the one we expect."""
+    out = []
+    for g in (_load(league, f"teams/{t['slug']}.json") or {}).get("schedule") or []:
+        home, done = g["home"] == t["team"], g.get("home_pts") is not None
+        v = g["home_pts"] - g["away_pts"] if done else g.get("margin")
+        opp = g["away" if home else "home"]
+        out.append({"t": teams.get(opp), "name": opp, "done": done, "v": v if home or v is None else -v})
+    return out
 
 
 def team_card(league: str, t: dict, ctx: dict):
-    """A team's picture, with the words and numbers at the top of its page."""
+    """A team's picture, with the words, numbers, and season at the top of its page."""
     rec = "–".join(str(x) for x in (t.get("w", 0), t.get("l", 0), *([t["t"]] if t.get("t") else [])))
     city = (t.get("name") or "").replace(t["team"], "").strip() if league == "nfl" else ""
     where = [city, f"No. {t['rank_cfp']}" if t.get("rank_cfp") else "", rec, t.get("div")]
-    place = lambda k: cards.ordinal(int(ctx[k][t["slug"]].split()[0][1:])) if t["slug"] in ctx[k] else ""  # noqa: E731
-    stats = [("Offense", cards.tenth(t.get("off")), place("off_rank")), ("Defense", cards.tenth(t.get("def")), place("def_rank"))]
-    if t.get("p_playoffs") is not None:
-        stats.append(("Playoffs" if league == "nfl" else "Playoff", _pct_big(t["p_playoffs"]),
-                      f"{t['proj_w']:.0f} wins" if t.get("proj_w") is not None else ""))
-    pts = ctx["history"].get(t["team"]) or []
-    line = {"title": "Power by week", "points": pts, "last": cards.signed(pts[-1][1])} if len(pts) >= 3 else None
-    return cards.team(_brand_layer(LOGO_H), _logo, t, name=t["team"], sub=", ".join(x for x in where if x), what=NAMES[league],
-                      at=f"Updated {ctx['at']}", cap=f"Power, {cards.ordinal(t['rank'])} of {ctx['n']}", stats=stats, line=line)
+    stats = [("Offense", cards.tenth(t.get("off")), ctx["off_rank"].get(t["slug"], "")), ("Defense", cards.tenth(t.get("def")), ctx["def_rank"].get(t["slug"], ""))]
+    # a team that can still win it all has its odds: of making the playoffs, or of the last game once the field is set
+    p, cfb = t.get("p_playoffs"), league == "cfb"
+    if p or (p is not None and not cfb):
+        over = p == 1 if cfb else (ctx["week"] or 0) > 18
+        stats += [("Final" if cfb else "Super Bowl", cards.percent(t.get("p_sb") or 0), "") if over else
+                  ("Playoffs", cards.percent(p), f"{t['proj_w']:.1f} wins" if t.get("proj_w") is not None else ""),
+                  ("Title", cards.percent(t.get("p_champ") or 0), "")]
+    return cards.team(_wordmark(), _logo, t, name=t["team"], sub=", ".join(x for x in where if x), what=NAMES[league],
+                      at=f"Updated {ctx['at']}", cap=f"Power, {cards.ordinal(t['rank'])} of {ctx['n']}", stats=stats,
+                      games=season(league, t, ctx["teams"]))
 
 
-def _ranks(teams: list, key: str, high_first: bool) -> dict:
+def _ranks(league: str, teams: list, key: str, high_first: bool) -> dict:
+    """Each slug's rank, counted the way the team's own page does: one more than how many teams are better, and in college
+    among the teams at its level (FBS or FCS)."""
     have = [t for t in teams if t.get(key) is not None and t.get("slug")]
-    order = sorted(have, key=lambda t: t[key], reverse=high_first)
-    return {t["slug"]: f"#{i + 1} of {len(teams)}" for i, t in enumerate(order)}
+    peers = {t["slug"]: [x[key] for x in have if league != "cfb" or x.get("conf") == t.get("conf")] for t in have}
+    return {t["slug"]: cards.ordinal(1 + sum(v > t[key] if high_first else v < t[key] for v in peers[t["slug"]])) for t in have}
 
 
 def render_teams(league: str) -> dict[str, str]:
@@ -530,25 +271,24 @@ def render_teams(league: str) -> dict[str, str]:
     if not teams:
         return {}
     fetch_logos(t.get("logo") for t in teams)
-    hist = (_load(league, "power_history.json") or {}).get("teams") or {}
-    ctx = {"at": et_time(r.get("updated")), "n": len(teams), "history": hist,
-           "off_rank": _ranks(teams, "off", True), "def_rank": _ranks(teams, "def", False)}
+    ctx = {"at": et_time(r.get("updated")), "n": len(teams), "teams": {t["team"]: t for t in r["teams"]}, "week": r.get("wk_now"),
+           "off_rank": _ranks(league, teams, "off", True), "def_rank": _ranks(league, teams, "def", False)}
     # Drawing stays on this thread (fonts aren't safe to share across threads). Compressing, which takes most of the
-    # time, runs on the other cores while the next card is drawn.
+    # time, runs on the other cores while the next picture is drawn.
     from concurrent.futures import ThreadPoolExecutor
     jobs = {}
     with ThreadPoolExecutor(max(1, (os.cpu_count() or 2) - 1)) as ex:
         for t in teams:
             try:
-                jobs[t["slug"]] = ex.submit(_encode, (team_card if NEW_LOOK else render_team)(league, t, ctx))
-            except Exception as e:  # one odd team shouldn't cost the rest their cards
-                print(f"  team card {league}/{t['slug']}: {e!r}")
+                jobs[t["slug"]] = ex.submit(_encode, team_card(league, t, ctx))
+            except Exception as e:  # one odd team shouldn't cost the rest their pictures
+                print(f"  team picture {league}/{t['slug']}: {e!r}")
     out = {}
     for slug, job in jobs.items():
         try:
             out[slug] = _write(job.result(), SITE_ROOT / league / "team" / slug / "share.png")
         except Exception as e:
-            print(f"  team card {league}/{slug}: {e!r}")
+            print(f"  team picture {league}/{slug}: {e!r}")
     return out
 
 
@@ -557,11 +297,11 @@ def build() -> dict:
     from .site import LEAGUES
     S = build_summaries()
     try:
-        fetch_logos(t.get("logo") for lg in LEAGUES for t in S[lg].get("top", []) + [S[lg].get("fav") or {}])
+        fetch_logos(t.get("logo") for lg in LEAGUES for t in S[lg].get("top", []))
         for lg in LEAGUES:
             if S[lg].get("top"):
-                S[lg]["v"] = _save(league_card(lg, S[lg]), SITE_ROOT / lg / "share.png") if NEW_LOOK else render_league(lg, S[lg], SITE_ROOT / lg / "share.png")
-        S["home"]["v"] = _save(home_card(S), SITE_ROOT / "share.png") if NEW_LOOK else render_home(S, SITE_ROOT / "share.png")
+                S[lg]["v"] = _save(league_card(lg, S[lg]), SITE_ROOT / lg / "share.png")
+        S["home"]["v"] = _save(home_card(S), SITE_ROOT / "share.png")
     except Exception as e:  # missing Pillow or fonts: keep the text metadata, skip the images
         print(f"  share images skipped: {e!r}")
     return S

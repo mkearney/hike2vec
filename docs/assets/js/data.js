@@ -1,16 +1,19 @@
 // Loading the league's data files, and the team data most pages need.
 
-import { $, esc, isNum, etTime, sgn, pct, slugify } from "./util.js";
+import { isNum, pct, slugify } from "./util.js";
 import { cache, CFB, BASE, href } from "./league.js";
-import { logo } from "./colors.js";
 
-// A file asked for twice while it loads is fetched once. The page head starts the first view's files before the modules
-// load (window.EARLY, hike2vec/site.py EARLY_DATA), and the first get() of each takes that response.
+// Fetches a file. The page head asks for the first view's files before the modules load (window.EARLY, hike2vec/site.py
+// START_JS), and the first request for each takes that answer.
+async function grab(url) {
+  const early = window.EARLY && window.EARLY[url];
+  if (early) delete window.EARLY[url];
+  return (early && (await early)) || fetch(url, { cache: "no-cache" });
+}
+// A league's file, or the site's own when the name starts with a slash. One asked for twice while it loads is fetched once.
 const loading = {};
 async function load(name) {
-  const early = window.EARLY && window.EARLY[name];
-  if (early) delete window.EARLY[name];
-  const r = (early && (await early)) || (await fetch(`${BASE}data/${name}`, { cache: "no-cache" }));
+  const r = await grab(name[0] === "/" ? name : `${BASE}data/${name}`);
   if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`);
   return (cache[name] = await r.json());
 }
@@ -34,7 +37,7 @@ const wxText = (x) => {
   else { const pr = Math.max(x.r || 0, x.s || 0); if (pr >= 0.2) parts.push(`${pct(pr)} chance of ${x.s >= x.r ? "snow" : "rain"}`); }
   return parts.join(", ");
 };
-// weather worth a mention on a game card: strong wind, a likely rain or snow, freezing or very hot
+// weather worth a mention with a game: strong wind, a likely rain or snow, freezing or very hot
 const wxNotable = (x) => !!x && !x.in && ((x.w || 0) >= 15 || x.t <= 32 || x.t >= 90 || Math.max(x.r || 0, x.s || 0) >= 0.5);
 const rec = (t) => `${t.w}-${t.l}${t.t ? "-" + t.t : ""}`;
 // ---------------------------------------------------------------- shared data
@@ -43,7 +46,6 @@ async function teams() {
   if (RATINGS) return TEAMS;
   RATINGS = await get("ratings.json");
   RATINGS.teams.forEach((t) => { TEAMS[t.team] = t; });
-  const u = $("#updated"); if (u) u.textContent = `${RATINGS.label} · updated ${etTime(RATINGS.updated)}`;
   return TEAMS;
 }
 async function style() { if (!STYLE) STYLE = await get("style.json", true); return STYLE; }
@@ -54,31 +56,12 @@ const pollRank = (name) => { const t = CFB && TEAMS[name]; return t ? (cfpOn() ?
 // and the playoffs (FBS and FCS)
 const liveOK = (g) => !CFB || (!!g && (g.stype === 3 || /championship|playoff/i.test(g.note || "") || !!pollRank(g.home) || !!pollRank(g.away)));
 const arch = (blk, i) => (STYLE && isNum(i) ? STYLE.names[blk].archetypes[i] : null);
-const teamLink = (name, t = TEAMS[name]) => `<a href="${href("team", slugify(name))}" class="teamcell" title="${esc(t ? t.name : name)}">${logo(t)}<span class="nm">${esc(name)}</span></a>`;
-// the Matchups page's symbol, a flask: on every link into Matchups, so a win chance with a flask reads as "open in Matchups"
-const LAB_ICON = `<svg class="lab-ico" viewBox="0 0 16 16" aria-hidden="true"><path class="liq" d="M4.4 9.4h7.2l1.5 2.9a1.1 1.1 0 0 1-1 1.6H3.9a1.1 1.1 0 0 1-1-1.6z"/><path d="M5.8 1.9h4.4M6.7 1.9v4.2l-3.9 6.3a1.1 1.1 0 0 0 1 1.6h8.4a1.1 1.1 0 0 0 1-1.6L9.3 6.1V1.9"/></svg>`;
 const labHref = (a, b, site, po) => `${href("matchup")}?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}&site=${site}&po=${po ? 1 : 0}`;
-const qbChip = (t) => {
-  if (!t.qb) return "";
-  const pts = t.qb_pts || 0;
-  const chip = Math.abs(pts) < 0.3 ? "" : pts < 0 ? `<span class="pill bad" title="Expected starter vs the team's recent starters, points per game">${sgn(pts)} pts</span>`
-    : `<span class="pill good" title="Expected starter vs the team's recent starters, points per game">${sgn(pts)} pts</span>`;
-  return `<span class="qbline">${esc(t.qb)} ${chip}</span>`;
-};
-
-// conference / division filter: AFC, NFC and the divisions; or FBS, FCS and the college conferences
-const confSelect = (id, cur, teams, all = "All teams") => {
-  const top = CFB ? ["FBS", "FCS"] : ["AFC", "NFC"];
-  const sub = (lvl) => [...new Set(teams.filter((t) => !lvl || t.conf === lvl).map((t) => t.div))].filter(Boolean).sort();
-  const opt = (v, l = v) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`;
-  const groups = CFB ? top.map((lvl) => `<optgroup label="${lvl} conferences">${sub(lvl).map((d) => opt(`${lvl}:${d}`, d)).join("")}</optgroup>`).join("")
-    : sub().map((d) => opt(d)).join("");
-  return `<select id="${id}" aria-label="${CFB ? "Level or conference" : "Conference or division"}">${opt("", all)}${top.map((c) => opt(c, CFB ? `All ${c}` : c)).join("")}${groups}</select>`;
-};
 const inConf = (t, c) => !c || t.conf === c || t.div === c || (c.includes(":") && `${t.conf}:${t.div}` === c);
 
 // fresh data from the server: route() starts over when the pipeline has published since the page loaded
 const resetData = () => { TEAMS = {}; RATINGS = null; STYLE = null; };
 
-export { get, wxText, wxNotable, rec, TEAMS, RATINGS, STYLE, teams, style, cfpOn, pollRank, liveOK, arch, teamLink,
-  LAB_ICON, labHref, qbChip, confSelect, inConf, resetData };
+const playerHref = (p) => href("player", slugify(p.team), p.id);
+
+export { grab, get, wxText, wxNotable, rec, TEAMS, RATINGS, STYLE, teams, style, pollRank, liveOK, arch, labHref, inConf, resetData, playerHref };
