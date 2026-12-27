@@ -2,11 +2,12 @@
 
 Crawlers (iMessage, Slack, X, Discord) read static <meta> tags and never run the app, so every publish rewrites them.
 site.py puts the summary in the description and Open Graph tags. This module gathers the words and numbers for the
-pictures they point to, and cards.py draws them: docs/<league>/share.png (the top five and their title odds),
-docs/share.png (the best two in both leagues), and docs/<league>/team/<slug>/share.png for every team (its Power, every
-game so far and to come, and a few more numbers). Each picture says when its data was updated. The page's image URL ends
-in ?v= and a hash of the image's bytes, so the URL changes exactly when the picture does, and apps that cache previews
-by image URL fetch the new one.
+pictures they point to, and cards.py draws them. Each is called share.png and sits in its page's folder: home (the best
+two in both leagues), a league (the top five and their title odds), its Games, Players, Prospects, and Playoffs pages (the
+next games, or the top five), every team (its Power, every game so far and to come, and a few more numbers), the latest
+games, and the best players. Each picture says when its data was updated. The page's image URL ends in ?v= and a hash of
+the image's bytes, so the URL changes exactly when the picture does, and apps that cache previews by image URL fetch the
+new one.
 
 Team logos are downloaded once into data/logos (the Pages workflow keeps that folder in its cache). A team whose logo
 can't be fetched gets its initials instead.
@@ -20,7 +21,7 @@ import hashlib
 import io
 import json
 import os
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 
 from zoneinfo import ZoneInfo
@@ -218,8 +219,8 @@ def version(path: Path) -> str | None:
 
 def league_card(league: str, S: dict):
     odds = any(t.get("p_champ") for t in S["top"])
-    return cards.league(_wordmark(), _logo, name=NAMES[league], at=f"Updated {S['at']}", mid="Title" if odds else "",
-                        top=[{**t, "mid": cards.percent(t.get("p_champ") or 0)} for t in S["top"]])
+    return cards.ranking(_wordmark(), _logo, title=f"{NAMES[league]} top 5", at=f"Updated {S['at']}", word="Power", mid="Title" if odds else "",
+                         top=[{"t": t, "last": cards.signed(t.get("power")), "mid": cards.percent(t.get("p_champ") or 0)} for t in S["top"]])
 
 
 def home_card(S: dict):
@@ -240,9 +241,8 @@ def season(league: str, t: dict, teams: dict) -> list[dict]:
 
 def team_card(league: str, t: dict, ctx: dict):
     """A team's picture, with the words, numbers, and season at the top of its page."""
-    rec = "–".join(str(x) for x in (t.get("w", 0), t.get("l", 0), *([t["t"]] if t.get("t") else [])))
     city = (t.get("name") or "").replace(t["team"], "").strip() if league == "nfl" else ""
-    where = [city, f"No. {t['rank_cfp']}" if t.get("rank_cfp") else "", rec, t.get("div")]
+    where = [city, f"No. {t['rank_cfp']}" if t.get("rank_cfp") else "", record(t), t.get("div")]
     stats = [("Offense", cards.tenth(t.get("off")), ctx["off_rank"].get(t["slug"], "")), ("Defense", cards.tenth(t.get("def")), ctx["def_rank"].get(t["slug"], ""))]
     # a team that can still win it all has its odds: of making the playoffs, or of the last game once the field is set
     p, cfb = t.get("p_playoffs"), league == "cfb"
@@ -264,6 +264,26 @@ def _ranks(league: str, teams: list, key: str, high_first: bool) -> dict:
     return {t["slug"]: cards.ordinal(1 + sum(v > t[key] if high_first else v < t[key] for v in peers[t["slug"]])) for t in have}
 
 
+def draw_all(folder: Path, cards_: dict) -> dict[str, str]:
+    """Draws folder/<name>/share.png for each name: a function that returns its picture. Returns each one's version.
+    Drawing stays on this thread (fonts aren't safe to share across threads). Compressing, which takes most of the time,
+    runs on the other cores while the next picture is drawn."""
+    from concurrent.futures import ThreadPoolExecutor
+    jobs, out = {}, {}
+    with ThreadPoolExecutor(max(1, (os.cpu_count() or 2) - 1)) as ex:
+        for name, draw in cards_.items():
+            try:
+                jobs[name] = ex.submit(_encode, draw())
+            except Exception as e:  # one odd team shouldn't cost the rest their pictures
+                print(f"  picture {folder.name}/{name}: {e!r}")
+    for name, job in jobs.items():
+        try:
+            out[name] = _write(job.result(), folder / name / "share.png")
+        except Exception as e:
+            print(f"  picture {folder.name}/{name}: {e!r}")
+    return out
+
+
 def render_teams(league: str) -> dict[str, str]:
     """docs/<league>/team/<slug>/share.png for every team. Returns each slug's image version."""
     r = _load(league, "ratings.json") or {}
@@ -273,23 +293,186 @@ def render_teams(league: str) -> dict[str, str]:
     fetch_logos(t.get("logo") for t in teams)
     ctx = {"at": et_time(r.get("updated")), "n": len(teams), "teams": {t["team"]: t for t in r["teams"]}, "week": r.get("wk_now"),
            "off_rank": _ranks(league, teams, "off", True), "def_rank": _ranks(league, teams, "def", False)}
-    # Drawing stays on this thread (fonts aren't safe to share across threads). Compressing, which takes most of the
-    # time, runs on the other cores while the next picture is drawn.
-    from concurrent.futures import ThreadPoolExecutor
-    jobs = {}
-    with ThreadPoolExecutor(max(1, (os.cpu_count() or 2) - 1)) as ex:
-        for t in teams:
-            try:
-                jobs[t["slug"]] = ex.submit(_encode, team_card(league, t, ctx))
-            except Exception as e:  # one odd team shouldn't cost the rest their pictures
-                print(f"  team picture {league}/{t['slug']}: {e!r}")
-    out = {}
-    for slug, job in jobs.items():
-        try:
-            out[slug] = _write(job.result(), SITE_ROOT / league / "team" / slug / "share.png")
-        except Exception as e:
-            print(f"  team picture {league}/{slug}: {e!r}")
+    return draw_all(SITE_ROOT / league / "team", {t["slug"]: partial(team_card, league, t, ctx) for t in teams})
+
+
+# ------------------------------------------------------------------ what this site's data calls things
+def record(t: dict) -> str:
+    return "–".join(str(x) for x in (t.get("w", 0), t.get("l", 0), *([t["t"]] if t.get("t") else [])))
+
+
+def games(league: str) -> tuple[list[dict], list[dict]]:
+    """The games to come and the ones that are over: {"id", "start", "a": the visitors, "b": the home team, "neutral",
+    "margin": how much we have the home team winning by, "p": its chance, "score": both teams', or nothing yet}."""
+    def one(g: dict) -> dict:
+        pts = [g.get("away_pts"), g.get("home_pts")]
+        return {"id": str(g.get("id") or ""), "start": g.get("date"), "neutral": bool(g.get("neutral")), "a": g["away"], "b": g["home"],
+                "margin": g.get("margin"), "p": g.get("p_home"), "score": None if None in pts else pts}
+    d = _load(league, "games.json") or {}
+    return [one(g) for g in d.get("upcoming") or []], [one(g) for g in d.get("results") or []]
+
+
+# Each position group as the player pages have it (TABS in stats.js): what its players are called, the positions, the plays
+# it takes to be ranked, the main number, the plain ones, and how many players get a picture in the NFL and in college.
+GROUPS = [
+    ("quarterback", "quarterbacks", ("QB",), ("db_n", 40), "db_imp", ("pass_yds", "pass_td", "pass_int", "db_val"), (40, 40)),
+    ("running back", "running backs", ("RB", "FB"), ("rush_n", 25), "rush_imp", ("rush_yds", "rush_td", "rec_yds", "rush_val"), (45, 30)),
+    ("receiver", "receivers", ("WR",), ("tgt_n", 15), "tgt_imp", ("rec_yds", "rec_td", "rec", "tgt_val"), (60, 40)),
+    ("tight end", "tight ends", ("TE",), ("tgt_n", 15), "tgt_imp", ("rec_yds", "rec_td", "rec", "tgt_val"), (25, 10)),
+    ("defensive lineman", "defensive linemen", ("DE", "DT", "NT", "DL", "EDGE"), ("def_g", 3), "def_imp", ("sacks", "tackles", "tfl", "def_val"), (40, 20)),
+    ("linebacker", "linebackers", ("LB", "OLB", "ILB", "MLB", "DEF"), ("def_g", 3), "def_imp", ("tackles", "sacks", "tfl", "def_val"), (30, 15)),
+    ("defensive back", "defensive backs", ("CB", "S", "SS", "FS", "DB", "SAF", "NB"), ("def_g", 3), "def_imp", ("pd", "ints", "tackles", "def_val"), (40, 20)),
+]
+WORDS = {"pass_yds": "Passing yards", "pass_td": "Touchdowns", "pass_int": "Interceptions", "rush_yds": "Rushing yards", "rush_td": "Touchdowns", "rec_yds": "Receiving yards", "rec_td": "Touchdowns",
+         "rec": "Catches", "sacks": "Sacks", "tackles": "Tackles", "tfl": "Tackles for loss", "pd": "Passes defended", "ints": "Interceptions", "wpa": "WPA"}
+
+
+def _number(k: str, v: float) -> str:
+    if k == "wpa" or k.endswith("_val"):
+        return cards.signed(v, 2 if k in ("wpa", "def_val") else 3)
+    return f"{v:,.1f}" if k == "sacks" and v % 1 else f"{v:,.0f}"
+
+
+def best_players(league: str) -> list[dict]:
+    """The best players at each position by Impact, with the numbers at the top of their pages. Ranks are among everyone
+    with enough plays there, and in college only the FBS."""
+    cfb = league == "cfb"
+    fbs = {t["team"] for t in (_load(league, "ratings.json") or {}).get("teams") or [] if not cfb or t.get("conf") == "FBS"}
+    every = [p for p in (_load(league, "players.json") or {}).get("players") or [] if p.get("team") in fbs]
+    out = []
+    for job, noun, pos, (cut, least), main, plain, most in GROUPS:
+        pool = [p for p in every if p.get("pos") in pos and (p.get(cut) or 0) >= least]
+        # The data leaves out a count of nothing (no sacks), and a rate for a player who never had the play
+        val = lambda p, k: p.get(k) if k == "wpa" or k.endswith(("_imp", "_val")) else p.get(k) or 0  # noqa: E731
+        def place(p: dict, k: str) -> str:
+            return "" if k == "pass_int" else cards.ordinal(1 + sum(x > val(p, k) for x in (val(q, k) for q in pool) if x is not None))
+        ranked = sorted((p for p in pool if p.get(main) is not None), key=lambda p: -p[main])
+        for p in ranked[:most[cfb]]:
+            stats = [(WORDS.get(k, "Value"), _number(k, val(p, k)), place(p, k)) for k in (*plain, "wpa") if val(p, k) is not None]
+            if len(stats) % 2:
+                stats.append(("Games", str(p.get("g") or 0), ""))
+            out.append({"id": str(p["id"]), "name": p["name"], "team": p["team"], "job": job, "sub": f"{p['team']}, {job}", "big": cards.signed(p[main], 2),
+                        "impact": p[main], "cap": f"Impact, {place(p, main)} of {len(ranked):,}", "stats": stats})
     return out
+
+
+def view_cards(league: str, S: dict) -> dict:
+    """The pictures for a league's own pages: {view: (a function that draws it, what it shows)}. The rest use the league's."""
+    r = _load(league, "ratings.json") or {}
+    teams, at, out = {t["team"]: t for t in r.get("teams") or []}, f"Updated {S['at']}", {}
+    top = partial(cards.ranking, _wordmark(), _logo, at=at)
+    out["games"] = (partial(slate_card, league, S, teams), "the next games, with our spreads")
+    qbs = [p for p in best_players(league) if p["job"] == "quarterback"][:5]            # the page opens on quarterbacks
+    if qbs:
+        out["players"] = (partial(top, title=f"{NAMES[league]} quarterbacks", word="Impact", mid="Yards", top=[
+            _top_player(p, teams, p["big"], next(n for word, n, _ in p["stats"] if word == "Passing yards")) for p in qbs]), "the top five quarterbacks by Impact: " + ", ".join(p["name"] for p in qbs))
+    fav = sorted((t for t in teams.values() if t.get("p_champ")), key=lambda t: -t["p_champ"])[:5]
+    if fav:
+        # once everyone left is in the playoffs, the chance of the last game says more
+        final = all(t.get("p_playoffs") == 1 for t in fav)
+        k, mid = ("p_sb", "Final" if league == "cfb" else "Super Bowl") if final else ("p_playoffs", "Playoffs")
+        out["playoffs"] = (partial(top, title=f"{NAMES[league]} title odds", word="Title", mid=mid, top=[
+            {"t": t, "last": cards.percent(t["p_champ"]), "mid": cards.percent(t.get(k) or 0)} for t in fav]), "the five title favorites: " + ", ".join(t["team"] for t in fav))
+    d = _load(league, "prospects.json") or {}
+    # the page's order: by the chance of the first round, among those who can enter this draft
+    board = sorted((p for p in d.get("players") or [] if p.get("eligible") is not False), key=lambda p: -p["p32"])[:5]
+    if board:
+        out["prospects"] = (partial(top, title=f"{d['draft_year']} NFL draft", word="1st round", mid="Top 10", top=[
+            _top_player(p, teams, cards.percent(p["p32"]), cards.percent(p["p10"])) for p in board]), "our top five prospects: " + ", ".join(p["name"] for p in board))
+    return out
+
+
+# ------------------------------------------------------------------ games
+def _start(g: dict) -> dt.datetime | None:
+    """When a game starts, in Eastern time."""
+    try:
+        return dt.datetime.fromisoformat(str(g["start"]).replace("Z", "+00:00")).astimezone(ET)
+    except ValueError:
+        return None
+
+
+def et_day(g: dict) -> str:
+    return f"{_start(g):%b} {_start(g).day}"
+
+
+def _clock(t: dt.datetime) -> str:
+    return f"{t.hour % 12 or 12}:{t:%M} {'AM' if t.hour < 12 else 'PM'}"
+
+
+def slate_card(league: str, S: dict, teams: dict):
+    """The Games page: the five best games of the next day that has any, by how high the two teams rank. A day with fewer
+    than five takes in the days after it."""
+    far = max((t["rank"] for t in teams.values()), default=0) + 1
+    rank = lambda name: (teams.get(name) or {}).get("rank") or far  # noqa: E731
+    days = {}
+    for g in games(league)[0]:
+        if g["margin"] is not None and _start(g):
+            days.setdefault(_start(g).date(), []).append(g)
+    picked, used = [], []
+    for day in sorted(days):
+        if len(picked) >= 5:
+            break
+        used.append(day)
+        picked += sorted(days[day], key=lambda g: rank(g["a"]) + rank(g["b"]))[:5 - len(picked)]
+    if not picked:
+        return None
+    one, rows = len(used) == 1, []
+    for g in sorted(picked, key=_start):
+        a, b, t = _team(teams, g["a"]), _team(teams, g["b"]), _start(g)
+        best = b if g["margin"] > 0 else a
+        rows.append({"when": _clock(t) if one else f"{t:%b} {t.day}", "a": a, "b": b, "at": "" if g["neutral"] else "@", "pick": best.get("abbr") or best["team"], "by": abs(g["margin"])})
+    title = f"{NAMES[league]} games" + (f", {used[0]:%b} {used[0].day}" if one else "")
+    return cards.slate(_wordmark(), _logo, title=title, at=f"Updated {S['at']}, times are Eastern" if one else f"Updated {S['at']}", games=rows)
+
+
+def _team(teams: dict, name: str) -> dict:
+    return teams.get(name) or {"team": name}
+
+
+def recent_games(league: str) -> list[dict]:
+    """The games that get a page of their own: the last three days' and the next day and a half's. People share a game while it's on
+    or just after, and there are too many to draw them all."""
+    now = dt.datetime.now(ET)
+    ahead, done = games(league)
+    return [g for g in done + ahead if g["id"] and _start(g) and now - dt.timedelta(days=3) < _start(g) < now + dt.timedelta(hours=36)]
+
+
+def game_card(league: str, g: dict, teams: dict, at: str):
+    t, done, sides = _start(g), g["score"] is not None, []
+    for i, name in enumerate((g["a"], g["b"])):
+        x = _team(teams, name)
+        up = (g["score"][i] > g["score"][1 - i]) if done else g["margin"] is not None and (g["margin"] > 0) == bool(i) and abs(g["margin"]) >= 0.05
+        n = f"{g['score'][i]:.0f}" if done else f"−{abs(g['margin']):.1f}" if up else ""
+        sub = ", ".join(w for w in (cards.ordinal(x["rank"]) if x.get("rank") else "", record(x) if x.get("rank") else "") if w)
+        sides.append({"t": x, "sub": sub, "p": None if g["p"] is None else g["p"] if i else 1 - g["p"], "n": n, "best": up})
+    return cards.game(_wordmark(), _logo, what=f"{NAMES[league]}, {t:%b} {t.day}" + ("" if done else f", {_clock(t)} ET"), at=f"Updated {at}", sides=sides, done=done)
+
+
+def render_games(league: str) -> list[tuple[dict, str | None]]:
+    """docs/<league>/game/<id>/share.png for the latest games. Returns the games, each with its picture's version."""
+    r, xs = _load(league, "ratings.json") or {}, recent_games(league)
+    teams = {t["team"]: t for t in r.get("teams") or []}
+    v = draw_all(SITE_ROOT / league / "game", {g["id"]: partial(game_card, league, g, teams, et_time(r.get("updated"))) for g in xs})
+    return [(g, v.get(g["id"])) for g in xs]
+
+
+# ------------------------------------------------------------------ players
+def _top_player(p: dict, teams: dict, last: str, mid: str = "") -> dict:
+    """A player's row in a list."""
+    t = _team(teams, p["team"])
+    return {"t": t, "name": p["name"], "note": t.get("abbr") or p["team"], "last": last, "mid": mid}
+
+
+def render_players(league: str) -> list[tuple[dict, str | None]]:
+    """docs/<league>/player/<team>/<id>/share.png for the best players. Returns the players, each with its picture's
+    version and what the picture says."""
+    r, xs = _load(league, "ratings.json") or {}, best_players(league)
+    teams = {t["team"]: t for t in r.get("teams") or []}
+    at = f"Updated {et_time(r.get('updated'))}"
+    xs = [x for x in xs if (teams.get(x["team"]) or {}).get("slug")]
+    v = draw_all(SITE_ROOT / league / "player", {f"{teams[x['team']]['slug']}/{x['id']}": partial(
+        cards.player, _wordmark(), _logo, teams[x["team"]], name=x["name"], sub=x["sub"], what=NAMES[league], at=at, cap=x["cap"], big=x["big"], stats=x["stats"]) for x in xs})
+    return [({**x, "slug": teams[x["team"]]["slug"]}, v.get(f"{teams[x['team']]['slug']}/{x['id']}")) for x in xs]
 
 
 def build() -> dict:
@@ -301,6 +484,11 @@ def build() -> dict:
         for lg in LEAGUES:
             if S[lg].get("top"):
                 S[lg]["v"] = _save(league_card(lg, S[lg]), SITE_ROOT / lg / "share.png")
+                S[lg]["views"] = {}
+                for view, (draw, says) in view_cards(lg, S[lg]).items():
+                    img = draw()
+                    if img is not None:
+                        S[lg]["views"][view] = (_save(img, SITE_ROOT / lg / view / "share.png"), says)
         S["home"]["v"] = _save(home_card(S), SITE_ROOT / "share.png")
     except Exception as e:  # missing Pillow or fonts: keep the text metadata, skip the images
         print(f"  share images skipped: {e!r}")
