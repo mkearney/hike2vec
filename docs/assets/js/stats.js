@@ -1,8 +1,8 @@
 // What each position is measured by: the columns of its tab on Players, and the numbers on a player's own page.
 
-import { esc, isNum } from "../js/util.js";
-import { CFB } from "../js/league.js";
-import { money, deal } from "../js/contracts.js";
+import { esc, isNum } from "./util.js";
+import { CFB } from "./league.js";
+import { money, deal } from "./contracts.js";
 import { col } from "./table.js";
 
 const AVG = `compared with what an average ${CFB ? "team at the same level (FBS or FCS)" : "offense"} gets from the same defenses`;

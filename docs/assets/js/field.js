@@ -2,7 +2,7 @@
 // football on it. Matchups uses it for edges (the ball sits nearer the team the edge favors) and team pages for ranks
 // (the ball drives from the left goal line toward the right end zone, further for a better rank).
 
-import { esc, art } from "./util.js";
+import { art } from "./util.js";
 
 // The field is drawn in a 1000 x 116 box that scales with the row, so it keeps its shape at any width. The playing
 // surface narrows toward the far sideline; a darker band below it is the field's front edge; the goalposts rise into
@@ -68,12 +68,6 @@ function field(x0, x1, cls = "") {
     <span class="fx-shadow" style="left:${b.left.toFixed(1)}%;top:${b.top.toFixed(1)}%"></span><span class="fx-ball" style="left:${b.left.toFixed(1)}%;top:${b.top.toFixed(1)}%">${BALL}</span></div>`;
 }
 
-// One rank as a drive: p is 0 (worst) to 1 (best); right is the text at the end of the row, tip the hover text.
-function fieldRow(lab, p, right, tip = "") {
-  const x1 = 11 + 98 * Math.max(0, Math.min(1, p));
-  return `<div class="fdr"${tip ? ` title="${esc(tip)}"` : ""}><span class="fdr-lab">${esc(lab)}</span>${field(10, x1, "one")}<span class="fdr-r num">${right}</span></div>`;
-}
-
 // ---------------------------------------------------------------- the whole field
 // The same field from higher up, for the top of a matchup: each team's color and name in its end zone, its logo on its
 // half, and the ball at X, in yards from the left end line: where the forecast puts it, or where it is in a live game.
@@ -102,4 +96,4 @@ function gridiron(X, a, b, first = null) {
     <span class="floor-shadow" style="left:${left.toFixed(1)}%;top:${top.toFixed(1)}%"></span><span class="floor-ball" style="left:${left.toFixed(1)}%;top:${top.toFixed(1)}%">${BALL}</span></div>`;
 }
 
-export { field, fieldRow, gridiron };
+export { field, gridiron };

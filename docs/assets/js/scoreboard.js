@@ -5,7 +5,7 @@ import { CFB } from "./league.js";
 import { get, TEAMS, teams, liveOK } from "./data.js";
 import { FEED, secs, LIVE, liveModel, wclk, wpOf, alias, halfOf } from "./live.js";
 
-// ---------------------------------------------------------------- the scoreboard (Games page cards, nav dot)
+// ---------------------------------------------------------------- the scoreboard (the lists of games, the nav's dot)
 // Read only while a game could be on: from kickoff to five hours after, by the schedule in games.json.
 const SB = { map: new Map(), at: 0, timer: 0, subs: new Set(), recv: new Map(), wp: new Map() };
 const inWindow = (games) => {

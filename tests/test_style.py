@@ -9,8 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PKG = ROOT / "hike2vec"
 PY_FILES = [PKG / "site.py", PKG / "share.py", PKG / "cards.py", PKG / "model_cards.py"]
-# the front end: app.js, the ES modules it imports from docs/assets/js/, and the new look's in next/
-JS_FILES = [ROOT / "docs/assets/app.js", *sorted((ROOT / "docs/assets").glob("js/*.js")), *sorted((ROOT / "docs/assets").glob("next/*.js"))]
+JS_FILES = [ROOT / "docs/assets/app.js", *sorted((ROOT / "docs/assets/js").glob("*.js"))]     # the front end: app.js and the ES modules it imports
 
 BANNED = ["delve", "journey", "landscape", "navigate", "tapestry", "realm", "crucial", "robust", "leverage",
           "unlock", "game-changer", "seamless", "testament", "nuanced", "profound", "vibrant", "in today's world",
@@ -69,8 +68,7 @@ def test_site_names_no_sources():
 
 
 def test_update_times_shown_in_eastern():
-    """Update times are stored in UTC. Every one the site shows goes through etTime, which prints Eastern (Detroit), or
-    stamp (util.js), which shows how long ago it was with the Eastern time on hover."""
+    """Update times are stored in UTC. Every one the site shows goes through etTime, which prints Eastern (Detroit)."""
     js = "\n".join(strip_js_comments(f.read_text()) for f in JS_FILES)
-    raw = [m.group(0) for m in re.finditer(r"\$\{[^{}]*\.updated\b[^{}]*\}", js) if "etTime(" not in m.group(0) and "stamp(" not in m.group(0)]
+    raw = [m.group(0) for m in re.finditer(r"\$\{[^{}]*\.updated\b[^{}]*\}", js) if "etTime(" not in m.group(0)]
     assert not raw, raw

@@ -1,142 +1,124 @@
-// A team's own page.
+// A team's own page: its Power, every game of the season, the next one, and everything behind the rating.
 
-import { $, esc, isNum, fmt, sgn, pct, ord, slugify, pctRank } from "./util.js";
+import { $, esc, isNum, fmt, sgn, pct, ord, slugify, inTZ, pctRank } from "./util.js";
 import { app, CFB, REG_WEEKS, href } from "./league.js";
-import { logo, tcOf } from "./colors.js";
-import { showTip, hideTip } from "./tooltip.js";
-import { get, rec, TEAMS, RATINGS, STYLE, style, liveOK, arch, teamLink, LAB_ICON, labHref } from "./data.js";
-import { playerLink } from "./players.js";
-import { fieldRow } from "./field.js";
+import { get, teams, TEAMS, RATINGS, style, arch, rec, pollRank, liveOK, labHref, playerHref } from "./data.js";
+import { SB, sbTick } from "./scoreboard.js";
+import { field } from "./field.js";
+import { teamVars, css, TRAIL, LINE } from "./colors.js";
+import { ICON, lead, gameList, strip, words, sheet } from "./parts.js";
+import { facts, injuries, schedule, season, slate } from "./profile.js";
+import { peers } from "./teams.js";
+import { toGame, SPREADS, kickoff, lastName } from "./games.js";
+import { redraw, keep, showing } from "./shell.js";
+import { col, table, settle, sortBy, opened, step } from "./table.js";
 
-// ================================================================ TEAM
-function lineChart(el, pts, color, label) {
-  if (pts.length < 2) { el.innerHTML = `<p class="faint small">Not enough games yet.</p>`; return; }
-  const W = 560, H = 210, P = { l: 34, r: 14, t: 14, b: 24 };
-  const ys = pts.map((p) => p.y);
-  let lo = Math.min(...ys, 0), hi = Math.max(...ys, 0);
-  const pad = Math.max(1.5, (hi - lo) * 0.15); lo -= pad; hi += pad;
-  const x = (i) => P.l + (i / (pts.length - 1)) * (W - P.l - P.r);
-  const y = (v) => P.t + (1 - (v - lo) / (hi - lo)) * (H - P.t - P.b);
-  const path = pts.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.y).toFixed(1)}`).join("");
-  let grid = "";
-  for (let i = 0; i <= 4; i++) {
-    const v = lo + ((hi - lo) * i) / 4;
-    grid += `<line class="grid-line" x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}"/><text x="${P.l - 6}" y="${y(v) + 3}" text-anchor="end">${v.toFixed(0)}</text>`;
-  }
-  grid += `<line class="grid-line" x1="${P.l}" x2="${W - P.r}" y1="${y(0)}" y2="${y(0)}" style="stroke:var(--text-3);stroke-dasharray:3 3"/>`;
-  const labels = [0, Math.floor(pts.length / 2), pts.length - 1].map((i) => `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${esc(pts[i].x)}</text>`).join("");
-  const last = pts[pts.length - 1];
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">
-      ${grid}<path d="${path}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-      <line class="hover-line" id="hl" x1="0" x2="0" y1="${P.t}" y2="${H - P.b}" style="display:none"/>
-      <circle id="hd" r="4" fill="${color}" stroke="var(--surface)" stroke-width="2" style="display:none"/>
-      <circle cx="${x(pts.length - 1)}" cy="${y(last.y)}" r="4" fill="${color}" stroke="var(--surface)" stroke-width="2"/>${labels}
-      <text x="${x(pts.length - 1) - 8}" y="${y(last.y) - 9}" text-anchor="end" style="fill:var(--text);font-weight:600">${sgn(last.y)}</text>
-      <rect x="${P.l}" y="0" width="${W - P.l - P.r}" height="${H}" fill="transparent" id="hz"/></svg>`;
-  const svg = $("svg", el), hz = $("#hz", el), hl = $("#hl", el), hd = $("#hd", el);
-  hz.addEventListener("mousemove", (e) => {
-    const b = svg.getBoundingClientRect();
-    const fx = ((e.clientX - b.left) / b.width) * W;
-    const i = Math.max(0, Math.min(pts.length - 1, Math.round(((fx - P.l) / (W - P.l - P.r)) * (pts.length - 1))));
-    hl.setAttribute("x1", x(i)); hl.setAttribute("x2", x(i)); hl.style.display = "";
-    hd.setAttribute("cx", x(i)); hd.setAttribute("cy", y(pts[i].y)); hd.style.display = "";
-    showTip(`<b>${esc(pts[i].x)}</b><br>${esc(label)}: ${sgn(pts[i].y)}`, e);
-  });
-  hz.addEventListener("mouseleave", () => { hl.style.display = hd.style.display = "none"; hideTip(); });
-}
-// Each end of the field, one stat per strip. The ball drives from the left goal line toward the right end zone,
-// further for a better rank. s: 1 when a higher number is better, -1 when lower is.
-const ENDS = {
-  offense: [["Scoring", "off", 1], ["Passing", "pass_o", 1], ["Running", "rush_o", 1], ["Play success", "sr_o", 1]],
-  defense: [["Scoring", "def", -1], ["Passing", "pass_d", -1], ["Running", "rush_d", -1], ["Play success", "sr_d", -1]],
+const TITLE = CFB ? "national title" : "Super Bowl", FINAL = CFB ? "title game" : "Super Bowl";
+
+// ---------------------------------------------------------------- the two ends of the field
+// One field for each part of the game. The ball gets further for a better rank.
+// [name, field, 1 if a higher number is better, what the number is, digits, what it's multiplied by]
+const EPA = "Expected points added (EPA) per", ENDS = {
+  o: ["Offense", [["Scoring", "off", 1, "Points a game against an average defense", 1], ["Passing", "pass_o", 1, `${EPA} dropback, compared with average`, 3], ["Running", "rush_o", 1, `${EPA} run, compared with average`, 3],
+    ["Play success", "sr_o", 1, "Share of plays that add expected points, in percentage points above average", 1, 100]]],
+  d: ["Defense", [["Scoring", "def", -1, "Points allowed a game against an average offense", 1], ["Passing", "pass_d", -1, `${EPA} dropback allowed, compared with average`, 3], ["Running", "rush_d", -1, `${EPA} run allowed, compared with average`, 3],
+    ["Play success", "sr_d", -1, "Share of opponents’ plays that add expected points, in percentage points above average", 1, 100]]],
 };
-const END_UNIT = { pass_o: "EPA per dropback", pass_d: "EPA per dropback", rush_o: "EPA per run", rush_d: "EPA per run" };
-function endCard(t, all, side) {
-  const rows = ENDS[side].map(([lab, k, s]) => {
-    if (!isNum(t[k])) return "";
-    const vals = all.map((x) => x[k]).filter(isNum), p = pctRank(vals, t[k]);
-    const rank = 1 + vals.filter((x) => s * (x - t[k]) > 0).length;
-    const v = k === "off" || k === "def" ? `${fmt(t[k])} points per game` : k.startsWith("sr") ? `Success rate ${sgn(100 * t[k])} points vs average` : `${sgn(t[k], 3)} ${END_UNIT[k]}`;
-    return fieldRow(lab, s > 0 ? p : 1 - p, `#${rank}`, `${v}, ${ord(rank)} of ${vals.length}`);
-  }).join("");
-  return `<div class="card fd-card fd-one"><h2>${side === "offense" ? "Offense" : "Defense"}</h2>${rows}</div>`;
+function end(t, side, all) {
+  const [title, rows] = ENDS[side];
+  const row = ([label, k, s, what, d, by = 1]) => {
+    const xs = all.map((x) => x[k]).filter(isNum), p = pctRank(xs, t[k]), at = 1 + xs.filter((v) => s * (v - t[k]) > 0).length;
+    return strip(label, field(10, 11 + 98 * (s > 0 ? p : 1 - p), "one"), ord(at), `${what}: ${(label === "Scoring" ? fmt : sgn)(by * t[k], d)}, ${ord(at)} of ${xs.length}.`);
+  };
+  return `<section class="sec"><h2>${title}</h2><div class="strips turf one" style="${css(teamVars(t, TRAIL))}">${rows.filter(([, k]) => isNum(t[k])).map(row).join("")}</div></section>`;
 }
-// a game to come shows the forecast as a spread, the betting way: −7 means this team by 7
-const gameLine = (g, me) => {
-  const home = g.home === me, opp = home ? g.away : g.home;
-  const where = g.neutral ? "N" : home ? "vs" : "@";
-  const p = home ? g.p_home : 1 - g.p_home, m = home ? g.margin : -g.margin;
-  // a game to come: the win chance opens it in Matchups, this team as Team A
-  let res = TEAMS[opp] ? `<a class="lab-link" href="${labHref(me, opp, g.neutral ? "n" : home ? "a" : "b", g.stype === 3)}" title="Open this game in Matchups" aria-label="${esc(`${pct(p)} to win. Open this game in Matchups.`)}">${pct(p)}${LAB_ICON}</a>`
-    : `<span class="muted">${pct(p)}</span>`;
-  if (isNum(g.home_pts)) {
-    const a = home ? g.home_pts : g.away_pts, b = home ? g.away_pts : g.home_pts;
-    res = `<span class="${a > b ? "pos" : a < b ? "neg" : ""}"><b>${a > b ? "W" : a < b ? "L" : "T"}</b> ${a}-${b}${g.ot ? " OT" : ""}</span>`;
-    if (g.id && liveOK(g)) res = `<a class="game-a" href="${href("game", esc(g.id))}" title="Open the game: win probability and every play">${res}</a>`;
-  }
-  return `<tr><td class="l faint">${esc(g.label.replace("Week ", "Wk "))}</td><td class="l faint">${where}</td><td class="l">${TEAMS[opp] ? teamLink(opp) : esc(opp)}</td>
-      <td>${res}</td><td class="hide-sm faint small">${isNum(g.home_pts) ? `pre-game ${pct(p)}` : sgn(-m)}</td></tr>`;
+
+// ---------------------------------------------------------------- who plays
+// Everyone with enough plays to judge, by Impact in the role where it's highest
+const ROLE = { db: ["dropback", "pass"], rush: ["run", "rush"], tgt: ["target", "rec"] }, num = (k, label, d, tip, more) => col(k, label, d, 1, tip, more), sign = { sign: true };
+const mainRole = (p) => Object.keys(ROLE).filter((k) => p[`${k}_n`]).sort((a, b) => (p[`${b}_imp`] ?? -9) - (p[`${a}_imp`] ?? -9))[0];
+const WPA = CFB ? [] : [num("wpa", "WPA", 2, "Win probability added: how many wins the player’s plays and snaps were worth this season, compared with an average player at the position.", sign)], POS = col("pos", "Pos", "word", 0, "Position."), GAMES = col("g", "Games", 0, 0, "Games played.");
+const SIDES = {
+  "": { rows: (ps) => ps.filter((p) => (p.db_n || 0) + (p.rush_n || 0) + (p.tgt_n || 0) >= 10).map((p) => { const k = mainRole(p); const [what, stat] = ROLE[k]; return { ...p, imp: p[`${k}_imp`], val: p[`${k}_val`], n: p[`${k}_n`], what: `${what}${p[`${k}_n`] === 1 ? "" : "s"}`, yds: p[`${stat}_yds`], td: p[`${stat}_td`] }; }),
+    cols: [...WPA, num("val", "Value", 3, "Expected points added (EPA) per play in the player’s main role, compared with what an average offense gets from the same defenses.", sign), num("imp", "Impact", 2, "Points a game the player adds over a typical backup in that role.", sign),
+      num("yds", "Yards", 0, "Yards in the player’s main role: passing, rushing, or receiving."), num("td", "TD", 0, "Touchdowns in the player’s main role."), POS, col("n", "Plays", 0, 0, "Plays in the player’s main role: dropbacks, designed runs, or targets.", { show: (p) => `${p.n} <small>${p.what}</small>` }), GAMES] },
+  d: { rows: (ps) => ps.filter((p) => p.def_g >= 3).map((p) => ({ ...p, imp: p.def_imp, val: p.def_val })),
+    cols: [...WPA, num("val", "Value", 2, "Points a game from the plays the player is credited with: sacks, interceptions, forced fumbles, pass breakups, quarterback hits, and a quarter credit for tackles that stop a play.", sign), num("imp", "Impact", 2, "The player’s Value minus what a below-average regular at the same position makes, in points a game.", sign),
+      num("tackles", "Tackles", 0, "Tackles."), num("sacks", "Sacks", 1, "Sacks."), num("ints", "INT", 0, "Interceptions."), POS, GAMES] },
 };
-async function viewTeam(slug) {
-  await style();
-  const name = Object.keys(TEAMS).find((n) => slugify(n) === slug);
-  if (!name) { app.innerHTML = `<div class="card">Team not found. <a href="${href("ratings")}">All teams</a></div>`; return; }
-  const t = TEAMS[name];
-  const d = await get(`teams/${slug}.json`);
-  const all = RATINGS.teams;
-  const rk = (k, inv = false) => { const v = all.map((x) => x[k]).filter(isNum).sort((a, b) => (inv ? a - b : b - a)); return v.indexOf(t[k]) + 1; };
-  const stat = (k, v, r, tip) => `<div class="tile"${tip ? ` title="${tip}"` : ""}><span class="k">${k}</span><span class="v num">${v}</span><span class="r">${r}</span></div>`;
-  const tiles = [
-    stat("Power", sgn(t.power), `#${t.rank}`, "Points per game better than an average team"), stat("Offense", fmt(t.off), `#${rk("off")}`, "Points per game, adjusted for opponents"),
-    stat("Defense", fmt(t.def), `#${rk("def", true)}`, "Points per game allowed, adjusted for opponents"), stat("Schedule", sgn(t.sos), `#${rk("sos")} hardest`, "The average Power of the opponents"),
-    stat("Projected wins", isNum(t.proj_w) ? fmt(t.proj_w) : "–", `${rec(t)} now`),
-    CFB ? stat("CFP", t.conf === "FBS" ? pct(t.p_playoffs) : "–", t.conf === "FBS" ? `title game ${pct(t.p_sb)} · win ${pct(t.p_champ, 1)}` : "Not eligible")
-      : stat("Playoffs", pct(t.p_playoffs), `Super Bowl ${pct(t.p_sb)} · win ${pct(t.p_champ, 1)}`),
-  ].join("");
-  const qbChip = (who, st) => `<span class="pill bad">${esc(who)} · ${esc(st)}</span>`;
-  const qbBits = [];
-  if (t.qb_changed && t.qb_usual) qbBits.push(/^no longer/.test(t.qb_usual_status || "") ? qbChip(t.qb_usual, "off the roster")
-    : t.qb_usual_status && t.qb_usual_status !== "Active" ? qbChip(t.qb_usual, t.qb_usual_status) : `<span class="pill">${esc(t.qb_usual)} started the last game</span>`);
-  if (t.qb_reg) qbBits.push(`${qbChip(t.qb_reg, t.qb_reg_status || "Injured")}<span title="How fast injured starters have come back since 2008. The playoff odds play out both.">${pct(t.qb_reg_next)} back next game · ${pct(t.qb_reg_po)} by the playoffs</span>`);
-  else if (isNum(t.qb_p) && t.qb_alt) {
-    const q = t.qb_status === "Questionable";
-    qbBits.push(`${qbChip(q ? t.qb : t.qb_alt, "Questionable")}<span title="How often ${q ? "starters" : "regulars coming back"} listed Questionable have started since 2016. The next game is priced with both quarterbacks.">${pct(q ? t.qb_p : 1 - t.qb_p)} to start</span>`);
-  }
-  const qbNote = t.qb ? `<div class="qb-strip"><span class="k">Quarterback</span><b>${esc(t.qb)}</b><span class="num" title="EPA per dropback vs an average starter">${sgn(t.qb_val, 3)} EPA/db</span>${Math.abs(t.qb_pts || 0) >= 0.3 ? `<span class="num" title="Points per game vs the team's recent starters">${sgn(t.qb_pts)} pts vs recent starters</span>` : ""}${qbBits.join("")}</div>` : "";
-  const sched = d.schedule.map((g) => gameLine(g, name)).join("");
-  // a player's main role is the one with the most Impact; the list runs from the most Impact down
-  const mainRole = (p) => ["db", "rush", "tgt"].filter((k) => p[k + "_n"]).sort((a, b) => (p[b + "_imp"] ?? -9) - (p[a + "_imp"] ?? -9))[0];
-  const pl = d.players.filter((p) => (p.db_n || 0) + (p.rush_n || 0) + (p.tgt_n || 0) >= 10)
-    .sort((a, b) => (b[mainRole(b) + "_imp"] ?? -9) - (a[mainRole(a) + "_imp"] ?? -9)).slice(0, 14).map((p) => {
-    const best = mainRole(p);
-    const role = { db: "dropbacks", rush: "runs", tgt: "targets" }[best];
-    return `<tr><td class="l">${playerLink(p, slug)}</td><td class="faint">${esc(p.pos || "")}</td><td class="num">${p[best + "_n"]} ${role}</td>
-        <td class="num">${sgn(p[best + "_val"], 3)}</td><td class="num"><b>${sgn(p[best + "_imp"], 2)}</b></td></tr>`;
-  }).join("");
-  const hist = d.history.slice().reverse().map((h) => `<tr><td class="l">${h.season}</td><td>${rec(h)}</td><td class="num">${sgn(h.net)}</td><td class="num hide-sm">${sgn(h.epa_net, 3)}</td><td class="l faint">${esc(h.post || "")}</td></tr>`).join("");
-  const inj = d.injuries.filter((i) => i.status && i.status !== "Active").map((i) => `<li${i.detail ? ` title="${esc(i.detail)}"` : ""}><b>${esc(i.player)}</b> <span class="faint">${esc(i.pos || "")}</span> <span class="pill bad">${esc(i.status)}</span></li>`).join("");
-  app.innerHTML = `
-      <div class="card team-card" data-tc="${esc(tcOf(t))}">
-        <div class="team-hero">${logo(t, "lg")}<div class="meta"><h1>${esc(t.name)}</h1>
-          <div class="badges"><span class="pill acc">#${t.rank} Power</span>${isNum(t.rank_cfp) ? `<span class="pill acc">CFP #${t.rank_cfp}</span>` : ""}<span class="pill">${esc(CFB ? `${t.div} · ${t.conf}` : t.div)}</span><span class="pill">${rec(t)}</span>
-          ${isNum(t.off_arch) && STYLE ? `<span class="tag o" title="${esc(arch("offense", t.off_arch).desc)}">${esc(arch("offense", t.off_arch).name)}</span><span class="tag d" title="${esc(arch("defense", t.def_arch).desc)}">${esc(arch("defense", t.def_arch).name)}</span>` : ""}</div></div>
-          <a class="lab-a" href="${href("matchup")}?a=${encodeURIComponent(name)}">${LAB_ICON}Open in Matchups →</a></div>
-      </div>
-      <div class="section">${qbNote}<div class="tiles">${tiles}</div></div>
-      <div class="section grid g2 top" data-tc="${esc(tcOf(t))}">${endCard(t, all, "offense")}${endCard(t, all, "defense")}</div>
-      <div class="section grid g2 top">
-        <div class="card"><h2 title="Power before each week's games, from what was known then">Power through the season</h2><div class="chart" id="hist" data-tc="${esc(tcOf(t))}"></div></div>
-        <div class="card flush"><div style="padding:16px 20px 6px"><h2>Schedule</h2></div>
-          <div class="tbl-wrap"><table><tbody>${sched}</tbody></table></div></div>
-      </div>
-      <div class="section grid g2 top">
-        <div class="card flush"><div style="padding:16px 20px 6px"><h2>Skill players <a class="small" style="font-weight:500" href="${href("players")}?team=${encodeURIComponent(name)}">all players →</a></h2></div>
-          <div class="tbl-wrap"><table><thead><tr><th class="l nosort">Player</th><th class="nosort" title="Position.">Pos</th><th class="nosort" title="Plays in the player's main role: dropbacks, designed runs, or targets.">Plays</th><th class="nosort" title="Expected points added per play in the player's main role, compared with what an average ${CFB ? "team at the same level (FBS or FCS)" : "offense"} gets from the same defenses.">Value</th><th class="nosort" title="Points per game the player adds over a typical backup in that role.">Impact</th></tr></thead><tbody>${pl}</tbody></table></div></div>
-        <div class="card flush"><div style="padding:16px 20px 6px"><h2>Seasons</h2></div>
-          <div class="tbl-wrap"><table><thead><tr><th class="l nosort">Season</th><th class="nosort" title="Wins and losses.">W-L</th><th class="nosort" title="Adjusted points per game, offense minus defense, at the end of the season.">Net</th><th class="nosort hide-sm" title="Expected points added per play on offense minus per play allowed on defense.">EPA net</th><th class="l nosort">Postseason</th></tr></thead><tbody>${hist}</tbody></table></div></div>
-      </div>
-      ${inj ? `<div class="section card"><h2>${CFB ? "Availability report" : "Injury report"}</h2><ul class="clean arrow">${inj}</ul></div>` : ""}`;
-  lineChart($("#hist"), d.power.map(([w, p]) => ({ x: w <= REG_WEEKS ? `Wk ${w}` : "Now", y: p })), "var(--tc, var(--accent))", "Power");
+
+// ---------------------------------------------------------------- the page
+const day = (iso) => inTZ(new Date(iso), { month: "short", day: "numeric" }), odds = (p) => pct(p, p > 0 && p < 0.1 ? 1 : 0), lower = (s) => String(s || "").toLowerCase();
+const NEAR = 5;   // how many games the schedule shows on each side of today, and how many seasons
+// who starts at quarterback, what that changes, and when the usual starter could be back
+function starter(t, link) {
+  const asks = t.qb_status === "Questionable", left = /^no longer/.test(t.qb_usual_status || "");
+  return [t.qb && ["Quarterback", link(t.qb, t.qb_id), `${sgn(t.qb_val, 3)} EPA a dropback`, "The expected starter, and the expected points the player adds per dropback, compared with an average starter."],
+    t.qb && Math.abs(t.qb_pts || 0) >= 0.3 && ["Compared with recent starters", `${sgn(t.qb_pts)} points`, "", "Points a game this starter adds or costs, compared with whoever has started the team’s recent games."],
+    t.qb_changed && t.qb_usual && ["Started last game", link(t.qb_usual), left ? "off the roster" : t.qb_usual_status !== "Active" ? esc(lower(t.qb_usual_status)) : ""],
+    t.qb_reg && ["Usual starter", link(t.qb_reg), esc(lower(t.qb_reg_status || "injured"))],
+    t.qb_reg && [`${lastName(t.qb_reg)} back`, `${pct(t.qb_reg_po)}`, `${pct(t.qb_reg_next)} next game, by the playoffs`, "How fast injured starters have come back since 2008. The playoff odds play out both."],
+    isNum(t.qb_p) && t.qb_alt && [`${lastName(asks ? t.qb : t.qb_alt)} starts`, pct(asks ? t.qb_p : 1 - t.qb_p), "questionable", `How often ${asks ? "starters" : "regulars coming back"} listed as questionable have started since 2016. The next game is priced with both quarterbacks.`]];
+}
+
+async function viewTeam([slug], params) {
+  await teams();
+  const t = RATINGS.teams.find((x) => x.slug === slug || slugify(x.team) === slug);
+  if (!t) return { title: "Team not found", html: () => `<h1 class="sr">Team not found</h1><p class="none">There’s no team at this address. <a class="link" href="${href("ratings")}">All teams</a></p>` };
+  const d = await get(`teams/${slug}.json`), name = t.team, all = peers(RATINGS.teams, t.conf);
+  const S = { side: params.get("side") === "d" ? "d" : "", all: params.get("games") === "all", years: params.get("seasons") === "all", ...opened(params) };
+  const at = (k, s = 1) => (isNum(t[k]) ? ord(1 + all.filter((x) => isNum(x[k]) && s * (x[k] - t[k]) > 0).length) : "");
+  const ids = new Map(d.players.map((p) => [p.name, p.id])), link = (who, id = ids.get(who)) => (id ? `<a href="${esc(playerHref({ team: name, id }))}">${esc(who)}</a>` : esc(who));
+
+  // The playoffs are for a team that can still make them, and once the field is set, making them isn't news.
+  const alive = t.p_playoffs > 0 || (!CFB && isNum(t.p_playoffs)), set = CFB ? t.p_playoffs === 1 : RATINGS.wk_now > REG_WEEKS, by = step(t);
+  const numbers = [["Offense", fmt(t.off), at("off"), "Points a game against an average defense."], ["Defense", fmt(t.def), at("def", -1), "Points allowed a game against an average offense. Lower is better."],
+    ["Schedule", sgn(t.sos), at("sos"), `The average Power of the opponents. 1st is the hardest. ${CFB ? `Ranked among ${t.conf} teams.` : ""}`], alive && !set && isNum(t.proj_w) && ["Projected wins", fmt(t.proj_w), "", "The wins we expect by the end of the season."],
+    alive && !set && ["Playoffs", pct(t.p_playoffs), "", "Chance to make the playoffs."], alive && [CFB ? "Final" : "Super Bowl", odds(t.p_sb), t.p_sb ? at("p_sb") : "", `Chance to reach the ${FINAL}.`], alive && ["Title", odds(t.p_champ), t.p_champ ? at("p_champ") : "", `Chance to win the ${TITLE}.`],
+    isNum(t.rank_cfp) && ["CFP ranking", ord(t.rank_cfp)], isNum(t.rank_ap) && ["AP poll", ord(t.rank_ap)]];
+  // The styles are in a file with every team's, so they land after the page is up, in lines that are there for them.
+  let styled = false;
+  const kind = (label, block, i) => { const a = arch(block, i); return isNum(i) && (a || !styled) && [`${label} style`, a ? esc(a.name) : "", "", a ? a.desc : ""]; };
+  const about = () => facts([...numbers, ...starter(t, link), kind("Offense", "offense", t.off_arch), kind("Defense", "defense", t.def_arch)]);
+  style().then(() => { styled = true; const el = showing(page) && $(".facts", app); if (el) el.outerHTML = about(); });
+
+  const fixture = (x) => {
+    const home = x.home === name, opp = home ? x.away : x.home, o = TEAMS[opp], done = isNum(x.home_pts), [us, them] = home ? [x.home_pts, x.away_pts] : [x.away_pts, x.home_pts];
+    return { id: x.id, done, when: x.stype === 3 ? day(x.date) : x.label.replace("Week ", "Wk "), away: !home && !x.neutral, t: o, name: opp, rank: pollRank(opp), won: !done || us === them ? null : us > them, p: home ? x.p_home : 1 - x.p_home, ot: x.ot,
+      res: done ? `${us > them ? "W" : us < them ? "L" : "T"} ${us}–${them}` : isNum(x.margin) ? sgn(home ? -x.margin : x.margin) : "",
+      href: done && liveOK(x) ? href("game", x.id) : !o ? "" : done ? href("team", o.slug) : labHref(name, opp, x.neutral ? "n" : home ? "a" : "b", x.stype === 3) };
+  };
+  const list = d.schedule.map(fixture), left = list.filter((g) => !g.done), over = list.filter((g) => g.done).reverse(), next = () => { const x = d.schedule.find((y) => !isNum(y.home_pts)); return x ? toGame(x) : null; };
+  const hurting = d.injuries.filter((x) => x.status && x.status !== "Active").map((x) => ({ name: x.player, href: ids.get(x.player) ? playerHref({ team: name, id: ids.get(x.player) }) : "", maybe: /questionable|doubtful|day/i.test(x.status), kind: lower(x.status), what: x.pos, note: lower(x.detail) === lower(x.status) ? "" : x.detail }));
+  const more = (key, open, label, few) => `<button class="then" data-set="${key}" data-v="${open ? "" : 1}">${open ? few : label}</button>`;
+  const html = () => {
+    const g = next(), few = S.all ? list.length : NEAR, V = SIDES[S.side], rows = V.rows(d.players), years = d.history.slice().reverse(), seen = S.years ? years : years.slice(0, NEAR);
+    return `<div class="open"><div>${lead(t, { name, sub: esc([CFB ? (pollRank(name) ? `No. ${pollRank(name)}` : "") : t.name.replace(name, "").trim(), rec(t).replaceAll("-", "–"), `${t.div}${t.conf === "FCS" ? " (FCS)" : ""}`].filter(Boolean).join(", ")), num: sgn(t.power), cap: `Power, ${ord(t.rank)} of ${RATINGS.teams.length}${by ? `, ${by > 0 ? "up" : "down"} ${Math.abs(by)} this week` : ""}` })}
+        ${about()}</div>
+      <div><div class="slate" style="${css(teamVars(t, TRAIL))}"></div>
+        ${g ? `<section class="sec"><div class="hd"><h2>${g.state === "in" ? "On now" : g.state === "post" ? "Just over" : "Next"}</h2><a href="${href("matchup")}?a=${encodeURIComponent(name)}">Other matchups ${ICON.right}</a></div>${gameList(SPREADS, [[kickoff(g.start), [g]]])}</section>` : ""}${injuries(hurting, CFB ? "Availability" : "Injuries")}</div></div>
+      <div class="both">${end(t, "o", all)}${end(t, "d", all)}</div>
+      <section class="sec"><div class="hd"><h2>Players</h2>${words("side", [["", "Offense"], ["d", "Defense"]], S.side)}</div>
+        ${table({ id: `players${S.side}`, rows, cols: V.cols, main: "imp", state: S, least: 136, first: `<b>${rows.length} players</b>`, who: (p) => ({ id: p.id, href: playerHref(p), team: t, bare: true, name: p.name }), empty: `<p class="none">Nobody has enough plays yet.</p>` })}
+        <a class="then" href="${href("players")}?team=${encodeURIComponent(name)}">All player stats ${ICON.right}</a></section>
+      <div class="both"><section class="sec" style="${css(teamVars(t))}"><h2>Schedule</h2>${schedule([["Upcoming", "Spread", left.slice(0, few)], ["Results", "Score", over.slice(0, few)]])}
+        ${list.length > left.slice(0, NEAR).length + over.slice(0, NEAR).length ? more("all", S.all, `All ${list.length} games`, "Fewer games") : ""}</section>
+      <div>${d.power.length > 1 ? `<section class="sec"><h2>Through the season</h2><div class="run" style="${css(teamVars(t, LINE))}"></div></section>` : ""}
+      ${years.length ? `<section class="sec"><h2>Every season</h2>${sheet(["Season", "W-L", "Net", "EPA", "Postseason"], seen.map((h) => [h.season, rec(h).replaceAll("-", "–"), sgn(h.net), sgn(h.epa_net, 3), esc(h.post || "")]))}${years.length > NEAR ? more("years", S.years, `All ${years.length} seasons`, "Fewer seasons") : ""}</section>` : ""}</div></div>`;
+  };
+  // every game of the season, drawn at the top
+  const every = d.schedule.map((x) => { const f = fixture(x), home = x.home === name, m = home ? x.margin : -x.margin; return { when: x.stype === 3 ? day(x.date) : x.label, t: f.t, name: f.name, at: f.away ? "at" : "vs", done: f.done, v: f.done ? (home ? 1 : -1) * (x.home_pts - x.away_pts) : m, score: f.done ? `${f.res}${x.ot ? " OT" : ""}` : "", p: f.p, m }; });
+  // Power before each week's games, from what was known then
+  const weeks = d.power.map(([w, p], i) => ({ when: w <= REG_WEEKS ? `Week ${w}` : "Now", v: [p], rank: [i === d.power.length - 1 ? t.rank : null] })), ticks = d.power.map(([w], i) => [i, `${i ? "" : "Week "}${w}`, w]).filter(([, , w]) => w % 4 === 1 && w <= REG_WEEKS).map(([i, l]) => [i, l]);
+  const own = () => keep({ side: S.side, games: S.all ? "all" : "", seasons: S.years ? "all" : "", sort: S.sort, flip: S.flip }), after = () => { settle(); slate($(".slate"), every, []); season($(".run"), { names: ["Power"], rows: weeks, ticks }); };
+  const page = { title: name, html, after, set: { side(v) { Object.assign(S, { side: v, sort: "", flip: false }); own(); return ""; }, all(v) { S.all = !!v; own(); return ""; }, years(v) { S.years = !!v; own(); return ""; }, sort(k) { sortBy(S, k, "imp"); own(); return "glide"; } } };
+  // while the next game is on, its score comes from the scoreboard
+  const score = () => { const g = next(); return g ? [g.state, g.a.pts, g.b.pts, g.clock, g.p].join() : ""; };
+  let was = score();
+  const news = () => { const now = score(); if (now !== was) { was = now; redraw(); } };
+  SB.subs.add(news); page.leave = () => SB.subs.delete(news);
+  if (Date.now() - SB.at > 25000) sbTick();
+  return page;
 }
 
 export { viewTeam };

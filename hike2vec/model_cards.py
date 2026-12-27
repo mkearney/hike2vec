@@ -222,7 +222,7 @@ def _track(c: Ctx):
 
 
 def track(c: Ctx) -> list[str]:
-    """Live tracking: the Track record tab's headline."""
+    """Live tracking: the Track record page's headline."""
     s, head = _track(c)
     if not s.get("n") or s.get("miss_model") is None:
         return []
