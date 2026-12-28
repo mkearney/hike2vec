@@ -1,12 +1,12 @@
 {
  "r2": {
-  "forecast": 3.14,
-  "schedule": 4.66,
-  "raw": 4.39,
-  "no_ridge": 4.41,
-  "site": 4.63
+  "forecast": 3.15,
+  "schedule": 4.65,
+  "raw": 3.79,
+  "no_ridge": 4.42,
+  "site": 4.61
  },
- "off": 0.39,
+ "off": 0.38,
  "def": 0.26,
  "off_moved": 0.07,
  "def_moved": 0.13,

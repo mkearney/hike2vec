@@ -5,7 +5,8 @@ lands on, and how much a quarterback gets for his own runs (all below). They're 
 position moved a typical quarterback's season by 0.1 wins (`research/model_audit.md`).
 
 `hike2vec/wpa.py` gives every NFL player one number: how many wins his plays and snaps were worth in a season, compared
-with an average player at his position. It replaced three numbers on the site: qbWPA, receiving WPA, and the steadied
+with an average player at his position. Linemen are scored in a new way since December 28 ("Telling linemen apart" below).
+It replaced three numbers on the site: qbWPA, receiving WPA, and the steadied
 rate. The tests are in `research/wpa/`. `research/qbwpa.md` and `research/player_wpa.md` cover the earlier versions.
 
 ## How it works
@@ -27,6 +28,7 @@ line. On defense, it's everybody. Game-by-game snap counts from nflverse say who
 | Pass | The receiver it's thrown to | 1/4 |
 | Handoff | Runner | 1/2 |
 | Foul on a play that doesn't count | The player flagged | 1/4 |
+| The same foul by an offensive lineman | The lineman | all |
 | Sack | Sacker | all |
 | Interception, forced fumble, or pass broken up | Defender | 1/2 |
 | Tackle on a play that failed | Tackler | 1/2 |
@@ -51,7 +53,7 @@ The third is the position. A player is compared with the average player at his p
 counted by its leverage (how much one point on the scoreboard was worth just then). So an average starter is at zero.
 
 The fourth is sample size. Before dividing, every player gets a set number of average plays: 500 for a quarterback,
-800 for a runner or receiver, 1,500 for a defender, 2,500 for a lineman, and 500 for a kicker. For scale, a full-time
+800 for a runner or receiver, 1,500 for a defender, 2,000 for a lineman, and 500 for a kicker. For scale, a full-time
 quarterback has about 1,200 a season. Linemen need the most because all of their credit is a share of what the group
 did. Then a second ridge regression looks at every unit's games and who played in them. It moves credit toward players
 whose units did well whoever was next to them.
@@ -125,6 +127,53 @@ He still gets nothing for handoffs. They do go a little better with a quarterbac
 designed run in 100 snaps (0.0011). But that's from teams that changed quarterbacks, and without Taysom Hill's Saints,
 it's gone.
 
+## Telling linemen apart
+
+Until December 28, linemen who played the same snaps got the same credit. Nobody publishes blocking assignments for free,
+so `research/wpa/linemen.py` tests what the play-by-play can say about them. It asks whether each clue says anything
+about a lineman next to his own linemates. A real skill should show up again the next season, and teams should pay for it.
+The numbers are correlations, with a standard error of about 0.02 for the next season and 0.03 for the contract.
+
+| Clue | Next season | Next contract |
+|---|---|---|
+| Who got the sack | 0.16 | 0.03 |
+| His penalties | 0.10 | 0.05 |
+| How runs at his spot did | 0.05 | 0.01 |
+| Who made the tackle on runs at his spot | 0.01 | 0.01 |
+
+The first two carry over. The tackler doesn't. When a run fails, the text names who made the tackle, but that's often
+someone who got off another block or wasn't blocked at all. Run direction doesn't help either. So runs are still split
+evenly. The two run rows cover 2013 through 2024, the seasons with weekly depth charts.
+
+For sacks, the text names the defender but not who was blocking him. His position narrows it down. An edge rusher's sack is
+charged 80 percent to the two tackles. An interior lineman's goes 84 percent to the guards and the center. A blitzer's is
+split evenly. It can't say which tackle was beaten. Depth charts list left and right ends, but using the side didn't
+help. Every lineman's sacks are compared with the average at his spot, since tackles face the better rushers. A sack costs
+3.9 points of win probability next to an average dropback. His rate is pulled toward average by 1,500 dropbacks, which
+comes from how well one half of a season matches the other. The line as a group still gets a quarter of each sack. This
+only moves credit between linemates.
+
+A lineman's penalty on a play that doesn't count is now all his. He used to get a quarter, and his linemates split the
+rest. About half of all linemen's flags also counted for nobody, because the box score rarely lists linemen. They're now matched by name
+to the snap counts.
+
+This compares the finished numbers, again next to a lineman's own linemates. The target for the next season is his sacks and
+penalties. In the last row, sacks are charged to the wrong linemen on purpose.
+
+| Version | Next season | Next contract |
+|---|---|---|
+| Before | 0.02 | 0.04 |
+| Penalties in full | 0.06 | 0.05 |
+| Penalties and sacks (on the site) | 0.09 | 0.06 |
+| Sacks charged wrong | 0.06 | 0.05 |
+
+The gains are real but small. A lineman's season moves by 0.02 wins on average. Laremy Tunsil's 2019 went from +0.05 to
+-0.05, and Alejandro Villanueva's 2021 went from +0.02 to -0.18. For linemen who changed teams, there still isn't a
+clear signal (0.02, with a standard error of 0.05).
+
+The second regression now holds linemen closer to their own rate (40,000 average plays instead of 15,000). It was adding
+differences between linemates that didn't last.
+
 ## Names in the play text
 
 A player only gets credit when the play text names him, and until December 23 the parser missed a lot of names. There
@@ -164,7 +213,7 @@ who changed teams, it's 0.12 on defense and 0.03 on offense. Some of an offensiv
 he's in, and no split of the credit fixes that with the data that's public.
 
 Linemen show it most. Snap counts say who played in a game, not on which play, and starting lines play nearly every
-snap together. So a line's numbers move as a group.
+snap together. Sacks and penalties separate them a little, but a line's numbers still mostly move as a group.
 
 Field goals barely repeat from year to year (0.03 per attempt, weighted by what was riding on them), and neither do
 returns. Those players' numbers stay near zero on purpose.
@@ -182,7 +231,7 @@ This is from 13 finished seasons plus 2026 through December 21 (Week 15), playof
 | Running back | Christian McCaffrey +1.6, Kyle Juszczyk +1.2, Kareem Hunt +1.0 | Chuba Hubbard +0.43, Jahmyr Gibbs +0.40, Christian McCaffrey +0.37 |
 | Receiver | Tyreek Hill +2.4, Julian Edelman +1.7, A.J. Brown +1.6 | Tee Higgins +0.28, Rome Odunze +0.28, Jaxon Smith-Njigba +0.25 |
 | Tight end | Travis Kelce +3.8, Rob Gronkowski +2.2, George Kittle +1.5 | Sam LaPorta +0.24, Brock Bowers +0.20 |
-| Offensive line | Joe Thuney +1.6, Andrew Wylie +1.0, Trey Smith +0.9 | Connor Colby +0.16, Jake Brendel +0.16, Christian Mahogany +0.15 |
+| Offensive line | Joe Thuney +1.2, Creed Humphrey +0.7, Andrew Wylie +0.7 | Connor McGovern +0.12, O'Cyrus Torrence +0.12, Tate Ratledge +0.11 |
 | Defensive line | Aaron Donald +2.4, Danielle Hunter +2.0, Myles Garrett +1.6 | Jalen Redmond +0.29, David Bailey +0.24 |
 | Linebacker | T.J. Watt +2.9, Khalil Mack +1.6, Von Miller +1.4 | Carson Schwesinger +0.27, Dallas Turner +0.25, T.J. Watt +0.21 |
 | Defensive back | Harrison Smith +1.5, Malcolm Jenkins +1.2, Marcus Peters +1.1 | Byron Murphy +0.23, Dillon Thieneman +0.21 |
@@ -196,6 +245,7 @@ was pulled toward average.
 
 Pull the cached data first (`scripts/s3_data.sh pull nfl`). `python research/wpa/build.py /tmp/wpa` scores every
 season three ways in about four minutes, and `python research/wpa/report.py /tmp/wpa` prints the tests and
-writes the numbers on the model card. `python research/wpa/shares.py` tests the quarterback's shares. The pipeline
+writes the numbers on the model card. For the lineman tables, run `build.py /tmp/wpa site shared swapped` and then
+`python research/wpa/linemen.py /tmp/wpa`. Set `OMP_NUM_THREADS=1` if `build.py` hangs. `python research/wpa/shares.py` tests the quarterback's shares. The pipeline
 keeps past seasons in `history/nfl/wpa.parquet` and only scores the current one. It redoes the past when the win
 probability model is refit, or when the rules in `wpa.py` or the play parser change.

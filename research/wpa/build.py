@@ -3,7 +3,8 @@
 python research/wpa/build.py OUT [version ...]
 
 Versions: "site" (what hike2vec/wpa.py does), "forecast" (each game starts from its real pregame forecast), and
-"schedule" (no opponent adjustment). Needs the cached plays and snap counts (scripts/s3_data.sh pull nfl)."""
+"schedule" (no opponent adjustment). Two more are for linemen.py: "shared" (a lineman's penalties are mostly split with
+the line) and "swapped" (sacks charged to the wrong linemen on purpose). Needs the cached plays and snap counts (scripts/s3_data.sh pull nfl)."""
 import pickle
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -38,6 +39,10 @@ def one(job):
         swings.Even, winprob.frame = AsIs, lambda p, g, _: frame(p, g, pre)
     if version == "schedule":
         wpa.SCHED = 1e9
+    if version == "shared":
+        wpa.SHARES["ol_flag"] = wpa.SHARES["flag"]
+    if version == "swapped":
+        wpa.BEATEN = dict(zip(wpa.BEATEN, reversed(wpa.BEATEN.values())))
     snaps = wpa.snap_counts(s, D["G"])
     S, U = wpa.player_games(D["P"][D["P"]["season"] == s], D["G"], D["box"][D["box"]["season"] == s], snaps, qbs=D["qbs"])
     pickle.dump((S, U, snaps), open(Path(out) / f"{version}_{s}.pkl", "wb"))

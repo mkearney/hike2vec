@@ -961,12 +961,15 @@ CARDS = [
      "method": ("The change in win probability on each play, with every game scored as if the teams were even at kickoff, "
                 "and measured against what the opponent usually allows. Players named on a play get a set share: a "
                 "passer half, the receiver a quarter, a runner half, a quarterback who keeps the ball three quarters, "
-                "a sacker all of it. The rest is split by snaps among the offensive line, or the whole defense. Small "
+                "a sacker all of it. The rest is split by snaps among the offensive line, or the whole defense. A lineman "
+                "answers for their own penalties, and sacks count against the linemen most likely to have been beaten: "
+                "the tackles for an edge rusher's, the guards and center for an interior lineman's. Small "
                 "samples are pulled toward average, and a ridge regression on who played together sorts out teammates."),
      "inputs": "Every NFL play since 2013, the in-game win probability model, and game-by-game snap counts.",
      "perf": perf_wpa,
      "eval": eval_wpa,
      "limits": ("Linemen and most defenders share their unit's credit, so a good line looks a lot like a good offense. "
+                "Play-by-play doesn't say who was blocking whom, so a lineman's sacks are an estimate. "
                 "Rates of offensive players who change teams barely carry over."),
      "deps": ["wp", "ep"],
      "trained": ("data", "recomputed with every update"),
@@ -985,7 +988,9 @@ CARDS = [
                  ("minor", "2026-12-24", NFL, "Built on the new win probability model. A player's season typically moves by "
                   "0.02 wins."),
                  ("patch", "2026-12-24", NFL, "Field position is right on every play now, so win probability is too. A "
-                  "quarterback's season typically moves by 0.1 wins.")]},
+                  "quarterback's season typically moves by 0.1 wins."),
+                 ("minor", "2026-12-28", NFL, "Linemen are told apart by sacks and penalties. They used to split "
+                  "everything evenly by snaps. A lineman's season typically moves by 0.02 wins.")]},
 
     {"id": "defender_epa", "group": "players", "leagues": ALL, "name": "Defender EPA",
      "purpose": "Which defenders make the most valuable plays, in EPA per game and points per game above replacement.",
