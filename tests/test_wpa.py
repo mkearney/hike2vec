@@ -167,7 +167,7 @@ def test_fourth_down_plays_are_measured_from_going_for_it(fitted):
              _row("1", 3, 330, 1, 10, 43, "pass", "P.Mahomes pass incomplete short left to X.Worthy.", 10, 10),
              _row("2", 4, 100, 1, 10, 75, "rush", "J.Williams up the middle to DEN 30 for 5 yards.", 10, 17)]
     P, G = _game(plays, 10, 17)
-    P = P.assign(target_id=None, pen_player_id=None, pen_team=None, pen_status=None, **{"def": np.where(P["off"] == "1", "2", "1")})
+    P = P.assign(target_id=None, pen_player=None, pen_player_id=None, pen_team=None, pen_status=None, **{"def": np.where(P["off"] == "1", "2", "1")})
     out = wpa.scrimmage(swings.grade(P, G, model, ep_model)[0], P, G).set_index("i")
     assert out["wp_go"].isna().tolist() == [True, False, True, True]
     sneak = out.loc[1]
@@ -280,13 +280,14 @@ def _real_game(fitted):
     P["rusher_id"] = pd.array([None] * 3 + ["33", "33"] + [None] * (n - 6) + ["22"], dtype="string")
     P["def"] = np.where(P["off"] == "1", "2", "1")
     P["pts_off"] = [0.0, 6.0, 0, 0, 0, 3.0, 0, 0]
-    P = P.assign(pen_player_id=None, pen_team=None, pen_status=None, interception=False, success=0.0, yds=0.0, epa=0.0)
+    P = P.assign(pen_player=None, pen_player_id=None, pen_team=None, pen_status=None, interception=False, success=0.0, yds=0.0, epa=0.0)
     G = G.assign(season=2026, date="2026-12-20T18:00Z")
     one = [("1", "15", "Patrick Mahomes", "QB"), ("1", "87", "Travis Kelce", "TE"), ("1", "1", "Xavier Worthy", "WR"), ("1", "22", "Isiah Pacheco", "RB"),
            ("1", "62", "Creed Humphrey", "OL"), ("1", "65", "Trey Smith", "OL"), ("2", "52", "Nik Bonitto", "LB"), ("2", "2", "Pat Surtain", "DB")]
     two = [("2", "33", "Javonte Williams", "RB"), ("2", "72", "Garett Bolles", "OL"), ("1", "95", "Chris Jones", "DL")]
     kick = [("1", "7", "Harrison Butker", "K"), ("2", "8", "Jake Bailey", "P"), ("2", "40", "JL Skinner", "DB")]
     s = pd.DataFrame(one + two + kick, columns=["team_id", "athlete_id", "name", "grp"]).assign(event_id="9", snaps=10, off=0.0, st=0.0)
+    s["spot"] = s["athlete_id"].map({"62": "C", "65": "G", "72": "T", "52": "edge", "95": "inside"}).fillna("")
     s["def"] = s["grp"].isin(["LB", "DB", "DL"]).astype(float)
     s["off"] = s["grp"].isin(["QB", "TE", "WR", "RB", "OL"]).astype(float)
     s.loc[s["athlete_id"].isin(["40", "22", "8", "7", "65"]), "st"] = 0.5
@@ -308,6 +309,46 @@ def test_a_units_change_is_split_among_everybody_on_the_field(fitted):
     assert x[("62", "off")] == pytest.approx(x[("65", "off")])             # two linemen with the same snaps
     st = S[S["side"] == "st"].groupby(["athlete_id", "grp"])["x"].sum()
     assert st[("7", "fg")] > 0 and ("8", "punt") in st.index and ("1", "punt_return") in st.index and ("40", "cover") in st.index
+
+
+def test_a_sack_counts_against_the_linemen_who_block_that_spot():
+    line = [("l1", "T"), ("l2", "G"), ("l3", "C"), ("l4", "G"), ("l5", "T")]
+    snaps = pd.DataFrame([("9", "1", a, "OL", p, 1.0) for a, p in line] + [("9", "2", "e", "LB", "edge", 0.0), ("9", "2", "i", "DL", "inside", 0.0),
+                          ("9", "2", "b", "DB", "", 0.0)], columns=["event_id", "team_id", "athlete_id", "grp", "spot", "off"])
+    Q = pd.DataFrame({"event_id": "9", "i": range(4), "unit": True, "kind": ["pass", "pass", "pass", "rush"], "no_play": False, "off": "1"})
+    beat = lambda who: wpa.beaten(Q, pd.DataFrame({"event_id": "9", "i": 0, "athlete_id": who, "job": "d_sack", "share": 1 / len(who)}),      # noqa: E731
+                                  snaps).set_index("athlete_id")
+    edge, inside, blitz = beat(["e"]), beat(["i"]), beat(["b"])
+    assert edge.loc["l1", "beat"] == edge.loc["l5", "beat"] > 0 > edge.loc["l2", "beat"]
+    assert inside.loc["l3", "beat"] > 0 > inside.loc["l1", "beat"]
+    for d in (edge, inside, blitz, beat(["e", "i"])):
+        assert d["beat"].sum() == pytest.approx(0) and (d["db"] == 3).all()       # it only moves blame between linemates
+    assert blitz["beat"].abs().max() == 0
+
+
+def test_a_lineman_is_compared_with_his_own_spot_and_beaten_ones_lose_credit():
+    S = pd.DataFrame({"side": "off", "grp": "OL", "athlete_id": ["a", "b", "c", "d"], "spot": ["T", "T", "G", "G"], "n": 1000.0,
+                      "db": 600.0, "beat": [6.0, 2.0, -3.0, -3.0]})
+    p = wpa.protection(S)
+    assert p["a"] < 0 < p["b"] and p["a"] == pytest.approx(-p["b"]) and p[["c", "d"]].abs().max() == 0
+    assert p["a"] == pytest.approx(-wpa.SACK * 2 / (600 + wpa.SACK_PAD) * 0.6)
+
+
+def test_a_flagged_lineman_is_found_by_name_and_answers_for_all_of_it(fitted):
+    P, G, s = _real_game(fitted)
+    flag = P.iloc[[0]].assign(kind="penalty", no_play=True, passer_id=None, target_id=None, pen_player="C.Humphrey", pen_team="1", pen_status="accepted",
+                              text="PENALTY on KC-C.Humphrey, False Start, 5 yards, enforced at DEN 20 - No Play.")
+    P = pd.concat([P.iloc[:1], flag, P.iloc[1:]], ignore_index=True)
+    P["i"] = np.arange(len(P))
+    box = s[["event_id", "team_id", "athlete_id", "name"]].assign(season=2026)
+    got = lambda: wpa.player_games(P, G, box, s, *fitted)[0].query("side == 'off'").set_index("athlete_id")["x"]      # noqa: E731
+    full = got()
+    with pytest.MonkeyPatch.context() as m:
+        m.setitem(wpa.SHARES, "ol_flag", 0.0)
+        even = got()
+    lost = full["62"] - even["62"]
+    assert lost != 0 and full["65"] - even["65"] == pytest.approx(-lost)      # what the other lineman no longer shares
+    assert full.sum() == pytest.approx(even.sum())
 
 
 def test_past_seasons_come_from_history_until_the_rules_change(tmp_path, monkeypatch):
@@ -340,7 +381,7 @@ def test_a_game_without_snap_counts_borrows_the_last_one(tmp_path, monkeypatch):
                            "offense_pct": [1.0, 1.0, 0], "defense_snaps": [0.0, 0, 55], "defense_pct": [0, 0, 1.0],
                            "st_snaps": [0.0, 4, 2], "st_pct": [0, 0.2, 0.1]})
     counts.to_parquet(tmp_path / "s.parquet")
-    pd.DataFrame({"pfr_id": ["a", "e"], "espn_id": ["15", "2"]}).to_parquet(tmp_path / "p.parquet")
+    pd.DataFrame({"pfr_id": ["a", "e"], "espn_id": ["15", "2"], "position": ["QB", "CB"], "pff_position": ["QB", "CB"]}).to_parquet(tmp_path / "p.parquet")
     monkeypatch.setattr(roster, "_file", lambda tag, name, fresh: str(tmp_path / ("p.parquet" if tag == "players" else "s.parquet")))
     G = pd.DataFrame({"event_id": ["1", "2"], "season": 2026, "date": ["2026-09-14T00:20Z", "2026-09-20T17:00Z"], "home_id": ["12", "12"],
                       "away_id": ["7", "7"], "home_abbr": "KC", "away_abbr": "DEN"})
@@ -357,7 +398,7 @@ def test_a_game_with_the_teams_the_wrong_way_round_is_turned_back(tmp_path, monk
     d.loc[last, ["team", "opponent"]] = d.loc[last, ["opponent", "team"]].to_numpy()
     d.assign(player=d["pfr_player_id"], position="QB", offense_snaps=60.0, offense_pct=1.0, defense_snaps=0.0, defense_pct=0.0, st_snaps=0.0,
              st_pct=0.0).to_parquet(tmp_path / "s.parquet")
-    pd.DataFrame({"pfr_id": ["x"], "espn_id": ["1"]}).to_parquet(tmp_path / "p.parquet")
+    pd.DataFrame({"pfr_id": ["x"], "espn_id": ["1"], "position": "QB", "pff_position": "QB"}).to_parquet(tmp_path / "p.parquet")
     monkeypatch.setattr(roster, "_file", lambda tag, name, fresh: str(tmp_path / ("p.parquet" if tag == "players" else "s.parquet")))
     G = pd.DataFrame({"event_id": ["1", "2", "3"], "season": 2026, "date": [f"2026-09-{x}T17:00Z" for x in (13, 20, 27)], "home_id": "12",
                       "away_id": "7", "home_abbr": "KC", "away_abbr": "DEN"})

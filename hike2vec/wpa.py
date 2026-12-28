@@ -4,7 +4,8 @@ Every play changes his team's chance to win (swings.py). A player gets credit tw
 passer, runner, receiver, sacker, tackler, kicker, or returner gets a set share of the play (``SHARES``). The second
 is by being on the field: what's left of his unit's change that game is split by snaps, among the offensive line on
 offense, and everybody on defense and special teams. Game-by-game snap counts say who was out there, so linemen and
-cornerbacks nobody throws at get a number too.
+cornerbacks nobody throws at get a number too. Linemen are told apart by two things the play-by-play does record:
+their penalties, which are all theirs, and who got each sack (``beaten``).
 
 Four adjustments are built in, so there's one number and nothing to correct for afterward:
 
@@ -34,7 +35,7 @@ from . import defenders, parse, qb, swings, winprob
 from .config import HIST, current_season
 
 FIRST_SEASON = 2013
-VERSION = 3                     # raise it when code here or in swings.py changes the numbers, so past seasons are redone
+VERSION = 4                     # raise it when code here or in swings.py changes the numbers, so past seasons are redone
 HIST_FILE = HIST / "wpa.parquet"
 
 # Share of a play's change that goes to each player named on it. The rest goes to his unit's pool.
@@ -43,6 +44,7 @@ SHARES = {
     "qb_flag": 0.5,             # a foul that wiped out his dropback or run: one the defense committed, or his own
     "rush": 0.5, "target": 0.25,
     "flag": 0.25,               # the player flagged on a play that didn't count, on either side
+    "ol_flag": 1.0,             # the same for an offensive lineman, whose linemates would split the rest
     "d_sack": 1.0, "d_int": 0.5, "d_ff": 0.5, "d_pd": 0.5, "d_hit": 0.25,
     "d_stop": 0.5,              # a tackle on a play that failed or lost yards; other tackles get nothing
     "fg": 1.0, "xp": 1.0, "punt": 0.5, "kickoff": 0.5, "punt_return": 0.5, "kick_return": 0.5,
@@ -52,9 +54,14 @@ POOL = {"off": ("OL",), "def": ("DL", "LB", "DB"), "st": ("QB", "RB", "WR", "TE"
 AVG_LEV = 0.027                 # the average play's leverage: a point on the scoreboard is worth 2.7 percentage points
 # Average plays at the position's average rate, added to every player. A lineman or a defender needs more, since most of
 # his credit is his share of what the whole group did.
-PAD = {"QB": 500, "RB": 800, "WR": 800, "TE": 800, "OL": 2500, "DL": 1500, "LB": 1500, "DB": 1500, "st": 500}
+PAD = {"QB": 500, "RB": 800, "WR": 800, "TE": 800, "OL": 2000, "DL": 1500, "LB": 1500, "DB": 1500, "st": 500}
 # how hard ``together`` holds a player to his own steadied rate, in average plays
-PULL = {"QB": 5000, "RB": 5000, "WR": 5000, "TE": 5000, "OL": 15000, "DL": 15000, "LB": 15000, "DB": 15000}
+PULL = {"QB": 5000, "RB": 5000, "WR": 5000, "TE": 5000, "OL": 40000, "DL": 15000, "LB": 15000, "DB": 15000}
+# Who was most likely beaten on a sack: each lineman's weight by where he plays (tackle, guard, or center), when the sack
+# went to an edge rusher and when it went to an interior lineman. A blitzer's sack is split evenly.
+BEATEN = {"edge": {"T": 0.40, "G": 0.067, "C": 0.067}, "inside": {"T": 0.08, "G": 0.28, "C": 0.28}}
+SACK = 3.9                      # what a sack costs next to an average dropback, in percentage points of win probability
+SACK_PAD = 1500                 # average dropbacks added to every lineman's sack rate
 SCHED = 4.0                     # games of an average opponent added to every team's strength
 # a field goal's chance by distance: logit = a + b z + c z^2, z = (yards - 40) / 10
 FG = (1.84, -1.05, 0.14)
@@ -65,6 +72,9 @@ PUNT = (0.592, 0.260, -0.204, 0.023)
 GROUP = {"QB": "QB", "RB": "RB", "FB": "RB", "HB": "RB", "WR": "WR", "TE": "TE", "T": "OL", "G": "OL", "C": "OL", "OL": "OL",
          "OT": "OL", "OG": "OL", "DE": "DL", "DT": "DL", "NT": "DL", "DL": "DL", "EDGE": "DL", "LB": "LB", "OLB": "LB",
          "ILB": "LB", "MLB": "LB", "CB": "DB", "S": "DB", "FS": "DB", "SS": "DB", "DB": "DB", "K": "K", "P": "P", "LS": "LS"}
+# where a lineman or a pass rusher plays, from the snap counts' position or the player table's
+SPOT = {"T": "T", "OT": "T", "G": "G", "OG": "G", "C": "C", "ED": "edge", "DE": "edge", "OLB": "edge", "EDGE": "edge",
+        "DI": "inside", "DT": "inside", "NT": "inside", "DL": "inside"}
 # team abbreviations in the snap counts and in older games -> ours
 ABBR = {**winprob.ABBR_ALIAS, "HST": "HOU", "BLT": "BAL", "ARZ": "ARI", "CLV": "CLE", "SL": "LAR", "STL": "LAR", "LA": "LAR",
         "WAS": "WSH", "JAC": "JAX", "OAK": "LV", "SD": "LAC"}
@@ -210,7 +220,7 @@ def scrimmage(W: pd.DataFrame, P: pd.DataFrame, games: pd.DataFrame, qbs: set | 
     from the chance of going for it), ``n`` (its leverage, in average plays), ``unit`` (a snap that counts for the
     offense and defense: not a kick, a kneel, a spike, or the last snap of a half), and the quarterback's job."""
     cols = ["event_id", "i", "season", "def", "home_id", "kind", "down", "yl100", "pts_off", "text", "target_id", "rusher_id", "sack",
-            "no_play", "kneel", "spike", "pen_player_id", "pen_team", "pen_status"]
+            "no_play", "kneel", "spike", "pen_player", "pen_player_id", "pen_team", "pen_status"]
     p = P[cols].assign(event_id=P["event_id"].astype(str), **quarterback(P, games, qbs))
     Q = W.merge(p, on=["event_id", "i"], how="left", validate="one_to_one")
     Q["def"], Q["text"] = Q["def"].astype(str), Q["text"].fillna("").astype(str)
@@ -244,6 +254,39 @@ def named(Q: pd.DataFrame, P: pd.DataFrame, box: pd.DataFrame) -> pd.DataFrame:
     C["share"] = C.pop("part") * C["job"].map(SHARES)
     C["share"] /= C.groupby(["event_id", "i", "side"])["share"].transform("sum").clip(lower=1.0)
     return C
+
+
+def flagged(Q: pd.DataFrame, who: pd.DataFrame) -> pd.DataFrame:
+    """``Q`` with an id for flagged players the box score doesn't list, mostly linemen, by name from ``names``."""
+    d = Q[Q["pen_player"].notna() & Q["pen_player_id"].isna()]
+    d = d.assign(text=d["pen_player"].astype(str), pen_team=d["pen_team"].astype(str))
+    f = find(d, "pen_team", r"(.+)", who, "flag").set_index(["event_id", "i"])["athlete_id"]
+    new = pd.Series(f.reindex(pd.MultiIndex.from_frame(Q[["event_id", "i"]])).to_numpy(), index=Q.index, dtype=object)
+    return Q.assign(pen_player_id=Q["pen_player_id"].astype(object).where(Q["pen_player_id"].notna(), new))
+
+
+def beaten(Q: pd.DataFrame, C: pd.DataFrame, snaps: pd.DataFrame) -> pd.DataFrame:
+    """Each lineman's game in pass protection: event_id, team_id, athlete_id, spot, db (dropbacks he was out there for),
+    and beat (sacks he was likely beaten on, above an even share of the line's).
+
+    The text names who got the sack but not who was blocking him. An edge rusher mostly beats a tackle, and an interior
+    lineman mostly beats a guard or the center, so each sack is split by ``BEATEN`` and by snaps."""
+    key = ["event_id", "team_id"]
+    L = snaps.loc[(snaps["grp"] == "OL") & (snaps["off"] > 0), key + ["athlete_id", "spot", "off"]].reset_index(drop=True)
+    q = Q[Q["unit"] & (Q["kind"] == "pass") & ~Q["no_play"]]
+    k = C.loc[C["job"] == "d_sack", ["event_id", "i", "athlete_id", "share"]].merge(q[["event_id", "i", "off"]], on=["event_id", "i"])
+    k["share"] /= k.groupby(["event_id", "i"])["share"].transform("sum")
+    k = k.merge(snaps[["event_id", "athlete_id", "spot"]].drop_duplicates(["event_id", "athlete_id"]), on=["event_id", "athlete_id"])
+    k = k.groupby(["event_id", "off", "spot"])["share"].sum()
+    at, by = pd.MultiIndex.from_frame(L[key]), [L[c] for c in key]
+    even = L["off"] / L.groupby(key)["off"].transform("sum")
+    L["beat"] = 0.0
+    for spot, weight in BEATEN.items():
+        n = k[k.index.get_level_values("spot") == spot].droplevel("spot").reindex(at).fillna(0.0).to_numpy()
+        w = L["spot"].map(weight).fillna(weight["G"]) * L["off"]
+        L["beat"] += n * (w / w.groupby(by).transform("sum") - even)
+    L["db"] = q.groupby(["event_id", "off"]).size().reindex(at).fillna(0).to_numpy() * L["off"]
+    return L.drop(columns="off")
 
 
 def kicking(Q: pd.DataFrame, K: pd.DataFrame, P: pd.DataFrame, games: pd.DataFrame, who: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -292,17 +335,26 @@ def kicking(Q: pd.DataFrame, K: pd.DataFrame, P: pd.DataFrame, games: pd.DataFra
 
 def snap_counts(season: int, games: pd.DataFrame) -> pd.DataFrame:
     """Everyone who played in each finished game of one season: event_id, team_id, athlete_id, name, grp (position
-    group), snaps, and his share of the team's snaps on offense, defense, and special teams (off, def, st). A game
-    whose counts aren't posted yet borrows each team's latest game."""
+    group), spot (T, G, or C for a lineman, "edge" or "inside" for a pass rusher, "" for anyone else), snaps, and his share
+    of the team's snaps on offense, defense, and special teams (off, def, st). A game whose counts aren't posted yet borrows each team's latest game."""
     from .roster import _file
     fresh = season >= current_season()
     s = pd.read_parquet(_file("snap_counts", f"snap_counts_{season}.parquet", fresh))
-    ids = pd.read_parquet(_file("players", "players.parquet", fresh=True), columns=["pfr_id", "espn_id"]).dropna()
-    ids = ids.drop_duplicates("pfr_id").set_index("pfr_id")["espn_id"]
+    who = pd.read_parquet(_file("players", "players.parquet", fresh=True), columns=["pfr_id", "espn_id", "position", "pff_position"])
+    who = who.dropna(subset=["pfr_id"]).sort_values("espn_id").drop_duplicates("pfr_id").set_index("pfr_id")
+    ids = who["espn_id"].dropna()
     espn = pd.to_numeric(s["pfr_player_id"].map(ids), errors="coerce").astype("Int64").astype("string")
     s["athlete_id"] = espn.fillna("pfr:" + s["pfr_player_id"].astype("string")).astype(str)
     pos = s["position"].astype("string").str.split("/").str[0].str.upper()
     s["grp"] = pos.map(GROUP).fillna("OTH").astype(str)
+    # Some linemen are only "OL" in a game, and an edge rusher can be an "LB". A lineman's own game comes first, then the
+    # spot he usually played that season, then the player table. For a defender, the player table knows best.
+    here = pos.map(SPOT)
+    usual = here.groupby(s["pfr_player_id"]).transform(lambda v: v.mode().iloc[0] if v.notna().any() else None)
+    table, listed = (s["pfr_player_id"].map(who[c]).map(SPOT) for c in ("pff_position", "position"))
+    ol, front = s["grp"] == "OL", s["grp"].isin(["DL", "LB"])
+    s["spot"] = here.fillna(usual).fillna(table).fillna(listed).where(ol, table.fillna(usual).fillna(listed))
+    s["spot"] = s["spot"].where((ol & s["spot"].isin(["T", "G", "C"])) | (front & s["spot"].isin(list(BEATEN))), "").astype(str)
     # three Super Bowls list each team's players under the other team: go by who they played for all season
     usual = s.groupby("athlete_id")["team"].agg(lambda t: t.mode().iloc[0])
     swapped = (s["athlete_id"].map(usual) == s["opponent"]).groupby([s["pfr_game_id"], s["team"]]).transform("mean") > 0.5
@@ -315,7 +367,7 @@ def snap_counts(season: int, games: pd.DataFrame) -> pd.DataFrame:
                                  "key": day + G[f"{h}_abbr"].map(team), "day": day}) for h in ("home", "away")])
     s = s.rename(columns={"player": "name", "offense_pct": "off", "defense_pct": "def", "st_pct": "st"})
     s["snaps"] = s[["offense_snaps", "defense_snaps", "st_snaps"]].fillna(0).sum(axis=1).astype(int)
-    cols = ["athlete_id", "name", "grp", "snaps", "off", "def", "st"]
+    cols = ["athlete_id", "name", "grp", "spot", "snaps", "off", "def", "st"]
     s = s[s["snaps"] > 0]
     out = T.merge(s[["key"] + cols], on="key")
     late = T[~T["key"].isin(out["key"])]
@@ -377,19 +429,24 @@ def player_games(P: pd.DataFrame, games: pd.DataFrame, box: pd.DataFrame, snaps:
                  qbs: set | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
     """One season's credit before any comparison. Player games: event_id, team_id, athlete_id, side ("off", "def",
     "st"), grp (the position group, or the job on special teams), sn (share of the unit's snaps), n (average plays he was
-    out there for), and x (his credit, in percentage points of win probability, against the opponent's usual). Unit
-    games: event_id, off, def, x, n."""
+    out there for), x (his credit, in percentage points of win probability, against the opponent's usual), and for
+    linemen, ``beaten``'s spot, db, and beat. Unit games: event_id, off, def, x, n."""
     box = box.assign(event_id=box["event_id"].astype(str), team_id=box["team_id"].astype(str), athlete_id=box["athlete_id"].astype(str))
     W, K = swings.grade(P, games, model, ep_model)
-    Q = scrimmage(W, P, games, qbs)
+    who = names(snaps, box)
+    Q = flagged(scrimmage(W, P, games, qbs), who)
     u = Q[Q["unit"]].assign(x=lambda d: 100 * d["d"])
     U = u.groupby(["event_id", "off", "def"])[["x", "n"]].sum().reset_index()
     o, de = strengths(U)
     # every play from both sides, against what the opponent usually allows
     V = pd.concat([u.assign(side="off", team_id=u["off"], x=u["x"] - u["def"].map(de) * u["n"]),
                    u.assign(side="def", team_id=u["def"], x=-u["x"] + u["off"].map(o) * u["n"])])[["event_id", "i", "side", "team_id", "x", "n"]]
-    C = named(Q, P, box).merge(V, on=["event_id", "i", "side"])
-    R, C2 = kicking(Q, K, P, games, names(snaps, box))
+    C = named(Q, P, box)
+    B = beaten(Q, C, snaps)
+    own = (C["job"] == "flag") & (C["side"] == "off") & C["athlete_id"].isin(snaps.loc[snaps["grp"] == "OL", "athlete_id"])
+    C["share"] = C["share"].mask(own, SHARES["ol_flag"])
+    C = C.merge(V, on=["event_id", "i", "side"])
+    R, C2 = kicking(Q, K, P, games, who)
     C = pd.concat([C, C2.assign(side="st")], ignore_index=True)
     C["cr"] = C["share"] * C["x"]
     V = pd.concat([V, R.assign(side="st")], ignore_index=True)
@@ -414,8 +471,20 @@ def player_games(P: pd.DataFrame, games: pd.DataFrame, box: pd.DataFrame, snaps:
     st = S["side"] == "st"
     S = S[~st | (w > 0)].assign(grp=lambda d: d["grp"].where(d["side"] != "st", "cover"))
     J = C[C["side"] == "st"].groupby(key + ["athlete_id", "job"])[["cr", "n"]].sum().reset_index().rename(columns={"cr": "x", "job": "grp"})
-    cols = key + ["athlete_id", "grp", "sn", "n", "x"]
+    S = S.merge(B.assign(side="off"), on=key + ["athlete_id"], how="left").fillna({"spot": "", "db": 0.0, "beat": 0.0})
+    J = J.assign(spot="", db=0.0, beat=0.0)
+    cols = key + ["athlete_id", "grp", "sn", "n", "x", "spot", "db", "beat"]
     return pd.concat([S[cols], J.assign(sn=0.0)[cols]], ignore_index=True), U
+
+
+def protection(S: pd.DataFrame) -> pd.Series:
+    """What each lineman's sacks (``beaten``) add to his rate, by athlete_id, in percentage points per average play. His
+    sacks per dropback are compared with the average tackle, guard, or center, and pulled toward it by ``SACK_PAD``."""
+    d = S[(S["side"] == "off") & (S["grp"] == "OL") & (S["db"] > 0)]
+    g = d.groupby("athlete_id").agg(beat=("beat", "sum"), db=("db", "sum"), n=("n", "sum"), spot=("spot", lambda v: v.mode().iloc[0]))
+    t = g.groupby("spot")[["beat", "db"]].transform("sum")
+    g = g[g["n"] > 0]
+    return -SACK * (g["beat"] - t["beat"] / t["db"] * g["db"]) / (g["db"] + SACK_PAD) * g["db"] / g["n"]
 
 
 def rates(S: pd.DataFrame, U: pd.DataFrame, post: set = frozenset()) -> pd.DataFrame:
@@ -438,6 +507,9 @@ def rates(S: pd.DataFrame, U: pd.DataFrame, post: set = frozenset()) -> pd.DataF
     as_ = b["grp"].where(b["grp"].isin(list(PAD)), side.map({"off": "WR", "def": "DB"}))     # a kicker's trick play, say
     b["raw"] = b["over"] / b["n"]
     b["r"] = own = b["over"] / (b["n"] + as_.map(PAD))
+    if "beat" in S:             # a lineman's sacks, before the regression sorts out who played with whom
+        extra = protection(S)
+        b["r"] = b["r"].add(pd.Series(extra.to_numpy(), index=pd.MultiIndex.from_product([["off"], extra.index])).reindex(b.index), fill_value=0)
     r = together(U, S, {s: b.loc[s, "r"] for s in ("off", "def")}, {s: as_.map(PULL).loc[s] for s in ("off", "def")})
     b.loc["off", "r"], b.loc["def", "r"] = r["off"].to_numpy(), r["def"].to_numpy()
     b["post"] = b["late"] * b["n"] / (b["n"] + as_.map(PAD)) + b["late_n"] * (b["r"] - own)
@@ -473,7 +545,7 @@ def season_table(P: pd.DataFrame, games: pd.DataFrame, box: pd.DataFrame, snaps:
 # ------------------------------------------------------------------ every season
 def fingerprint() -> str:
     """Changes when the win probability model, the play parser, or any rule here does, so past seasons get recomputed."""
-    rules = repr((VERSION, parse.PARSE_VERSION, SHARES, POOL, AVG_LEV, PAD, PULL, SCHED, FG, XP, PUNT, swings.GO_PRIOR))
+    rules = repr((VERSION, parse.PARSE_VERSION, SHARES, POOL, AVG_LEV, PAD, PULL, BEATEN, SACK, SACK_PAD, SCHED, FG, XP, PUNT, swings.GO_PRIOR))
     return hashlib.sha1(winprob.WP_PATH.read_bytes() + rules.encode()).hexdigest()[:12]
 
 
