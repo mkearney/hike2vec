@@ -679,6 +679,10 @@ def test_questionable_starter_gets_odds():
     inj = [{"team_id": "34", "id": "S", "pos": "QB", "status": "Questionable", "detail": "knee", "date": None}]
     s = pipeline.project_starters(qb.QBBook(), hist, inj, qg, 2026, depth, ["34"], {"34": {"S", "M"}})["34"]
     assert s["qb_id"] == "M" and s["alt_id"] == "S" and np.isclose(s["p_alt"], qb.P_RETURN_QUESTIONABLE)
+    s = pipeline.project_starters(qb.QBBook(), hist, inj, qg, 2026, depth, ["34"], {"34": {"S", "M"}}, {"S": "full"})["34"]
+    assert s["qb_id"] == "M" and np.isclose(s["p_alt"], qb.P_PRACTICE["full"][1])
+    s = pipeline.project_starters(qb.QBBook(), {"34": [(2026, "S")] * 10}, inj, qg, 2026, depth, ["34"], {"34": {"S", "M"}}, {"S": "none"})["34"]
+    assert s["qb_id"] == "S" and np.isclose(s["p_alt"], 1 - qb.P_PRACTICE["none"][0])
 
 
 def test_questionable_mix_prices_the_next_game_only():

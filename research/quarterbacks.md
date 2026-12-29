@@ -99,8 +99,19 @@ back was Questionable. nflverse's injury reports (2016 to 2025), matched to ESPN
 | Regular who missed the latest game | Doubtful | 23 | 0% |
 
 Practice participation matters a lot (in 2009 to 2025, Questionable starters who practiced fully started 86 percent of
-the time, limited 57, did not practice 33), but ESPN's feed doesn't carry it in a structured way, so the model uses
-the overall rates.
+the time, limited 57, did not practice 33), but ESPN's feed doesn't carry it in a structured way, so the model used
+the overall rates until 2026-12-29. Now it reads nflverse's injury file, which lists each player's last practice before
+the game. These are the counts from 2016 to December 2026, playoffs included:
+
+| Practice | Starters started | Odds used | Regulars coming back started | Odds used |
+|---|---|---|---|---|
+| Full | 32 of 35 | 86% | 11 of 15 | 62% |
+| Limited | 70 of 129 | 55% | 15 of 51 | 31% |
+| None | 10 of 21 | 51% | 0 of 3 | 30% |
+
+The odds are pulled toward the overall rate (61 and 41 percent) with eight cases of weight, since some rows are small.
+With odds fit only on earlier seasons, log loss on who started fell from 0.693 to 0.659 over 216 cases since 2018. The
+gain is 0.034, with a standard error of 0.015. When the file has no row for a player that week, the overall rate is used.
 
 The next game is now priced with both quarterbacks: the margin is the average of the two quarterbacks' margins,
 weighted by those odds. Scored on those 227 games with the season-ahead model:
@@ -142,11 +153,9 @@ report, so the Questionable odds don't apply there.
 ## What's next
 
 1. Grade "who starts" from the stored forecasts once a few weeks of games have both a projection and a result.
-2. Practice reports. If a free source of Wednesday-to-Friday participation turns up, the Questionable odds should
-   depend on it (86 percent after full practice, 33 after none).
-3. Playoff odds for a starter listed Questionable. The next game's forecast prices both quarterbacks, but the season
+2. Playoff odds for a starter listed Questionable. The next game's forecast prices both quarterbacks, but the season
    simulation still plays that game with the listed starter. Only the regular coming back gets drawn odds there.
-4. Rookies and backups. They carry about half of the remaining hindsight gain. College production for drafted
+3. Rookies and backups. They carry about half of the remaining hindsight gain. College production for drafted
    rookies (the prospects pipeline already has it) is the obvious next prior to try.
 
 ## Reproducing

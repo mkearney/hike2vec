@@ -12,7 +12,7 @@ quarterbacks without a track record are backups or rookies). It blends two measu
 Past seasons count less: last season at 60 percent, the one before at 36 percent. A finished game's starter is the
 quarterback who took the team's first dropback (``starters``); before a game that hasn't happened, the starter comes
 from the quarterback the team finished its last game with and the injury report. A starter listed Questionable doesn't always play, so the next game is priced with both quarterbacks, weighted
-by how often such starters have played (``P_START_QUESTIONABLE``, ``P_RETURN_QUESTIONABLE``).
+by how often such starters have played (``p_questionable``).
 
 The game models get ``qb_delta``: the starter's value minus the average value of the team's recent starters, in
 EPA per play. A team's ratings are built from games its usual quarterback played, so the delta is what
@@ -53,9 +53,20 @@ QBR_SCALE = 75.0
 # Doubtful counts as out. ESPN keeps no injury history, so these are fixed numbers.
 P_START_QUESTIONABLE = 0.61
 P_RETURN_QUESTIONABLE = 0.41
+# The same by the last practice report before the game, 2016 to December 2026: (starters, regulars coming back). Starters
+# started 32 of 35 after a full practice, 70 of 129 after a limited one, and 10 of 21 without one. Regulars coming back
+# started 11 of 15, 15 of 51, and 0 of 3. Each is pulled toward the overall rate above with eight cases of weight.
+P_PRACTICE = {"full": (0.86, 0.62), "limited": (0.55, 0.31), "none": (0.51, 0.30)}
 # A quarterback has at least this many dropbacks, and at least this many a game in the games with one. A running back or
 # receiver who throws the odd trick pass averages about one.
 MIN_QB_DROPBACKS, MIN_QB_PER_GAME = 10, 2.0
+
+
+def p_questionable(returning: bool, practice: str | None = None) -> float:
+    """The chance a quarterback listed Questionable starts, by how much he practiced (a key of P_PRACTICE) when known."""
+    if practice in P_PRACTICE:
+        return P_PRACTICE[practice][int(returning)]
+    return P_RETURN_QUESTIONABLE if returning else P_START_QUESTIONABLE
 
 
 def quarterbacks(d: pd.DataFrame) -> set:

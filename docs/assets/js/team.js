@@ -58,7 +58,7 @@ function starter(t, link) {
     t.qb_changed && t.qb_usual && ["Started last game", link(t.qb_usual), left ? "off the roster" : t.qb_usual_status !== "Active" ? esc(lower(t.qb_usual_status)) : ""],
     t.qb_reg && ["Usual starter", link(t.qb_reg), esc(lower(t.qb_reg_status || "injured"))],
     t.qb_reg && [`${lastName(t.qb_reg)} back`, `${pct(t.qb_reg_po)}`, `${pct(t.qb_reg_next)} next game, by the playoffs`, "How fast injured starters have come back since 2008. The playoff odds play out both."],
-    isNum(t.qb_p) && t.qb_alt && [`${lastName(asks ? t.qb : t.qb_alt)} starts`, pct(asks ? t.qb_p : 1 - t.qb_p), "questionable", `How often ${asks ? "starters" : "regulars coming back"} listed as questionable have started since 2016. The next game is priced with both quarterbacks.`]];
+    isNum(t.qb_p) && t.qb_alt && [`${lastName(asks ? t.qb : t.qb_alt)} starts`, pct(asks ? t.qb_p : 1 - t.qb_p), "questionable", `How often ${asks ? "starters" : "regulars coming back"} listed as questionable have started since 2016, by how much they practiced that week when we know it. The next game is priced with both quarterbacks.`]];
 }
 
 async function viewTeam([slug], params) {

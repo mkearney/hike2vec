@@ -144,6 +144,33 @@ def event_values(games: pd.DataFrame, seasons) -> pd.DataFrame:
     return out[["event_id", "team", "roster"]]
 
 
+PRACTICE = {"Full": "full", "Limited": "limited", "Did Not": "none"}      # how the practice reports start
+
+
+def practice(up: pd.DataFrame, season: int) -> dict[str, str]:
+    """ESPN athlete id -> full, limited, or none: the last practice before each team's next game, for quarterbacks its injury
+    report lists as Questionable. ``up``: upcoming games. Empty when the reports can't be read, so the overall odds
+    are used."""
+    try:
+        from .contracts import espn_ids
+        sched = pd.read_csv(_file("schedules", "games.csv", fresh=True), usecols=["season", "week", "espn", "home_team", "away_team"])
+        sched = sched[(sched["season"] == season) & sched["espn"].notna()]
+        sched["event_id"] = sched["espn"].astype("int64").astype(str)
+        g = up[["event_id", "date"]].assign(date=pd.to_datetime(up["date"], utc=True)).merge(sched, on="event_id")
+        g = pd.concat([g[["date", "week", c]].set_axis(["date", "week", "team"], axis=1) for c in ("home_team", "away_team")])
+        g = g.sort_values("date").drop_duplicates("team")
+        r = pd.read_parquet(_file("injuries", f"injuries_{season}.parquet", fresh=True),
+                            columns=["team", "week", "gsis_id", "position", "report_status", "practice_status"])
+        r["team"] = r["team"].replace(ABBR)
+        r = r[(r["position"] == "QB") & (r["report_status"] == "Questionable")].astype({"week": int})
+        r = r.merge(g.astype({"week": int}), on=["team", "week"]).merge(espn_ids(season), on="gsis_id")
+        r["how"] = r["practice_status"].fillna("").str.extract(rf"^({'|'.join(PRACTICE)})", expand=False).map(PRACTICE)
+        return r.dropna(subset=["how"]).set_index("id")["how"].to_dict()
+    except Exception as e:      # no report this week, or a failed download
+        print(f"  practice reports skipped ({e!r})")
+        return {}
+
+
 def latest(games: pd.DataFrame, season: int) -> dict:
     """Each team's (ESPN id) most recent roster value this season, for made-up games (power, playoff odds)."""
     ev = event_values(games[games["season"] == season], [season])
