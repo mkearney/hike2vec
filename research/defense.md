@@ -84,7 +84,7 @@ one mapping clearly fits them better. Otherwise the name is left uncredited rath
 Before 2026-12-04 every such name went uncredited. In 2022 and 2023 that cost 16 player-seasons more than a point of
 credited EPA each. Quinnen Williams's 12-sack 2022 season ranked 513th of 655 regulars, and it ranks 25th with the fix.
 Cam Heyward's 2022 went from 591st to 37th. Chris Jones lost 4 of 11 sacks in 2023 to Cam Jones. The table below
-predates the fix. Against the box score, NFL 2008 to 2025:
+predates the fix. Pass breakups were recounted on 2026-12-29 (below). Against the box score, NFL 2008 to 2025:
 
 | Credit | Box score total | From the text | Ratio | r by player-season |
 |---|---|---|---|---|
@@ -92,10 +92,17 @@ predates the fix. Against the box score, NFL 2008 to 2025:
 | Interceptions | 8,228 | 7,699 | 0.94 | 0.98 |
 | Tackles | 593,809 | 520,835 | 0.88 | 0.98 |
 | QB hits | 45,024 | 26,401 | 0.59 | 0.88 |
-| Pass breakups | 43,253 | 1,282 | 0.03 | 0.26 |
+| Pass breakups | 35,830 | 33,924 | 0.95 | 0.96 |
 
-The box score counts tackles on kicks, which the text read here doesn't. Pass breakups come from the box score instead,
-each worth the average incompletion that season.
+The box score counts tackles on kicks, which the text read here doesn't. Its passes defended include interceptions, so
+those are taken out of the breakups row.
+
+Until 2026-12-29 the text looked like it named only 3 percent of breakups. The parser stopped at the period in the
+receiver's name ("to L.Burden (C.Benford)"), so it missed the rest. It also missed sacks out of bounds and in the end
+zone. And when two players split a sack ("sack split by A.Booker and J.Sanborn"), only the second one counted, for all
+of it. That's about 130 sacks a season. Fixing it moves a typical defender's value by 0.01 points a game, and by 0.23
+at most. Player Value still takes breakups from the box score, each worth the average incompletion that season. WPA
+needs to know which play it was, so it uses the text (`research/wpa.md`).
 
 A play is worth what this offense usually gets on that kind of play (the league's average EPA for a dropback or a
 designed run that season, plus the offense's adjusted EPA per play) minus what it got. When the defense won the play,

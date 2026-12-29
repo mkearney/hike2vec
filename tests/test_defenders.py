@@ -16,6 +16,14 @@ def test_nfl_credits():
           "yards (M.Crabtree).", False, True)
     assert c == [("J.Bates", "int")]
     assert f("S.Darnold pass incomplete deep left to J.Addison [D.Walker].", False, False) == [("D.Walker", "hit")]
+    # the period in the receiver's name used to hide who broke up the pass
+    assert f("(Shotgun) C.Williams pass incomplete short right to L.Burden (C.Benford).", False, False) == [("C.Benford", "pd")]
+    assert f("(Shotgun) J.McCarthy pass incomplete short middle to I.Likely (J.Brown) [F.Warner].", False, False) == \
+        [("J.Brown", "pd"), ("F.Warner", "hit")]
+    assert f("C.Williams sacked ob at CHI 22 for 0 yards (D.Witherspoon).", True, False) == [("D.Witherspoon", "sack")]
+    assert f("(Shotgun) J.Hurts sacked in End Zone for -8 yards, SAFETY (N.Gallimore).", True, False) == [("N.Gallimore", "sack")]
+    assert f("P.Sewell sacked ob at CHI 25 for -1 yards (sack split by A.Booker and J.Sanborn).", True, False) == \
+        [("A.Booker", "sack"), ("J.Sanborn", "sack")]
     assert f("T.J. Watt 46 Yrd Interception Return C.Boswell extra point is GOOD, Center-C.Kuntz.", False, True) == [("T.J. Watt", "int")]
 
 

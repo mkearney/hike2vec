@@ -35,7 +35,7 @@ from . import defenders, parse, qb, swings, winprob
 from .config import HIST, current_season
 
 FIRST_SEASON = 2013
-VERSION = 4                     # raise it when code here or in swings.py changes the numbers, so past seasons are redone
+VERSION = 5                     # raise it when code here or in swings.py changes the numbers, so past seasons are redone
 HIST_FILE = HIST / "wpa.parquet"
 
 # Share of a play's change that goes to each player named on it. The rest goes to his unit's pool.
@@ -234,6 +234,18 @@ def scrimmage(W: pd.DataFrame, P: pd.DataFrame, games: pd.DataFrame, qbs: set | 
     return Q
 
 
+def check_text(C: pd.DataFrame, box: pd.DataFrame, least=0.7) -> dict:
+    """Sacks and passes defended (breakups and interceptions) credited from the play text, as a share of the box score's.
+    Prints a warning under ``least``, since a wording change in the text can drop names without an error."""
+    n = C.groupby("role")["share"].sum()
+    got = {"sacks": n.get("sack", 0), "pd": n.get("pd", 0) + n.get("int", 0)}
+    out = {k: got[k] / box[k].sum() for k in got if k in box and box[k].sum() > 0}
+    for k, v in out.items():
+        if v < least:
+            print(f"  WARNING: the play text names a defender on only {v:.0%} of the box score's {k}")
+    return out
+
+
 def named(Q: pd.DataFrame, P: pd.DataFrame, box: pd.DataFrame) -> pd.DataFrame:
     """Players named on the snaps that count: event_id, i, side, athlete_id, job, and share. When the shares on a play
     add up to more than all of it (a strip sack), they're scaled to fit."""
@@ -247,6 +259,7 @@ def named(Q: pd.DataFrame, P: pd.DataFrame, box: pd.DataFrame) -> pd.DataFrame:
     out = [d.loc[d[c].notna(), ["event_id", "i"]].assign(side=s, athlete_id=d[c].astype(str), job=j or d["job"], part=1.0)
            for s, d, c, j in parts]
     C = defenders.credits(P, box)
+    check_text(C, box)
     C = C[(C["role"] != "tkl") | C["made"]]
     out.append(pd.DataFrame({"event_id": C["event_id"].astype(str), "i": C["i"], "side": "def", "athlete_id": C["athlete_id"],
                              "job": "d_" + C["role"].replace("tkl", "stop"), "part": C["share"]}))

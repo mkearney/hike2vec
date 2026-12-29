@@ -995,7 +995,10 @@ CARDS = [
                  ("patch", "2026-12-24", NFL, "Field position is right on every play now, so win probability is too. A "
                   "quarterback's season typically moves by 0.1 wins."),
                  ("minor", "2026-12-28", NFL, "Linemen are told apart by sacks and penalties. They used to split "
-                  "everything evenly by snaps. A lineman's season typically moves by 0.02 wins.")]},
+                  "everything evenly by snaps. A lineman's season typically moves by 0.02 wins."),
+                 ("patch", "2026-12-29", NFL, "Defenders get credit for passes they broke up. The play text names about 1,900 a "
+                  "season, and nearly all were missed before. When two players split a sack, both get half. It used to go "
+                  "to the second one named. A defensive back's season typically moves by 0.01 wins.")]},
 
     {"id": "defender_epa", "group": "players", "leagues": ALL, "name": "Defender EPA",
      "purpose": "Which defenders make the most valuable plays, in EPA per game and points per game above replacement.",
@@ -1020,7 +1023,9 @@ CARDS = [
                  ("minor", "2026-12-23", NFL, "The regular season and postseason are separate. A postseason Value starts "
                   "from the player's regular-season one."),
                  ("patch", "2026-12-23", NFL, "An interception returned for a touchdown now counts for the defender who "
-                  "caught it.")]},
+                  "caught it."),
+                 ("patch", "2026-12-29", NFL, "When two players split a sack, both get half. It used to go to the second one "
+                  "named, about 130 times a season. Sacks out of bounds and in the end zone count now too.")]},
 
     # ------------------------------------------------------------- playoffs
     {"id": "playoffs", "group": "post", "leagues": NFL, "name": "Playoff odds",
