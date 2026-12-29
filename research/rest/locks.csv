@@ -1,7 +1,7 @@
 season,team,status,seed
 2012,1,locked,1.0
 2012,10,out,
-2012,11,open,
+2012,11,locked,5.0
 2012,12,out,
 2012,13,out,
 2012,14,out,
@@ -25,7 +25,7 @@ season,team,status,seed
 2012,30,out,
 2012,33,open,
 2012,34,open,
-2012,4,open,
+2012,4,locked,6.0
 2012,5,out,
 2012,6,open,
 2012,7,open,
@@ -46,7 +46,7 @@ season,team,status,seed
 2013,20,out,
 2013,21,open,
 2013,22,open,
-2013,23,out,
+2013,23,open,
 2013,24,open,
 2013,25,open,
 2013,26,open,
@@ -95,7 +95,7 @@ season,team,status,seed
 2014,7,open,
 2014,8,open,
 2014,9,open,
-2015,1,open,
+2015,1,out,
 2015,10,out,
 2015,11,open,
 2015,12,open,
@@ -142,17 +142,17 @@ season,team,status,seed
 2016,20,out,
 2016,21,out,
 2016,22,out,
-2016,23,open,
+2016,23,locked,3.0
 2016,24,out,
 2016,25,out,
 2016,26,open,
-2016,27,open,
+2016,27,out,
 2016,28,open,
 2016,29,out,
 2016,3,out,
 2016,30,out,
 2016,33,out,
-2016,34,open,
+2016,34,locked,4.0
 2016,4,out,
 2016,5,out,
 2016,6,locked,1.0
@@ -172,7 +172,7 @@ season,team,status,seed
 2017,19,out,
 2017,2,open,
 2017,20,out,
-2017,21,open,
+2017,21,locked,1.0
 2017,22,out,
 2017,23,open,
 2017,24,open,
@@ -227,7 +227,7 @@ season,team,status,seed
 2019,10,open,
 2019,11,out,
 2019,12,open,
-2019,13,out,
+2019,13,open,
 2019,14,out,
 2019,15,out,
 2019,16,locked,6.0
@@ -354,7 +354,7 @@ season,team,status,seed
 2023,1,open,
 2023,10,out,
 2023,11,open,
-2023,12,open,
+2023,12,locked,3.0
 2023,13,out,
 2023,14,open,
 2023,15,open,
@@ -401,7 +401,7 @@ season,team,status,seed
 2024,23,open,
 2024,24,open,
 2024,25,out,
-2024,26,open,
+2024,26,out,
 2024,27,open,
 2024,28,open,
 2024,29,out,
@@ -420,7 +420,7 @@ season,team,status,seed
 2025,11,out,
 2025,12,out,
 2025,13,out,
-2025,14,locked,6.0
+2025,14,open,
 2025,15,out,
 2025,16,out,
 2025,17,open,
