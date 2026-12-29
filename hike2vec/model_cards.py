@@ -383,6 +383,25 @@ def eval_rest(c: Ctx):
             "n": f"{num(r['teams'])} teams with a locked seed", "run": c.run("rest")}
 
 
+def perf_fourth(c: Ctx):
+    b = c.A("fourth_backtest.json")
+    if not b:
+        return {"kind": "none"}
+    pc = lambda x: f"{100 * x:.1f}%"      # noqa: E731
+    h = "How often teams that did this went on to win. We said "
+    return {"kind": "oos", "groups": [
+        G("Probability", T("Log loss", f4(b["log_loss"]), "Who won, from the price of the choice each team made. " + H_LL), T("Calibration gap", pc(b["ece"]), H_ECE),
+          *[T(k, pc(b[x]["won"]), f"{h}{pc(b[x]['said'])}.") for k, x in (("Went for it", "go"), ("Field goal", "fg"), ("Punted", "punt"))])],
+        "bench": bench("Log loss", [B("Win probability before the snap", f4(b["log_loss_wp"]))])}
+
+
+def eval_fourth(c: Ctx):
+    b = c.A("fourth_backtest.json")
+    if not b:
+        return None
+    return {"method": "Season-ahead", "period": seasons(*b["seasons"]), "n": f"{num(b['n'])} 4th downs in {num(b['games'])} games", "run": c.run("fourth_backtest")}
+
+
 def perf_none(text=None):
     return lambda c: {"kind": "none", **({"text": text} if text else {})}
 
@@ -727,6 +746,21 @@ CARDS = [
                   "to the end zone wasn't."),
                  ("patch", "2026-12-24", CFB, "The model knows who really got the opening kickoff, so it's right about who gets "
                   "the ball after halftime.")]},
+
+    {"id": "fourth", "group": "game", "leagues": NFL, "name": "4th-down calls",
+     "purpose": "The chance to win after going for it, kicking a field goal, and punting on every 4th down.",
+     "method": ("Averages the in-game win probability after each choice's likely results. Conversions depend on the distance "
+                "and the spot, field goals on the distance, and punts on the yard line. The rates come from the last five "
+                "seasons, and each game starts from its own forecast. A gap under 2 points is a toss-up. A team's season "
+                "adds up what its choices gave up on the rest."),
+     "inputs": "The in-game win probability model, and every 4th down in the last five seasons.",
+     "perf": perf_fourth,
+     "eval": eval_fourth,
+     "limits": ("Every team gets the league's rates, so it doesn't know who's kicking, who's good in short yardage, or the "
+                "weather. It skips overtime, and it doesn't judge one kick against the other."),
+     "deps": ["wp", "ep"],
+     "trained": ("run", "wp", "retrained monthly"),
+     "changes": [("new", "2026-12-29", NFL, "First release.")]},
 
     # ------------------------------------------------------------- team ratings
     {"id": "power", "group": "ratings", "leagues": ALL, "name": "Power",

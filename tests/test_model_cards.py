@@ -71,6 +71,7 @@ def test_game_results_are_the_stored_backtest(lg):
 def test_stale_results_name_the_newer_version(tmp_path, monkeypatch):
     for c in MC.CARDS:      # the change logs as of December 22, so a later entry doesn't rewrite this test
         monkeypatch.setitem(c, "changes", [x for x in c["changes"] if x[1] < "2026-12-23"])
+    monkeypatch.setattr(MC, "CARDS", [c for c in MC.CARDS if c["changes"]])      # without the models released since
     a = tmp_path / "artifacts" / "nfl"
     a.mkdir(parents=True)
     (a / "backtest.json").write_text(json.dumps({"seasons": [2012, 2025], "subsets": {"all": {
@@ -104,7 +105,7 @@ def test_stamp_writes_runs(tmp_path, monkeypatch):
 
 
 def test_quoted_settings_match_the_code():
-    from hike2vec import config, players, qb, ratings
+    from hike2vec import config, fourth, players, qb, ratings
     if config.COLLEGE:
         pytest.skip("the NFL settings are checked in an NFL process")
     cards = {m["id"]: m for m in MC.build("nfl")["models"]}
@@ -118,6 +119,8 @@ def test_quoted_settings_match_the_code():
     assert f"with that listing, {round(100 * qb.P_RETURN_QUESTIONABLE)} percent" in q
     a, b, c = ([round(100 * p) for p in qb.P_PRACTICE[k]] for k in ("full", "limited", "none"))
     assert f"{a[0]} and {a[1]} percent after a full practice, {b[0]} and {b[1]} after a limited one, {c[0]} and {c[1]} after none" in q
+    assert fourth.SEASONS == 5 and "last five seasons" in cards["fourth"]["method"]
+    assert f"under {100 * fourth.TOSS_UP:g} points is a toss-up" in cards["fourth"]["method"]
     assert qb.W_QBR == 0.5 and "Half EPA per play" in q
     assert round(100 * qb.DECAY) == 60 and "60 percent" in q
     for lg, r in players.ROLES.items():

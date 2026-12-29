@@ -1020,6 +1020,7 @@ def _teams(st, key, TM, rows, results, upcoming, PH, pl, sty):
         pl_by.setdefault(p["team"], []).append(p)
     style_now = {x["team"]: x for x in json.loads((SITE_DATA / "style.json").read_text())["seasons"].get(str(S), [])}
     PH_by = {t: d for t, d in PH.groupby("team")}
+    calls = {} if COLLEGE else _fourth_downs(st, results)
     for r in rows:
         t = r["id"]
         sched = sorted(games_by.get(r["team"], []), key=lambda g: g["date"])
@@ -1043,4 +1044,16 @@ def _teams(st, key, TM, rows, results, upcoming, PH, pl, sty):
         write(f"teams/{r['slug']}.json", {"team": r, "schedule": sched,
                                           "power": [[w, p] for w, p in PH_by.get(t, PH.iloc[:0]).sort_values("wk")[["wk", "power"]].itertuples(index=False)],
                                           "history": hist, "players": roster, "identity": ident[0] if ident else None,
-                                          "injuries": inj})
+                                          "injuries": inj, **({"fourth": calls[str(t)]} if str(t) in calls else {})})
+
+
+def _fourth_downs(st, results: list[dict]) -> dict[str, dict]:
+    """Each team's 4th-down choices this season (fourth.season), priced with the forecasts its game pages use, and its rank by
+    wins given up (1 is the fewest)."""
+    from . import fourth
+    try:
+        d = fourth.season(st["P"], st["G"], pd.Series({g["id"]: g["margin"] for g in results}, dtype=float))
+    except Exception as e:      # extra: a failure here shouldn't stop the team pages from publishing
+        log(f"  4th downs skipped: {e!r}")
+        return {}
+    return {t: {**v, "rank": 1 + sum(o["cost"] < v["cost"] for o in d.values())} for t, v in d.items()}
