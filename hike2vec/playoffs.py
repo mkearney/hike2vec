@@ -4,8 +4,9 @@
   strength by a random amount (the rating's own uncertainty, from the Kalman filter), so a team that's overrated
   is overrated in all of its games at once. The game-level spread shrinks to match, so totals stay calibrated.
 * Seeding: four division winners by record, then the best non-winners (three wild cards since 2020, two before).
-  Ties go to head-to-head among the tied teams, then division record (within a division) or conference record,
-  then a coin flip. The official rules have more steps (common games, strength of victory) that rarely matter.
+  Ties follow the league's rules: head-to-head, division record (within a division), conference record, common games,
+  strength of victory, and strength of schedule. The last steps count points, which a simulated season doesn't have,
+  so a coin flip stands in for them. These rules give the real seeds in every season since 2002 (tests/test_playoffs.py).
   Once the regular season is over, ESPN's official seeds are used.
 * Bracket: since 2020 only the 1 seed gets a bye (2 v 7, 3 v 6, 4 v 5); before, the top two did. The top
   remaining seed plays the lowest one in the divisional round; the higher seed hosts every game until the Super
@@ -84,78 +85,169 @@ def _pct(w, g):
     return np.where(g > 0, w / np.maximum(g, 1), 0.5)
 
 
-def rank(team_idx: list[int], R: Record, rng, same_div: bool) -> list[int]:
-    """Order teams best first: win pct, then head-to-head among the tied, then division or conference pct, then
-    a coin flip."""
-    wp = _pct(R.w, R.g)
-    out = []
-    groups: dict[float, list[int]] = {}
-    for i in team_idx:
-        groups.setdefault(round(float(wp[i]), 6), []).append(i)
-    for key in sorted(groups, reverse=True):
-        grp = groups[key]
-        if len(grp) == 1:
-            out += grp
-            continue
-        sub = np.array(grp)
-        hw = R.h2h[np.ix_(sub, sub)].sum(1)
-        hg = R.hg[np.ix_(sub, sub)].sum(1)
-        h = _pct(hw, hg)
-        sec = _pct(R.dw[sub], R.dg[sub]) if same_div else _pct(R.cw[sub], R.cg[sub])
-        coin = rng.random(len(sub))
-        order = np.lexsort((coin, -sec, -h))
-        out += [int(sub[o]) for o in order]
+def _sweep(R: Record, t: list[int]) -> np.ndarray:
+    """Head-to-head in a conference tie: two teams' record against each other. With three or more it only counts for a team
+    that beat all of the others (1) or lost to all of them (0). Everyone else gets a half."""
+    W, G = R.h2h[t][:, t], R.hg[t][:, t]
+    if len(t) == 2:
+        return _pct(W.sum(1), G.sum(1))
+    met = (G > 0).sum(1) == len(t) - 1
+    won, lost = (W == G).all(1), (W == 0).all(1)          # a team's row has zeros in both for itself
+    return np.where(met & won, 1.0, np.where(met & lost, 0.0, 0.5))
+
+
+def _common(R: Record, t: list[int], least: int) -> np.ndarray:
+    """Each team's record against the opponents all of them have played, or all even with fewer than ``least`` games."""
+    m = (R.hg[t] > 0).all(0)
+    g = R.hg[t][:, m].sum(1)
+    return _pct(R.h2h[t][:, m].sum(1), g) if len(g) and g.min() >= least else np.zeros(len(t))
+
+
+# The league's tiebreakers, in order, for teams with the same record. ``t`` is a list of team indices.
+_CONF = lambda R, t: _pct(R.cw[t], R.cg[t])      # noqa: E731
+_SOV = lambda R, t: _pct(R.h2h[t] @ R.w, R.h2h[t] @ R.g)      # noqa: E731    the combined record of the teams they beat
+_SOS = lambda R, t: _pct(R.hg[t] @ R.w, R.hg[t] @ R.g)      # noqa: E731    ... and of everyone they played
+DIV_STEPS = (("h2h", lambda R, t: _pct(R.h2h[t][:, t].sum(1), R.hg[t][:, t].sum(1))),
+             ("div", lambda R, t: _pct(R.dw[t], R.dg[t])), ("common", lambda R, t: _common(R, t, 1)),
+             ("conf", _CONF), ("sov", _SOV), ("sos", _SOS))
+CONF_STEPS = (("h2h", _sweep), ("conf", _CONF), ("common", lambda R, t: _common(R, t, 4)), ("sov", _SOV), ("sos", _SOS))
+
+
+def _winner(t: list[int], R: Record, rng, same_div: bool, used: set) -> int:
+    """The team that wins a tie. A step that separates the teams knocks out all but its best, and the ones left start over
+    from the first step. In a conference tie, only the best team from each division is in it. ``used`` collects the
+    names of the steps that decided something."""
+    if len(t) == 1:
+        return t[0]
+    if not same_div:
+        divs: dict[str, list[int]] = {}
+        for i in t:
+            divs.setdefault(DIV[TEAMS[i]], []).append(i)
+        if len(divs) < len(t):
+            t = [_winner(x, R, rng, True, used) for x in divs.values()]
+            return _winner(t, R, rng, False, used)
+    for name, step in DIV_STEPS if same_div else CONF_STEPS:
+        v = step(R, t).tolist()
+        cut = max(v) - 1e-9
+        if min(v) <= cut:
+            used.add(name)
+            return _winner([i for i, x in zip(t, v) if x > cut], R, rng, same_div, used)
+    used.add("coin")
+    return t[int(rng.random() * len(t))]
+
+
+def rank(team_idx: list[int], R: Record, rng, same_div: bool, n: int | None = None, used: set | None = None) -> list[int]:
+    """The best ``n`` teams (all of them by default), best first: win pct, then the league's tiebreakers (``DIV_STEPS``
+    within a division, ``CONF_STEPS`` across a conference), then a coin flip. One team is placed at a time, and
+    the rest start over."""
+    left, out = [int(i) for i in team_idx], []
+    wp = dict(zip(left, _pct(R.w[left], R.g[left]).tolist()))
+    used = set() if used is None else used
+    while left and len(out) < (n or len(team_idx)):
+        best = max([wp[i] for i in left]) - 1e-9
+        out.append(_winner([i for i in left if wp[i] > best], R, rng, same_div, used))
+        left.remove(out[-1])
     return out
 
 
-def seed(R: Record, rng, n_seeds: int) -> dict[str, list[int]]:
+def seed(R: Record, rng, n_seeds: int, confs=("AFC", "NFC"), used: set | None = None) -> dict[str, list[int]]:
     """Conference -> team indices in seed order (1..n_seeds)."""
     out = {}
-    for conf in ("AFC", "NFC"):
+    for conf in confs:
         winners, rest = [], []
         for d, ts in DIVISIONS.items():
             if not d.startswith(conf):
                 continue
-            o = rank([IDX[t] for t in ts], R, rng, same_div=True)
+            o = rank([IDX[t] for t in ts], R, rng, True, used=used)
             winners.append(o[0])
             rest += o[1:]
-        out[conf] = rank(winners, R, rng, False) + rank(rest, R, rng, False)[: n_seeds - 4]
+        out[conf] = rank(winners, R, rng, False, used=used) + rank(rest, R, rng, False, n_seeds - 4, used)
     return out
 
 
-MAX_ENUM = 20       # most remaining games touching one conference that settled() will enumerate (2^20 combinations)
+MAX_ENUM = 20       # most remaining games settled() will enumerate for one conference (2^20 combinations)
 
 
-def settled(done: pd.DataFrame, remaining: pd.DataFrame, season: int, seed_rng: int = 11) -> dict[str, int]:
+class _Coin:
+    """A coin flip that always lands the same way: on the first team tied (0) or the last (just under 1)."""
+
+    def __init__(self, x: float):
+        self.x = x
+
+    def random(self) -> float:
+        return self.x
+
+
+def settled(done: pd.DataFrame, remaining: pd.DataFrame, season: int) -> dict[str, int]:
     """Teams whose seed can't change: team -> seed (1..n_seeds, or 0 for out of the playoffs). Every win/loss
-    combination of the remaining regular-season games is seeded. A conference is checked only when its teams have
-    MAX_ENUM or fewer games left. Ties within the remaining games aren't tried, and a tie broken by a coin flip
-    counts as not settled."""
+    combination of the remaining regular-season games is seeded. Games between two teams from the other conference only
+    matter for strength of victory and schedule, so they're tried when a tie gets that far. A conference is
+    checked only when that takes MAX_ENUM or fewer games. Ties within the remaining games aren't tried, and a tie
+    broken by a coin flip counts as not settled."""
     from .config import playoff_seeds
     n_seeds = playoff_seeds(season)
-    rng = np.random.default_rng(seed_rng)
     base = Record()
     for r in done.itertuples():
         if r.home_id in IDX and r.away_id in IDX:
             base.add(IDX[r.home_id], IDX[r.away_id], 1.0 if r.margin > 0 else 0.0 if r.margin < 0 else 0.5)
     rem = [(IDX[h], IDX[a]) for h, a in zip(remaining["home_id"], remaining["away_id"]) if h in IDX and a in IDX]
+
+    def play(R0, games, res) -> Record:
+        R = R0.copy()
+        for (h, a), x in zip(games, res):
+            R.add(h, a, x)
+        return R
+
+    def combos(n: int) -> np.ndarray:
+        return np.array(list(itertools.product((1.0, 0.0), repeat=n))).reshape(2 ** n, n)
+
+    def distinct(R, conf, others, res) -> np.ndarray:
+        """The rows of ``res`` (results of the other conference's games) worth seeding. Those games only change
+        this conference's strengths of victory and schedule, and only how teams with equal records compare counts. So one
+        row stands in for all that order those teams the same way."""
+        t = np.array([i for i in range(N) if CONF[TEAMS[i]] == conf])
+        w, g = np.tile(R.w, (len(res), 1)), R.g.copy()
+        for k, (h, a) in enumerate(others):
+            w[:, h] += res[:, k]
+            w[:, a] += 1 - res[:, k]
+            g[h] += 1
+            g[a] += 1
+        i, j = np.nonzero(np.triu(np.abs(np.subtract.outer(_pct(R.w[t], R.g[t]), _pct(R.w[t], R.g[t]))) < 1e-9, 1))
+        order = []
+        for M in (R.h2h[t], R.hg[t]):
+            v = _pct(w @ M.T, M @ g)
+            d = v[:, i] - v[:, j]
+            order.append(np.where(np.abs(d) < 1e-9, 0, np.sign(d)))
+        return res[np.unique(np.hstack(order), axis=0, return_index=True)[1]]
+
+    def tries(R, conf):
+        """The conference's seeds, twice if a coin flip mattered (once each way), and the tiebreakers used."""
+        used: set = set()
+        runs = [seed(R, _Coin(0.0), n_seeds, (conf,), used)[conf]]
+        if "coin" in used:
+            runs.append(seed(R, _Coin(0.999), n_seeds, (conf,))[conf])
+        return runs, used
     out = {}
     for conf in ("AFC", "NFC"):
-        games = [(h, a) for h, a in rem if CONF[TEAMS[h]] == conf or CONF[TEAMS[a]] == conf]
+        games = [(h, a) for h, a in rem if conf in (CONF[TEAMS[h]], CONF[TEAMS[a]])]
+        others = [x for x in rem if x not in games]
         if len(games) > MAX_ENUM:
             continue
-        members = [IDX[t] for t in TEAMS if CONF[t] == conf]
-        seen = {i: set() for i in members}
-        for res in itertools.product((1.0, 0.0), repeat=len(games)):
-            R = base.copy()
-            for (h, a), x in zip(games, res):
-                R.add(h, a, x)
-            got = dict.fromkeys(members, 0)
-            for k, t in enumerate(seed(R, rng, n_seeds)[conf]):
-                got[t] = k + 1
-            for i in members:
-                seen[i].add(got[i])
-        out.update({TEAMS[i]: s.pop() for i, s in seen.items() if len(s) == 1})
+        runs, rest = [], combos(len(others)) if len(rem) <= MAX_ENUM else None
+        for x in combos(len(games)):
+            R = play(base, games, x)
+            got, used = tries(R, conf)
+            if others and used & {"sov", "sos", "coin"}:
+                if rest is None:
+                    runs = []
+                    break
+                got = [s for y in distinct(R, conf, others, rest) for s in tries(play(R, others, y), conf)[0]]
+            runs += got
+        if runs:
+            seeds = np.zeros((len(runs), len(TEAMS)), dtype=int)
+            np.put_along_axis(seeds, np.array(runs), np.arange(1, n_seeds + 1)[None], axis=1)
+            out.update({t: int(seeds[0, i]) for i, t in enumerate(TEAMS)
+                        if CONF[t] == conf and (seeds[:, i] == seeds[0, i]).all()})
     return out
 
 

@@ -1,9 +1,11 @@
 """Does a "seed is locked" flag make the last regular-season week's forecasts better?
 
-Uses the season-ahead backtest (artifacts/nfl/backtest.pkl: every game 2012 to 2025 predicted by models trained only
-on earlier seasons) and research/rest/locks.csv. The flag shifts the forecast margin by k points against each locked
-team. k is fitted two ways. The numbers in research/rest.md and artifacts/nfl/rest.json come from the backtest before the
-lock was a linear-model input; rerun on a backtest that has it, this measures what's left over: leaving out the test season, and from earlier seasons only.
+Uses season-ahead forecasts (every game 2012 to 2025 predicted by models trained only on earlier seasons) and
+research/rest/locks.csv. The flag shifts the forecast margin by k points against each locked team. k is fitted two
+ways: leaving out the test season, and from earlier seasons only.
+
+The last week's forecasts come from last_week.csv, saved before the lock was an input to the linear model. The current
+artifacts/nfl/backtest.pkl already has the lock in it, so testing on that measures only what's left over.
 """
 from __future__ import annotations
 
@@ -24,8 +26,7 @@ bt = pd.read_pickle(ROOT / "artifacts/nfl/backtest.pkl")
 bt["a_team"], bt["b_team"] = bt["a_team"].astype(str), bt["b_team"].astype(str)
 lk = pd.read_csv(ROOT / "research/rest/locks.csv", dtype={"team": str})
 st = lk.set_index(["season", "team"])["status"]
-reg = bt[bt["stype"] == 2]
-fw = reg[reg["wk"] == reg.groupby("season")["wk"].transform("max")].copy()
+fw = pd.read_csv(ROOT / "research/rest/last_week.csv", dtype={"a_team": str, "b_team": str}, float_precision="round_trip")
 for s in "ab":
     k = list(zip(fw["season"], fw[f"{s}_team"]))
     fw[f"{s}_lock"] = [float(st[x] == "locked") for x in k]

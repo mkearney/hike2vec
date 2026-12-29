@@ -696,13 +696,14 @@ CARDS = [
      "method": ("Runs the playoff seeding rules on every win-loss outcome of the last week's games; a team with the same "
                 "seed in all of them is locked. The linear game model prices the flag at about 8 points, and the "
                 "playoff odds use the same margins."),
-     "inputs": ("Standings, head-to-head, division and conference records, and the last week's schedule. The shift's "
-                "size comes from every last week since 2012."),
+     "inputs": ("Every result so far this season and the last week's schedule. The shift's size comes from every last "
+                "week since 2012."),
      "perf": perf_rest,
      "eval": eval_rest,
-     "limits": "Only 27 teams to learn from, and it can't see how much a coach plans to rest.",
+     "limits": "Only 32 teams to learn from, and it can't see how much a coach plans to rest.",
      "trained": ("run", "rest", "checked against past seasons once"),
-     "changes": [("new", "2026-12-07", NFL, "First release.")]},
+     "changes": [("new", "2026-12-07", NFL, "First release."),
+                 ("minor", "2026-12-29", NFL, "Uses the full tiebreakers, which finds 32 locked teams since 2012, up from 27.")]},
 
     {"id": "wp", "group": "game", "leagues": ALL, "name": "In-game win probability",
      "purpose": {"cfb": ("Each team's win probability before every play, in games with a ranked team, conference title "
@@ -1026,11 +1027,13 @@ CARDS = [
                 "its site, records, and quarterback return odds."),
      "perf": perf_none(),
      "eval": None,
-     "limits": "Simplified tiebreakers: no common games or strength of victory.",
+     "limits": "Skips the last tiebreakers, which compare points. It flips a coin there, and that's rare.",
      "deps": ["blend", "qb_return", "rest"],
      "trained": ("data", "recomputed with every update"),
      "changes": [NEW_NFL, ("minor", "2026-11-30", NFL, "Injured regular quarterbacks come back on dates drawn from the return curve."),
-                 ("minor", "2026-12-07", NFL, "Teams with a locked seed are priced for resting starters in the last week.")]},
+                 ("minor", "2026-12-07", NFL, "Teams with a locked seed are priced for resting starters in the last week."),
+                 ("minor", "2026-12-29", NFL, "Ties use common games, strength of victory, and strength of schedule. They used to go "
+                  "from conference record to a coin flip.")]},
 
     {"id": "cfp", "group": "post", "leagues": CFB, "name": "CFP odds",
      "purpose": "Each FBS team's conference title, playoff, and round-by-round odds.",
