@@ -4,6 +4,7 @@ import { esc, isNum, fmt, sgn, pct, ord, clamp, inTZ, timeFmt } from "./util.js"
 import { CFB } from "./league.js";
 import { get, teams, wxText, TEAMS, labHref } from "./data.js";
 import { FEED, LIVE, liveModel, qName, toCap, cleanText, readGame, liveStats } from "./live.js";
+import { TOSS_UP, fourths } from "./fourth.js";
 import { logo, logoUrl, gameVars, css } from "./colors.js";
 import { gridiron } from "./field.js";
 import { say, spread, curly } from "./parts.js";
@@ -88,6 +89,24 @@ function players(G) {
     <td class="l"><span class="who">${logo(G.T[p.team])}<span class="id"><span class="nm">${esc(curly(p.name))}</span><small>${role(p)}</small></span></span></td><td class="main">${sgn(Math.round(10 * p.epa) / 10, 1)}</td></tr>`).join("")}</tbody></table>`;
 }
 
+// Every 4th down, newest first: what the team did, its chance to win with each choice, and what the numbers liked best
+const DID = { go: "went for it", fg: "tried a field goal", punt: "punted" }, CHOICE = { go: "Go for it", fg: "field goal", punt: "punt" };
+function calls(G) {
+  const xs = LIVE ? fourths(G) : [], at = next(G);
+  const row = (x) => {
+    const s = x.p ? x.p.s : at, best = Object.keys(CHOICE).filter((k) => isNum(x[k])).map((k) => `${CHOICE[k]} ${pct(x[k])}`).join(", ");
+    // the gap between the numbers as they're shown, so a reader who subtracts gets the same one
+    const gap = Math.round(100 * x.go) - Math.round(100 * (x.go - x.boost));
+    return s ? `<li><div><small>${x.p ? `${qName(x.p.q)} ${esc(x.p.clk || "")}` : "Now"}, ${esc(`${downs(s)} at ${spot(G, s)}`)}</small><p>${esc(G.T[s.team].abbr)} ${x.p ? DID[x.did] : "has the ball"}. ${best}.</p></div><b>${Math.abs(gap) < 100 * TOSS_UP ? "Toss-up" : `${gap > 0 ? "Go" : "Kick"} +${Math.abs(gap)}%`}</b></li>` : "";
+  };
+  return xs.map(row).join("");
+}
+// gamepage.js, which both sites share, has no place for these, so they follow the players as a section of their own
+function playersAndCalls(G) {
+  const who = players(G), list = who && calls(G);
+  return list ? `${who}</section><section class="sec"><div class="hd"><h2>4th downs</h2><span${say("The team’s chance to win with each choice. A gap under 2 points is a toss-up.")}>Chance to win</span></div><ol class="swings">${list}</ol>` : who;
+}
+
 // ---------------------------------------------------------------- every drive, newest first
 function folds(G) {
   const now = G.state === "in" && G.drives.length ? G.drives[G.drives.length - 1] : null;
@@ -107,7 +126,7 @@ async function viewGame([id]) {
     return readGame(await r.json(), pg);
   };
   return gamePage({
-    load, status, aside, plan, about, swings, numbers, players, folds, beside: timeouts, scene, plays: "Drives", rowHead: ["EPA", "Win %"], periods: ["1", "2", "3", "4"],
+    load, status, aside, plan, about, swings, numbers, players: playersAndCalls, folds, beside: timeouts, scene, plays: "Drives", rowHead: ["EPA", "Win %"], periods: ["1", "2", "3", "4"],
     has: (G) => (/HALFTIME|END_PERIOD/.test(phase(G)) ? null : (Object.values(G.T).find((t) => t.poss) || {}).id),
     before: () => ({ a: pg && isNum(pg.pts_away) ? Math.round(pg.pts_away) : "", b: pg && isNum(pg.pts_home) ? Math.round(pg.pts_home) : "" }),
     forecast(G) {

@@ -300,6 +300,7 @@ function liveModelPass(G) {
   plays.forEach((p, i) => {
     if (p.valid) {
       const s = state(p.off, p.q, p.clock, p.s.down, p.s.togo, p.s.yl, p.hs0, p.as0, p.tH, p.tA);
+      p.st = s;
       pts.push({ i, t: G.tAt(p.q, p.clock), wp: wpHome(p.off, s), h: halfOf(p.q) });
       if (counted(p) && isNum(p.epa)) { so[p.off].n++; so[p.off].k += p.epa > 0 ? 1 : 0; }
     }
@@ -320,6 +321,7 @@ function liveModelPass(G) {
   if (G.state === "in" && last && ok(last.e) && last.hs1 === last.hs0 && last.as1 === last.as0 && isNum(G.clock) && G.q) {
     const to = (t) => (isNum(t.used) ? clamp(toCap(G.q) - t.used, 0, 3) : 3);
     const s = state(last.e.team, G.q, G.clock, last.e.down, last.e.togo, last.e.yl, home.score, away.score, to(home), to(away));
+    G.now = s;
     pts.push({ i: plays.length - 0.25, t: G.tAt(G.q, G.clock), wp: wpHome(last.e.team, s), now: true, h: halfOf(G.q) });
   }
   if (G.final) {

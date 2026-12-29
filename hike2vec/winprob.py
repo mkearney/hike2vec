@@ -430,7 +430,7 @@ def forest_predict(spec: dict, X: np.ndarray) -> np.ndarray:
     return out
 
 
-def export(ep_model, wp, bt: dict | None = None, ot=None) -> dict:
+def export(ep_model, wp, bt: dict | None = None, ot=None, rates: dict | None = None) -> dict:
     from .epa import model_id
     spec = {"version": 1, "trained": str(today()),
             "ep": {"features": EP_FEATURES, "id": model_id(), **trees(ep_model)},
@@ -438,6 +438,8 @@ def export(ep_model, wp, bt: dict | None = None, ot=None) -> dict:
     if ot is not None:      # college overtime: log-odds = intercept + coef . features
         spec["ot"] = {"features": OT_FEATURES, "coef": [round(float(c), 6) for c in ot.coef_[0]],
                       "intercept": round(float(ot.intercept_[0]), 6)}
+    if rates:               # what 4th-down tries, kicks, and punts lead to (fourth.py)
+        spec["fourth"] = rates
     if bt:
         spec["backtest"] = {k: bt[k] for k in ("seasons", "plays", "games", "full", "ece")}
     LIVE_PATH.write_text(json.dumps(spec, separators=(",", ":")))
@@ -468,7 +470,12 @@ def train(P: pd.DataFrame, games: pd.DataFrame, ep_model, run_backtest: bool = F
     wp = Mix(fit(reg), fit_formula(reg))
     ot = fit_ot(F) if COLLEGE else None
     WP_PATH.write_bytes(pickle.dumps(wp))
-    export(ep_model, wp, bt, ot)
+    rates = None
+    if not COLLEGE:
+        from . import fourth
+        late = P["season"] > P["season"].max() - fourth.SEASONS
+        rates = fourth.fit(fourth.snaps(P[late], games, pre))
+    export(ep_model, wp, bt, ot, rates)
     from .model_cards import stamp
     stamp("wp")
     return bt

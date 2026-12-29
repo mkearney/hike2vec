@@ -76,6 +76,8 @@ async function viewTeam([slug], params) {
     ["Schedule", sgn(t.sos), at("sos"), `The average Power of the opponents. 1st is the hardest. ${CFB ? `Ranked among ${t.conf} teams.` : ""}`], alive && !set && isNum(t.proj_w) && ["Projected wins", fmt(t.proj_w), "", "The wins we expect by the end of the season."],
     alive && !set && ["Playoffs", pct(t.p_playoffs), "", "Chance to make the playoffs."], alive && [CFB ? "Final" : "Super Bowl", odds(t.p_sb), t.p_sb ? at("p_sb") : "", `Chance to reach the ${FINAL}.`], alive && ["Title", odds(t.p_champ), t.p_champ ? at("p_champ") : "", `Chance to win the ${TITLE}.`],
     isNum(t.rank_cfp) && ["CFP ranking", ord(t.rank_cfp)], isNum(t.rank_ap) && ["AP poll", ord(t.rank_ap)]];
+  const c = d.fourth, few = c && fmt(c.cost);
+  if (c) numbers.push(["4th downs", `${few === "0.0" ? "" : "−"}${few} wins`, ord(c.rank), `What its 4th-down choices gave up this season. The numbers said to go for it ${c.should} times by 2 points or more, and it went ${c.went} times. 1st gave up the least.`]);
   // The styles are in a file with every team's, so they land after the page is up, in lines that are there for them.
   let styled = false;
   const kind = (label, block, i) => { const a = arch(block, i); return isNum(i) && (a || !styled) && [`${label} style`, a ? esc(a.name) : "", "", a ? a.desc : ""]; };
