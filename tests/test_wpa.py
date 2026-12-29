@@ -246,7 +246,7 @@ def test_named_shares_never_add_up_to_more_than_the_play():
                             "role": ["sack", "ff", "tkl", "tkl"], "made": [True, True, True, False]})
     from unittest import mock
     with mock.patch.object(wpa.defenders, "credits", return_value=credits):
-        C = wpa.named(Q, None, None).set_index(["i", "side", "athlete_id", "job"])["share"]
+        C = wpa.named(Q, None, pd.DataFrame()).set_index(["i", "side", "athlete_id", "job"])["share"]
     assert C[(0, "off", "15", "sack")] == wpa.SHARES["sack"] and C[(1, "off", "22", "rush")] == wpa.SHARES["rush"]
     # he keeps the ball on a sack, a scramble, and a run, so his share is the same, and a run isn't also a handoff
     assert C[3].to_dict() == {("off", "15", "scramble"): wpa.SHARES["sack"]} and C[4].to_dict() == {("off", "15", "qb_run"): wpa.SHARES["sack"]}
@@ -421,3 +421,12 @@ def test_a_player_missing_from_the_id_table_is_found_in_the_box_score():
                       "name": ["Eddy Pineiro", "Long Snapper", "A B"]})
     box = pd.DataFrame({"team_id": ["25", "24"], "name": ["Eddy Piñeiro", "A B"], "athlete_id": ["4034949", "7"]})
     assert wpa.box_ids(s, box)["athlete_id"].tolist() == ["4034949", "pfr:LongSn00", "7"]
+
+
+def test_a_warning_when_the_text_stops_naming_defenders(capsys):
+    box = pd.DataFrame({"sacks": [2.0, 1.0], "pd": [6.0, 4.0]})
+    C = pd.DataFrame({"role": ["sack", "sack", "sack", "sack", "pd", "int"], "share": [1, 1, 0.5, 0.5, 1, 1]})
+    assert wpa.check_text(C, box) == {"sacks": 1.0, "pd": 0.2}
+    out = capsys.readouterr().out
+    assert "only 20% of the box score's pd" in out and "sacks" not in out
+    assert wpa.check_text(C, pd.DataFrame()) == {}

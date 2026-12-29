@@ -12,8 +12,8 @@ safety who drags a receiver down after 25 yards gets nothing. Sacks, interceptio
 and QB hits count whatever the result.
 
 Value is credited EPA per game played, shrunk toward what a typical rotation player makes (PRIOR_G games of
-prior weight). Impact is points per game above a replacement-level defender. Pass breakups the text doesn't name
-(most of them, in the NFL) come from the box score at the league's average value of a breakup.
+prior weight). Impact is points per game above a replacement-level defender. Pass breakups come from the box score, at
+the league's average value of a breakup.
 """
 from __future__ import annotations
 
@@ -33,9 +33,9 @@ N_GROUP = re.compile(r"\(([^()]*)\)")
 N_BRACKET = re.compile(r"\[([^\[\]]+)\]")
 N_RESULT = re.compile(r"\bfor (?:-?\d+ yards?|no gain)[^()]*?(\([^()]*\))")
 N_OB = re.compile(r"(?:pushed ob|ran ob)[^()]*?(\([^()]*\))")
-N_SACK = re.compile(r"sacked at [^()]*?\(([^()]*)\)")
+N_SACK = re.compile(r"sacked (?:ob )?(?:at|in) [^()]*?\((?:sack split by )?([^()]*)\)")
 N_INT = re.compile(r"INTERCEPTED by ([A-Z][\w.'\-]*(?:\s[A-Z][\w.'\-]*)?)\s*(\(([^()]*)\))?")
-N_INC = re.compile(r"pass incomplete[^.()\[]*?\(([^()]*)\)")
+N_INC = re.compile(r"pass incomplete[^()\[]*?\(([^()]*)\)")
 N_FUM = re.compile(r"FUMBLES \(([^()]*)\)")
 N_SPLIT = re.compile(r"\s*[;,]\s*|\s+and\s+")
 
@@ -333,7 +333,7 @@ GROUP = {"DE": "DL", "DT": "DL", "NT": "DL", "DL": "DL", "EDGE": "DL", "LB": "LB
 def play_values(C: pd.DataFrame) -> pd.DataFrame:
     """Each credited defender's points on each play. The play's defensive value (only when the defense won it) is
     split across everyone named, by role weight; tackles count only on plays made, at TACKLE of their share. Text
-    pass breakups are dropped: the box score counts them (NFL text names about 3 percent)."""
+    pass breakups are dropped, since the box score's are used instead (season_values)."""
     c = C[(C["role"] != "pd") & ((C["role"] != "tkl") | C["made"])].copy()
     c["w"] = c["role"].map(WEIGHT) * c["share"]
     tot = c.groupby(["event_id", "team_id", "dval", "kind"], sort=False)["w"].transform("sum")

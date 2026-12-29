@@ -188,6 +188,25 @@ percent of receivers' seasons match the box score within one target, up from 67 
 moved by 0.03 wins. The biggest drop was Jameis Winston's 2019, which lost 0.4 wins. Seven of that year's
 interceptions went back for touchdowns, and none had counted. The next-season test above came out about the same.
 
+## Passes broken up
+
+Until December 29, almost no breakups counted. The text puts the defender after the receiver ("pass incomplete short
+right to L.Burden (C.Benford)"), and the parser stopped at the period in "L.Burden". It credited 62 breakups in 2024.
+Now it's 1,915. Breakups and interceptions from the text add up to 96 to 100 percent of the box score's passes
+defended in every season since 2013.
+
+Sacks had two smaller gaps. When two players split one, the text says "sack split by A.Booker and J.Sanborn." The parser
+only read the second name and gave that player all of it. That happened about 130 times a season. It also missed about
+25 sacks a season, mostly ones out of bounds or in the end zone.
+
+A breakup gives the defender half of the play. The whole defense used to split that by snaps. The average regular
+defensive back's season (500 or more snaps) moved by 0.01 wins. Cameron Wake's 2013 moved the most, from +0.14 to +0.28,
+because two of his sacks were missing. Among defensive backs, it was Stephon Gilmore's 2022, from -0.01 to +0.11.
+
+The next-season test went from 4.61 percent to 4.65, which is too small to mean much. If a source changes its wording
+again, `check_text` in `hike2vec/wpa.py` prints a warning when the text names under 70 percent of the box score's sacks or
+passes defended.
+
 ## Scores on the wrong play
 
 What a play is worth depends on the score before and after it, and the feed's running score is often a little off. Of the
@@ -223,7 +242,8 @@ the site can't use it.
 
 ## Leaders
 
-This is from 13 finished seasons plus 2026 through December 21 (Week 15), playoffs included.
+This is from 13 finished seasons plus 2026 through December 21 (Week 15), playoffs included. The three defense rows were
+redone on December 29, on the same games.
 
 | Position | Since 2013 | This season |
 |---|---|---|
@@ -232,9 +252,9 @@ This is from 13 finished seasons plus 2026 through December 21 (Week 15), playof
 | Receiver | Tyreek Hill +2.4, Julian Edelman +1.7, A.J. Brown +1.6 | Tee Higgins +0.28, Rome Odunze +0.28, Jaxon Smith-Njigba +0.25 |
 | Tight end | Travis Kelce +3.8, Rob Gronkowski +2.2, George Kittle +1.5 | Sam LaPorta +0.24, Brock Bowers +0.20 |
 | Offensive line | Joe Thuney +1.2, Creed Humphrey +0.7, Andrew Wylie +0.7 | Connor McGovern +0.12, O'Cyrus Torrence +0.12, Tate Ratledge +0.11 |
-| Defensive line | Aaron Donald +2.4, Danielle Hunter +2.0, Myles Garrett +1.6 | Jalen Redmond +0.29, David Bailey +0.24 |
-| Linebacker | T.J. Watt +2.9, Khalil Mack +1.6, Von Miller +1.4 | Carson Schwesinger +0.27, Dallas Turner +0.25, T.J. Watt +0.21 |
-| Defensive back | Harrison Smith +1.5, Malcolm Jenkins +1.2, Marcus Peters +1.1 | Byron Murphy +0.23, Dillon Thieneman +0.21 |
+| Defensive line | Aaron Donald +2.1, Danielle Hunter +1.7, Myles Garrett +1.5 | Jalen Redmond +0.25, David Bailey +0.19 |
+| Linebacker | T.J. Watt +2.7, Khalil Mack +1.4, Von Miller +1.2 | Carson Schwesinger +0.22, Dallas Turner +0.21, T.J. Watt +0.19 |
+| Defensive back | Harrison Smith +1.3, Marcus Peters +1.0, Aqib Talib +1.0 | Byron Murphy +0.26, Jamel Dean +0.22 |
 | Kicker | Justin Tucker +1.0, Chris Boswell +0.9 | Evan McPherson +0.14, Will Reichard +0.14 |
 
 The best season is Mahomes in 2022: +3.27 wins with the playoffs, and +2.53 without them. The totals are much smaller
