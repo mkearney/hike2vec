@@ -1,6 +1,8 @@
 """The daily roster log: first and last day each player was seen on each team."""
 import datetime as dt
 
+import pandas as pd
+
 from hike2vec import pipeline
 
 
@@ -20,3 +22,20 @@ def test_store_rosters(tmp_path, monkeypatch):
     assert r[("2", "11")].first_seen == d3 and r[("2", "11")].days == 1
     assert (tmp_path / "2027.parquet").exists()
     assert len(pipeline.store_rosters([], 2027, d3)) == 3          # a failed fetch leaves the log alone
+
+
+def test_practice_reports_for_the_next_game(monkeypatch, tmp_path):
+    from hike2vec import contracts, roster
+    pd.DataFrame({"season": 2026, "week": [16, 17], "espn": [1.0, 2.0], "home_team": "HOU", "away_team": ["KC", "LV"]}).to_csv(tmp_path / "games.csv")
+    row = lambda team, week, pid, pos, status, how: dict(team=team, week=week, gsis_id=pid, position=pos, report_status=status, practice_status=how)      # noqa: E731
+    pd.DataFrame([row("HOU", 16, "a", "QB", "Questionable", "Did Not Participate In Practice"),       # last week's report
+                  row("HOU", 17, "a", "QB", "Questionable", "Limited Participation in Practice"),
+                  row("LV", 17, "b", "QB", None, "Full Participation in Practice"),                   # not listed Questionable
+                  row("LV", 17, "c", "QB", "Questionable", "\n"),
+                  row("LV", 17, "d", "WR", "Questionable", "Full Participation in Practice")]).to_parquet(tmp_path / "injuries_2026.parquet")
+    monkeypatch.setattr(roster, "_file", lambda tag, name, fresh: str(tmp_path / name))
+    monkeypatch.setattr(contracts, "espn_ids", lambda s: pd.DataFrame({"gsis_id": list("abcd"), "id": ["1", "2", "3", "4"]}))
+    up = pd.DataFrame({"event_id": ["2"], "date": ["2027-01-03T18:00Z"]})
+    assert roster.practice(up, 2026) == {"1": "limited"}
+    monkeypatch.setattr(roster, "_file", lambda *a: str(tmp_path / "missing"))
+    assert roster.practice(up, 2026) == {}

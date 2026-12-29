@@ -116,6 +116,8 @@ def test_quoted_settings_match_the_code():
     assert f"worth {qb.K_SHRINK:g} plays" in q
     assert f"Questionable starts {round(100 * qb.P_START_QUESTIONABLE)} percent" in q
     assert f"with that listing, {round(100 * qb.P_RETURN_QUESTIONABLE)} percent" in q
+    a, b, c = ([round(100 * p) for p in qb.P_PRACTICE[k]] for k in ("full", "limited", "none"))
+    assert f"{a[0]} and {a[1]} percent after a full practice, {b[0]} and {b[1]} after a limited one, {c[0]} and {c[1]} after none" in q
     assert qb.W_QBR == 0.5 and "Half EPA per play" in q
     assert round(100 * qb.DECAY) == 60 and "60 percent" in q
     for lg, r in players.ROLES.items():

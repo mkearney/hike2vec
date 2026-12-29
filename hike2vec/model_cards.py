@@ -864,20 +864,22 @@ CARDS = [
      "method": {"nfl": ("Half EPA per play (dropbacks and designed runs), half Total QBR on the same scale, each shrunk "
                         "toward a prior worth 250 plays set by draft slot: −0.10 first round, −0.20 rounds 2–3, −0.30 "
                         "later. Last season counts 60 percent, the one before 36 percent. A starter listed Questionable "
-                        "starts 61 percent of the time; a regular returning with that listing, 41 percent."),
+                        "starts 61 percent of the time; a regular returning with that listing, 41 percent. How much "
+                        "they practiced moves that: 86 and 62 percent after a full practice, 55 and 31 after a limited "
+                        "one, 51 and 30 after none."),
                 "cfb": ("Half EPA per play (dropbacks and quarterback runs), half Total QBR on the same scale where it "
                         "exists, each shrunk toward a flat −0.08 prior worth 250 plays. Last season counts 60 percent, "
                         "the one before 36 percent. How unproven a starter is runs from 1, for someone who has never "
                         "played, to a half after 120 plays, and toward 0 from there.")},
      "inputs": {"nfl": ("Play-by-play and box scores since 2008, draft records, injury reports (the Questionable odds "
-                        "come from 2016–2025), and depth charts: dropbacks, designed runs, EPA, Total QBR, draft slot, "
+                        "come from 2016–2026), practice reports, and depth charts: dropbacks, designed runs, EPA, Total QBR, draft slot, "
                         "who started, and injury status."),
                 "cfb": ("Play-by-play and box scores since 2008 (Total QBR for FBS games) and depth charts where "
                         "available: dropbacks, quarterback runs, EPA, Total QBR, and who started.")},
      "perf": perf_part("qb", "the quarterback inputs", "the quarterback values themselves have"),
      "eval": eval_part("qb"),
      "limits": {"nfl": ("QBR's opponent adjustment may use opponents' full seasons, so older games can carry a little "
-                        "hindsight. The Questionable odds are fixed, not read from practice reports."),
+                        "hindsight. The Questionable odds come from only 254 cases, so they're rough."),
                 "cfb": ("Scrambles count as runs, since the play text doesn't flag them. FCS quarterbacks have no QBR, "
                         "so they're valued on EPA alone.")},
      "deps": ["ep"],
@@ -905,7 +907,9 @@ CARDS = [
                   "starts, not one that favors the latest."),
                  ("patch", "2026-12-24", CFB, "Quarterbacks who go by initials, like C.J. Stroud, get credit for their plays. "
                   "Their names never matched the box score's. That finds the starter in 581 more games since 2009, and corrects "
-                  "413 that had a backup.")]},
+                  "413 that had a backup."),
+                 ("minor", "2026-12-29", NFL, "The odds for a Questionable quarterback depend on how much the player "
+                                              "practiced that week.")]},
 
     {"id": "qb_return", "group": "players", "leagues": NFL, "name": "Quarterback return odds",
      "purpose": "The chance an injured regular starter is back by a given week, for the playoff odds.",

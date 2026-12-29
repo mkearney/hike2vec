@@ -229,7 +229,8 @@ NOT_START = re.compile(r"\b(won't|will not|not expected to|isn't expected to|unl
 
 
 def project_starters(book: qb.QBBook, hist: dict, injuries: list[dict], qg: pd.DataFrame, season: int,
-                     depth: dict, teams: list[str], rosters: dict[str, set] | None = None) -> dict[str, dict]:
+                     depth: dict, teams: list[str], rosters: dict[str, set] | None = None,
+                     practice: dict[str, str] | None = None) -> dict[str, dict]:
     """Expected starting quarterback per team for the next game.
 
     In order: a quarterback ESPN's latest report says will start; the regular back from injury (the depth chart's QB1,
@@ -238,9 +239,10 @@ def project_starters(book: qb.QBBook, hist: dict, injuries: list[dict], qg: pd.D
     player no longer on the team is never picked, so a release or trade can't leave a stale starter.
 
     A Questionable listing leaves the next game's starter uncertain. If the pick is listed Questionable (and no
-    report names that player the starter), the pick starts with probability qb.P_START_QUESTIONABLE and the next quarterback in line
-    otherwise. If the regular coming back is listed Questionable, the fill-in stays the pick and the regular starts
-    with probability qb.P_RETURN_QUESTIONABLE. Either way ``alt_id``, ``alt_val``, ``alt_delta``, ``alt_new`` and ``p_alt`` (the
+    report names that player the starter), the pick starts with probability qb.p_questionable and the next quarterback in
+    line otherwise. If the regular coming back is listed Questionable, the fill-in stays the pick and the regular starts
+    with that probability. It depends on how much the player practiced (``practice``: athlete id -> full, limited, or
+    none, from roster.practice) when that's known. Either way ``alt_id``, ``alt_val``, ``alt_delta``, ``alt_new`` and ``p_alt`` (the
     other quarterback's chance to start) describe the second scenario."""
     out_ids = {i["id"] for i in injuries if i.get("status") in INJ_OUT}
     status = {i["id"]: i.get("status") for i in injuries}
@@ -258,7 +260,7 @@ def project_starters(book: qb.QBBook, hist: dict, injuries: list[dict], qg: pd.D
         cand = named[:1]
         # the regular back from injury: the depth chart's QB1, if that QB has started more games this season than the
         # latest starter and isn't listed out, gets the job back from the fill-in. Listed Questionable, the QB1 is the second
-        # scenario instead: regulars in that spot have started 41 percent of the time.
+        # scenario instead: regulars in that spot usually don't start.
         d1 = (depth.get(team) or [{}])[0].get("id")
         starts = pd.Series([p for s_, p in h if s_ == season]).value_counts()
         returning = None
@@ -286,10 +288,10 @@ def project_starters(book: qb.QBBook, hist: dict, injuries: list[dict], qg: pd.D
                      "changed": bool(pick and last and pick != last), "qb_status": status.get(pick)}
         alt, p_alt = None, 0.0
         if returning and pick and returning != pick:
-            alt, p_alt = returning, qb.P_RETURN_QUESTIONABLE
+            alt, p_alt = returning, qb.p_questionable(True, (practice or {}).get(returning))
         elif pick and status.get(pick) == "Questionable" and not (named and named[0] == pick):
             alt = next((c for c in ok if c != pick), None)
-            p_alt = 1 - qb.P_START_QUESTIONABLE if alt else 0.0
+            p_alt = 1 - qb.p_questionable(False, (practice or {}).get(pick)) if alt else 0.0
         if alt:
             av, an = book.value(alt, season)
             res[team].update({"alt_id": alt, "alt_name": names.get(alt), "alt_val": av, "alt_delta": av - base,
@@ -482,7 +484,9 @@ def run(mode: str = "daily"):
     rosters: dict[str, set] = {}
     for r in rost:
         rosters.setdefault(r["team_id"], set()).add(r["id"])
-    starters = project_starters(book, hist, inj, qg, S_now, depth, teams_now, rosters)
+    asks = any(i.get("pos") == "QB" and i.get("status") == "Questionable" for i in inj)
+    practice = roster.practice(up, S_now) if asks and not COLLEGE else {}
+    starters = project_starters(book, hist, inj, qg, S_now, depth, teams_now, rosters, practice)
     season_rolled = bool(len(G)) and G["season"].max() < S_now
     elo_now = ratings.elo_now(elo_R, season_rolled, prior, S_now)
 

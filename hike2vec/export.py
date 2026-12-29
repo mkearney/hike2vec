@@ -527,7 +527,7 @@ def _returns(st, G, up, S, teams) -> dict:
     """Team -> f(date): the chance its injured regular starter is back by then. Weeks count from the first missed
     game; the starter is known to be out through the latest missed game, through the next game when a report names the fill-in
     as the starter, and for the season when a report calls it season-ending. Listed Questionable, the starter is back for the
-    next game with the same odds the game forecast uses (qb.P_RETURN_QUESTIONABLE), and the curve takes over after."""
+    next game with the same odds the game forecast uses (qb.p_questionable), and the curve takes over after."""
     curve = st.get("qb_return")
     if curve is None:
         return {}
