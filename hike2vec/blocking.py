@@ -26,10 +26,12 @@ from .config import HIST
 
 LINEUPS, PRESSURES = HIST / "lineups.parquet", HIST / "pressures.parquet"
 FIRST_PRESSURE = 2018           # the first season with pressures by defender
-# Average plays at zero added to every lineman, on passes and on runs, and to everything else in the regression. A
+# Average plays at zero added to every lineman, on passes and on runs, and to quarterbacks and defenses. A
 # lineman's sum came out worth just what it said the next season (slopes of 1.0).
 RIDGE = {"pass": 2600.0, "run": 1400.0}
 OTHER = 300.0
+# Next to nothing for a team's season. With 300, a bad offense was partly blamed on whoever played for it the longest.
+TEAM = 1.0
 DECAY = 0.8                     # what a season counts next to the one after it
 CLIP = 4.0                      # the most one play can count, in EPA
 OUR_EPA = 1.18                  # our EPA is this much more spread out than the lineup file's
@@ -118,8 +120,10 @@ def _fit(R: pd.DataFrame, season: int, ridge: float, start: pd.Series) -> pd.Ser
     line, names = pd.factorize(who["line"])
     parts = [sp.csr_matrix((who["share"].astype(float), (who.index, line)), shape=(len(R), len(names)))]
     yr = R["season"].astype(str)
-    for key in (R["off"] + yr, R["def"] + yr, R["qb"]):
+    pen = [np.full(len(names), ridge)]
+    for key, pull in ((R["off"] + yr, TEAM), (R["def"] + yr, OTHER), (R["qb"], OTHER)):
         k, u = pd.factorize(key)
+        pen.append(np.full(len(u), pull))
         parts.append(sp.csr_matrix((np.ones(len(R)), (np.arange(len(R)), k)), shape=(len(R), len(u))))
     X = sp.hstack(parts).tocsr()
     b0 = np.zeros(X.shape[1])
@@ -127,9 +131,7 @@ def _fit(R: pd.DataFrame, season: int, ridge: float, start: pd.Series) -> pd.Ser
     avg = R.groupby("season")[["e", "n"]].transform("sum")
     n = R["n"].to_numpy() * DECAY ** (season - R["season"].to_numpy())
     y = (R["e"] / R["n"] - avg["e"] / avg["n"]).to_numpy() - X @ b0
-    pen = np.full(X.shape[1], OTHER)
-    pen[:len(names)] = ridge
-    b = b0 + spsolve((X.T @ sp.diags(n) @ X + sp.diags(pen)).tocsc(), X.T @ (n * y))
+    b = b0 + spsolve((X.T @ sp.diags(n) @ X + sp.diags(np.concatenate(pen))).tocsc(), X.T @ (n * y))
     return pd.Series(b[:len(names)], index=names)
 
 
