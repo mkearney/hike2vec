@@ -87,7 +87,7 @@ def main(out):
     for name, v, k in versions:
         D = load(out, v)
         wpa.PAD, wpa.PULL = k["PAD"], k["PULL"]
-        R = {s: wpa.rates(S, U) for s, (S, U, _) in D.items()}
+        R = {s: wpa.rates(S, U, line=line) for s, (S, U, line) in D.items()}
         M = next_season(judge, R)
         r2, b = fit(M, ["off_sum", "def_sum"])
         late, _ = fit(M[M["season"] >= 2021], ["off_sum", "def_sum"])

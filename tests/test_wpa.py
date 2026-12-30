@@ -311,27 +311,20 @@ def test_a_units_change_is_split_among_everybody_on_the_field(fitted):
     assert st[("7", "fg")] > 0 and ("8", "punt") in st.index and ("1", "punt_return") in st.index and ("40", "cover") in st.index
 
 
-def test_a_sack_counts_against_the_linemen_who_block_that_spot():
-    line = [("l1", "T"), ("l2", "G"), ("l3", "C"), ("l4", "G"), ("l5", "T")]
-    snaps = pd.DataFrame([("9", "1", a, "OL", p, 1.0) for a, p in line] + [("9", "2", "e", "LB", "edge", 0.0), ("9", "2", "i", "DL", "inside", 0.0),
-                          ("9", "2", "b", "DB", "", 0.0)], columns=["event_id", "team_id", "athlete_id", "grp", "spot", "off"])
-    Q = pd.DataFrame({"event_id": "9", "i": range(4), "unit": True, "kind": ["pass", "pass", "pass", "rush"], "no_play": False, "off": "1"})
-    beat = lambda who: wpa.beaten(Q, pd.DataFrame({"event_id": "9", "i": 0, "athlete_id": who, "job": "d_sack", "share": 1 / len(who)}),      # noqa: E731
-                                  snaps).set_index("athlete_id")
-    edge, inside, blitz = beat(["e"]), beat(["i"]), beat(["b"])
-    assert edge.loc["l1", "beat"] == edge.loc["l5", "beat"] > 0 > edge.loc["l2", "beat"]
-    assert inside.loc["l3", "beat"] > 0 > inside.loc["l1", "beat"]
-    for d in (edge, inside, blitz, beat(["e", "i"])):
-        assert d["beat"].sum() == pytest.approx(0) and (d["db"] == 3).all()       # it only moves blame between linemates
-    assert blitz["beat"].abs().max() == 0
-
-
-def test_a_lineman_is_compared_with_his_own_spot_and_beaten_ones_lose_credit():
-    S = pd.DataFrame({"side": "off", "grp": "OL", "athlete_id": ["a", "b", "c", "d"], "spot": ["T", "T", "G", "G"], "n": 1000.0,
-                      "db": 600.0, "beat": [6.0, 2.0, -3.0, -3.0]})
-    p = wpa.protection(S)
-    assert p["a"] < 0 < p["b"] and p["a"] == pytest.approx(-p["b"]) and p[["c", "d"]].abs().max() == 0
-    assert p["a"] == pytest.approx(-wpa.SACK * 2 / (600 + wpa.SACK_PAD) * 0.6)
+def test_linemen_are_rated_by_their_lineup_and_penalties_and_keep_that_rate():
+    S, U = _season()
+    ol = S["grp"] == "OL"
+    S = S.assign(own=0.0, passes=0.6, spot=np.where(ol, "T", ""))
+    line = pd.DataFrame({"pass": [0.05, -0.05], "run": [0.02, -0.02]}, index=["Al1", "Al2"])
+    r = wpa.rates(S, U, line=line).loc["off", "r"]
+    assert r["Al1"] > 0 > r["Al2"]                          # same team, same snaps, different players
+    assert r["Al1"] - r["Al2"] == pytest.approx(100 * wpa.AVG_LEV * (0.6 * 0.1 + 0.4 * 0.04), rel=1e-3)
+    assert r["Bl1"] == pytest.approx(r["Dl2"], abs=1e-6)     # the team's results alone don't move a lineman
+    S.loc[S["athlete_id"] == "Bl1", "own"] = -1.0           # a flag's worth every game
+    assert wpa.rates(S, U, line=line).loc["off", "r"]["Bl1"] < r["Bl1"]
+    late = set(S["event_id"])
+    b = wpa.rates(S, U, late, line)
+    assert b["post"].to_numpy() == pytest.approx((b["r"] * b["n"]).to_numpy())
 
 
 def test_a_flagged_lineman_is_found_by_name_and_answers_for_all_of_it(fitted):
@@ -356,9 +349,10 @@ def test_past_seasons_come_from_history_until_the_rules_change(tmp_path, monkeyp
     monkeypatch.setattr(wpa, "current_season", lambda: 2026)
     monkeypatch.setattr(wpa, "fingerprint", lambda: "one")
     monkeypatch.setattr(wpa, "snap_counts", lambda s, G: s)
+    monkeypatch.setattr(wpa, "lines", lambda s, P, games, box, R, B: (None, R, B))
     ran = []
 
-    def season_table(P, games, box, snaps, **kw):
+    def season_table(P, games, box, snaps, line, **kw):
         ran.append(snaps)
         return pd.DataFrame([["7", "1", "A B", "QB", 17, 1000, 1.23456, 1, 60, 0.2]], columns=wpa.COLS)
     monkeypatch.setattr(wpa, "season_table", season_table)

@@ -3,8 +3,8 @@
 python research/wpa/build.py OUT [version ...]
 
 Versions: "site" (what hike2vec/wpa.py does), "forecast" (each game starts from its real pregame forecast), and
-"schedule" (no opponent adjustment). Two more are for linemen.py: "shared" (a lineman's penalties are mostly split with
-the line) and "swapped" (sacks charged to the wrong linemen on purpose). Needs the cached plays and snap counts (scripts/s3_data.sh pull nfl)."""
+"schedule" (no opponent adjustment). Each file has the
+player games, the unit games, and the linemen's ratings (blocking.py). Needs the cached plays and snap counts (scripts/s3_data.sh pull nfl)."""
 import pickle
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -13,7 +13,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from hike2vec import epa, parse, pipeline, qb, swings, winprob, wpa      # noqa: E402
+from hike2vec import blocking, epa, parse, pipeline, qb, swings, winprob, wpa      # noqa: E402
 from hike2vec.config import FIRST_SEASON, current_season      # noqa: E402
 
 D = {}
@@ -39,13 +39,10 @@ def one(job):
         swings.Even, winprob.frame = AsIs, lambda p, g, _: frame(p, g, pre)
     if version == "schedule":
         wpa.SCHED = 1e9
-    if version == "shared":
-        wpa.SHARES["ol_flag"] = wpa.SHARES["flag"]
-    if version == "swapped":
-        wpa.BEATEN = dict(zip(wpa.BEATEN, reversed(wpa.BEATEN.values())))
     snaps = wpa.snap_counts(s, D["G"])
     S, U = wpa.player_games(D["P"][D["P"]["season"] == s], D["G"], D["box"][D["box"]["season"] == s], snaps, qbs=D["qbs"])
-    pickle.dump((S, U, snaps), open(Path(out) / f"{version}_{s}.pkl", "wb"))
+    line, _, _ = wpa.lines(s, D["P"], D["G"], D["box"], *D["lineups"])
+    pickle.dump((S, U, line), open(Path(out) / f"{version}_{s}.pkl", "wb"))
     return f"{version} {s}: {len(S)} player games"
 
 
@@ -56,6 +53,7 @@ def main(out, versions):
     G = G.drop(columns=["home_line"]).merge(lines.assign(event_id=lines["event_id"].astype(str))[["event_id", "home_line"]], on="event_id", how="left")
     P = epa.add_epa(epa.prepare(parse.load("plays", seasons), G), epa.load_model())
     D.update(P=P[P["season"] >= wpa.FIRST_SEASON], G=G, box=parse.load("players", seasons),
+             lineups=[pd.read_parquet(f) for f in (blocking.LINEUPS, blocking.PRESSURES)],
              qbs=qb.quarterbacks(P[(P["kind"] == "pass") & P["passer_id"].notna()]))
     Path(out).mkdir(parents=True, exist_ok=True)
     for v in versions:                                # a fresh pool each time, since a version patches its workers
