@@ -1000,15 +1000,16 @@ CARDS = [
      "method": ("The change in win probability on each play, with every game scored as if the teams were even at kickoff, "
                 "and measured against what the opponent usually allows. Players named on a play get a set share: a "
                 "passer half, the receiver a quarter, a runner half, a quarterback who keeps the ball three quarters, "
-                "a sacker all of it. The rest is split by snaps among the offensive line, or the whole defense. A lineman "
-                "answers for their own penalties, and sacks count against the linemen most likely to have been beaten: "
-                "the tackles for an edge rusher's, the guards and center for an interior lineman's. Small "
+                "a sacker all of it. On defense, the rest is split by snaps. An offensive lineman's comes from "
+                "how passes and runs go with and without them, over several seasons, with the team, the quarterback, and "
+                "the defense held apart. Pressures by the rushers they face and their own penalties count too. Small "
                 "samples are pulled toward average, and a ridge regression on who played together sorts out teammates."),
-     "inputs": "Every NFL play since 2013, the in-game win probability model, and game-by-game snap counts.",
+     "inputs": ("Every NFL play since 2013, the in-game win probability model, game-by-game snap counts, who was on the "
+                "field for each play from 2016 through 2022, and pressures by defender since 2018."),
      "perf": perf_wpa,
      "eval": eval_wpa,
-     "limits": ("Linemen and most defenders share their unit's credit, so a good line looks a lot like a good offense. "
-                "Play-by-play doesn't say who was blocking whom, so a lineman's sacks are an estimate. "
+     "limits": ("Most defenders share their unit's credit. An offensive lineman's number leans on past seasons, and it's "
+                "least sure for one who rarely misses a game or changes teams. "
                 "Rates of offensive players who change teams barely carry over."),
      "deps": ["wp", "ep"],
      "trained": ("data", "recomputed with every update"),
@@ -1032,7 +1033,10 @@ CARDS = [
                   "everything evenly by snaps. A lineman's season typically moves by 0.02 wins."),
                  ("patch", "2026-12-29", NFL, "Defenders get credit for passes they broke up. The play text names about 1,900 a "
                   "season, and nearly all were missed before. When two players split a sack, both get half. It used to go "
-                  "to the second one named. A defensive back's season typically moves by 0.01 wins.")]},
+                  "to the second one named. A defensive back's season typically moves by 0.01 wins."),
+                 ("major", "2026-12-30", NFL, "Offensive linemen are rated by how the offense does with and without them. They "
+                  "used to split the line's credit, so their numbers mostly followed the team. A lineman's season typically "
+                  "moves by 0.05 wins.")]},
 
     {"id": "defender_epa", "group": "players", "leagues": ALL, "name": "Defender EPA",
      "purpose": "Which defenders make the most valuable plays, in EPA per game and points per game above replacement.",
