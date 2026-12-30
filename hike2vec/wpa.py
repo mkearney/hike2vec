@@ -36,7 +36,7 @@ from . import blocking, defenders, parse, qb, swings, winprob
 from .config import HIST, current_season
 
 FIRST_SEASON = 2013
-VERSION = 6                     # raise it when code here or in swings.py changes the numbers, so past seasons are redone
+VERSION = 7                     # raise it when code here or in swings.py changes the numbers, so past seasons are redone
 HIST_FILE = HIST / "wpa.parquet"
 
 # Share of a play's change that goes to each player named on it. The rest goes to his unit's pool.

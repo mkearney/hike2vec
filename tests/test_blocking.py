@@ -30,6 +30,13 @@ def test_the_lineman_whose_absence_hurts_is_rated_over_his_linemate():
     assert r.loc["sub", "pass"] < r.loc["b", "pass"]
 
 
+def test_a_bad_offense_isnt_blamed_on_the_linemen_who_stay():
+    R = _lineups(good=0.0, seasons=range(2020, 2026))
+    bad = R.assign(e=R["e"] - 0.3 * R["n"] * (R["off"] == "1"))          # every play for team 1, whoever is out there
+    a, b = blocking.ratings(R, NONE, 2025), blocking.ratings(bad, NONE, 2025)
+    assert (b - a).abs().max().max() < 0.003
+
+
 def test_ratings_never_look_ahead():
     R = _lineups()
     later = R.assign(e=R["e"].where(R["season"] == 2024, -R["e"]))

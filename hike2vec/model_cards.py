@@ -1036,7 +1036,9 @@ CARDS = [
                   "to the second one named. A defensive back's season typically moves by 0.01 wins."),
                  ("major", "2026-12-30", NFL, "Offensive linemen are rated by how the offense does with and without them. They "
                   "used to split the line's credit, so their numbers mostly followed the team. A lineman's season typically "
-                  "moves by 0.05 wins.")]},
+                  "moves by 0.05 wins."),
+                 ("minor", "2026-12-30", NFL, "A bad offense no longer counts against the linemen who stay on it for years, and a "
+                  "good one no longer helps them. A lineman's season typically moves by 0.04 wins.")]},
 
     {"id": "defender_epa", "group": "players", "leagues": ALL, "name": "Defender EPA",
      "purpose": "Which defenders make the most valuable plays, in EPA per game and points per game above replacement.",

@@ -161,29 +161,35 @@ are correlations with outside opinions, next to a lineman's own linemates: 990 n
 
 | Version | Passes | Runs | Next contract | Pro Bowls |
 |---|---|---|---|---|
-| Lineups and pressures (on the site) | 1.03 (0.42) | 0.63 (0.41) | 0.11 | 0.21 |
-| Lineups only | 1.05 (0.44) | 0.63 (0.41) | 0.09 | 0.21 |
-| Every season counts the same | 0.86 (0.35) | 0.64 (0.34) | 0.10 | 0.21 |
+| Lineups and pressures (on the site) | 1.09 (0.50) | 0.87 (0.47) | 0.14 | 0.17 |
+| Lineups only | 1.12 (0.54) | 0.87 (0.47) | 0.12 | 0.17 |
+| Every season counts the same | 0.89 (0.41) | 0.89 (0.37) | 0.12 | 0.19 |
 
 The amounts of ridge (2,600 plays for passes and 1,400 for runs) were picked to put those slopes near 1, on the same
-seasons, with lineups through 2025. Both came out at 0.92 there. The standard errors are wide, and runs without the newer
-lineups aren't clearly better than no rating at all.
+seasons, before the team fix below. The standard errors are wide.
 
 For the finished WPA per snap, this is before and after:
 
 | | December 28 | Now |
 |---|---|---|
-| Spread that's between teams | 71 percent | 29 percent |
-| Next contract | 0.08 | 0.12 |
-| Pro Bowls | 0.11 | 0.21 |
+| Spread that's between teams | 71 percent | 9 percent |
+| Next contract | 0.08 | 0.14 |
+| Pro Bowls | 0.11 | 0.17 |
 
-A lineman's season moves by 0.05 wins on average. Quarterbacks move by 0.01. The next-season test for every position is flat
-at 4.65 percent.
+A lineman's season moves by 0.05 wins on average. Quarterbacks move by 0.01. The next-season test for every
+position went from 4.65 percent to 4.60.
 
 Some things didn't help. Defenders do have a side: T.J. Watt makes more tackles on runs to the offense's right.
 But using it to pick the left or right tackle added almost nothing. Neither did run direction, or who made the tackle.
 
-It still gets some players wrong. Laremy Tunsil has five Pro Bowls, and he's last since 2013. Part of that is penalties. A
+The first version, also from December 30, blamed linemen for bad teams. It pulled each team's season toward average as if
+300 average plays were added. When an offense was bad for years, part of that landed on the linemen who stayed. Laremy
+Tunsil, with five Pro Bowls, came out last since 2013 at -1.9 wins. Joel Bitonio, with seven, was at -1.7. Now a team's
+season is barely pulled at all (`TEAM` in `blocking.py`). Tunsil is at -0.9, and Bitonio is at zero. It worked the other
+way on good offenses: Lane Johnson went from +4.3 to +2.3. The match with contracts and next season's runs got better. The
+match with Pro Bowls got worse (0.21 to 0.17), but Pro Bowls favor good teams too.
+
+What's left is noisy. The standard error on Tunsil's career is about 4 wins, so -0.9 can't be told from average. A
 lineman who never misses a game and never changes teams is hard to separate from the men next to him. And since the
 rating carries over from past seasons, a veteran's number this season leans on what he did before.
 
@@ -260,7 +266,7 @@ redone on December 29, on the same games. The offensive line row is from Decembe
 | Running back | Christian McCaffrey +1.6, Kyle Juszczyk +1.2, Kareem Hunt +1.0 | Chuba Hubbard +0.43, Jahmyr Gibbs +0.40, Christian McCaffrey +0.37 |
 | Receiver | Tyreek Hill +2.4, Julian Edelman +1.7, A.J. Brown +1.6 | Tee Higgins +0.28, Rome Odunze +0.28, Jaxon Smith-Njigba +0.25 |
 | Tight end | Travis Kelce +3.8, Rob Gronkowski +2.2, George Kittle +1.5 | Sam LaPorta +0.24, Brock Bowers +0.20 |
-| Offensive line | Lane Johnson +4.3, Jason Kelce +2.7, Andrew Whitworth +2.5 | Spencer Brown +0.40, O'Cyrus Torrence +0.39, Rasheed Walker +0.33 |
+| Offensive line | Lane Johnson +2.3, Wyatt Teller +1.9, Rob Havenstein +1.8 | Erik McCoy +0.22, Brock Hoffman +0.18, Ed Ingram +0.18 |
 | Defensive line | Aaron Donald +2.1, Danielle Hunter +1.7, Myles Garrett +1.5 | Jalen Redmond +0.25, David Bailey +0.19 |
 | Linebacker | T.J. Watt +2.7, Khalil Mack +1.4, Von Miller +1.2 | Carson Schwesinger +0.22, Dallas Turner +0.21, T.J. Watt +0.19 |
 | Defensive back | Harrison Smith +1.3, Marcus Peters +1.0, Aqib Talib +1.0 | Byron Murphy +0.26, Jamel Dean +0.22 |
