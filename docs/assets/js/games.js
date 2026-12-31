@@ -88,7 +88,7 @@ async function viewGames(args, params) {
       hidden: CFB && S.ranked ? all.filter((x) => inside(x) && !ranked(x)).map(toGame).filter((g) => g.state === "in").length : 0,
       // a conference or the FCS means all its games: the polls only rank FBS teams
       set: { show(v) { S.ranked = v === "1"; saved(); }, conf(v) { S.conf = v; if (v && v !== "FBS") S.ranked = false; saved(); } },
-      earlier: before && S.week === now ? { key: before, label: `${before} results` } : null,
+      earlier: before && S.week === now ? { key: before, label: `${before} results`, games: () => byWeek.get(before).filter(fits).map(toGame) } : null,
       empty: `<p class="none">${all.length ? `No games for these picks. <button class="link" data-set="show" data-v="0">Show all ${all.length}</button>` : "No games scheduled."}</p>`,
       parts,
     };

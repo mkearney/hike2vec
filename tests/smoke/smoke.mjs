@@ -61,7 +61,9 @@ const COMPUTER = { width: 1440, height: 900 }, LAPTOP = { width: 1024, height: 7
 function visit(label, path, check, { feed, scores, now, bets, players, home, js = true } = {}) {
   if (WHICH && !WHICH.test(label)) return;
   jobs.push(async () => {
-    const ctx = await browser.newContext({ viewport: UPRIGHT, javaScriptEnabled: js }), page = await ctx.newPage(), errors = [];
+    // Eastern time, like the schedule. The Games page keeps last night's results up until 4 a.m., so in UTC it can open on
+    // them while tonight's first games are on.
+    const ctx = await browser.newContext({ viewport: UPRIGHT, javaScriptEnabled: js, timezoneId: "America/New_York" }), page = await ctx.newPage(), errors = [];
     page.on("pageerror", (e) => errors.push(`uncaught: ${e.message}`));
     page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|ERR_|net::/.test(m.text())) errors.push(`console: ${m.text()}`); });
     await page.route((u) => !u.href.startsWith(base), (r) => r.abort());   // routes added later take precedence
@@ -257,6 +259,17 @@ for (const lg of leagues) {
         if (!(wild > calm)) throw new Error(`the level doesn't change the picks (${calm} and ${wild} upsets)`);
         await page.selectOption('[data-set="version"]', "2");
         await least(page, 64, "teams in the bracket", ".bks tr.go");
+        await pick(page, "view", "yours");   // a reader's own picks fill the bracket, and they're still there after a reload
+        const line = page.locator("[data-line].go").first(), picked = () => page.locator('[data-line] [aria-pressed="true"]').count();
+        if (await line.count()) {
+          await line.click();
+          if ((await picked()) !== 1) throw new Error("a tap doesn't pick a team");
+        }
+        await page.click('[data-set="rest"]'); await pick(page, "round", "all");
+        await least(page, 64, "teams in your bracket", ".bks tr.go");
+        if (data.public && Object.keys(data.results || {}).length < 63) await page.waitForFunction(() => /\d%/.test((document.querySelector('[data-part="chance"] .slab') || {}).textContent), null, { timeout: 30000 });   // and its chance to win a pool
+        await page.reload(); await page.waitForSelector(".bks tr.go");
+        await least(page, 64, "teams in your saved bracket", ".bks tr.go");
       }
     });
     if (view === "prospects") {   // the longest name still fits on its own page
