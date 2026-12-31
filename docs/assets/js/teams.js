@@ -60,7 +60,7 @@ async function viewTeams(args, params, aside = false) {
   const html = () => {
     const V = VIEWS[S.view], byPower = V.main === "power";
     return `${aside ? "" : `<h1 class="sr">Teams</h1>`}${teamTabs(S.view, S.conf, aside ? ORDER.filter((v) => VIEWS[v]) : ORDER)}
-      ${table({ id: S.view, ...(aside && { slim: true, have: $("#side").clientWidth }), all: peers(RATINGS.teams, S.conf), rows: RATINGS.teams.filter((t) => inPick(t, S.conf)), cols: V.cols, main: V.main, state: S, first: confPick(S.conf), who: teamRow, rank: byPower ? (t) => t.rank : null, under: byPower ? moved("last week", RATINGS.teams.length) : null })}
+      ${table({ id: S.view, aside: aside && $("#side"), all: peers(RATINGS.teams, S.conf), rows: RATINGS.teams.filter((t) => inPick(t, S.conf)), cols: V.cols, main: V.main, state: S, first: confPick(S.conf), who: teamRow, rank: byPower ? (t) => t.rank : null, under: byPower ? moved("last week", RATINGS.teams.length) : null })}
       ${S.view === "identity" ? `<a class="then" href="${href("styles")}">What each style means${ICON.right}</a>` : ""}`;
   };
   const set = (f, how = "glide") => (v) => { f(v); S.drawn = 0; if (!aside) keep({ view: S.view === "ratings" ? "" : S.view, conf: forAddress(S.conf), sort: S.sort, flip: S.flip }); return how; };

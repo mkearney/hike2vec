@@ -8,7 +8,7 @@ import { SB, boardWP, sbTick } from "./scoreboard.js";
 import { loadModel } from "./model.js";
 import { board } from "./board.js";
 import { pick, OURS } from "./parts.js";
-import { keep, wide, redraw, showing } from "./shell.js";
+import { keep, wide, redraw, showing, isHere } from "./shell.js";
 
 // ---------------------------------------------------------------- one game, in the shape the lists use
 const between = (b) => /HALFTIME|END_PERIOD/.test(b.name || "");
@@ -63,21 +63,23 @@ const SPREADS = [["Ours", OURS], ["Line", "The betting line for the same team."]
 let parts;
 const loadParts = () => Promise.all([import("./matchup.js"), loadModel()]).then(([m]) => { parts = m.gameParts; }, () => {});
 
-async function viewGames(args, params) {
-  const [d] = await Promise.all([get("games.json"), teams(), wide.matches ? loadParts() : null]);
+// aside: the list that stays open beside a game (shell.js). It leaves the address alone.
+async function viewGames(args, params, aside = false) {
+  const [d] = await Promise.all([get("games.json"), teams(), wide.matches && !aside ? loadParts() : null]);
   const done = new Set(d.results.map((x) => String(x.id))), byWeek = new Map();
   for (const x of [...d.results, ...d.upcoming.filter((x) => !done.has(String(x.id)))]) { if (!byWeek.has(x.label)) byWeek.set(x.label, []); byWeek.get(x.label).push(x); }
   const weeks = [...byWeek.keys()], team = (n) => TEAMS[n] || {}, ranked = (x) => !!pollRank(x.home) || !!pollRank(x.away);
   const inside = (x) => !S.conf || inConf(team(x.home), S.conf) || inConf(team(x.away), S.conf), fits = (x) => !CFB || (inside(x) && (!S.ranked || ranked(x)));
   const confs = (lvl) => [...new Set(RATINGS.teams.filter((t) => t.conf === lvl).map((t) => t.div))].filter(Boolean).sort().map((c) => [`${lvl}:${c}`, c]), fbs = confs("FBS"), fcs = confs("FCS");
-  if (CFB && (params.has("show") || params.has("conf"))) { S.ranked = params.get("show") !== "all"; S.conf = params.get("conf") || "FBS"; }
+  if (CFB && !aside && (params.has("show") || params.has("conf"))) { S.ranked = params.get("show") !== "all"; S.conf = params.get("conf") || "FBS"; }
   if (CFB && !["", "FBS", "FCS", ...[...fbs, ...fcs].map(([v]) => v)].includes(S.conf)) S.conf = "";   // "all" is every level
   // the page opens on the first week with a game left to show
   const left = (w, f) => byWeek.get(w).some((x) => !isNum(x.home_pts) && f(x)), usual = () => weeks.find((w) => left(w, fits)) || weeks.find((w) => left(w, () => true)) || weeks[weeks.length - 1] || "", now = usual();
-  S.week = weeks.includes(params.get("week")) ? params.get("week") : now;
-  const saved = () => { save(); keep({ week: S.week === usual() ? "" : S.week, show: S.ranked === CFB ? "" : "all", conf: !CFB || S.conf === "FBS" ? "" : S.conf || "all" }); };
+  const has = (week) => (byWeek.get(week) || []).some((x) => { const to = toGame(x).href; return to && isHere(to); });   // the game the list is beside
+  S.week = aside ? [S.week, ...weeks].find(has) || now : weeks.includes(params.get("week")) ? params.get("week") : now;
+  const saved = () => { save(); if (!aside) keep({ week: S.week === usual() ? "" : S.week, show: S.ranked === CFB ? "" : "all", conf: !CFB || S.conf === "FBS" ? "" : S.conf || "all" }); };
   const page = board(() => {
-    if (wide.matches && !parts) loadParts().then(() => { if (parts && showing(page)) redraw(); });   // a tablet that was turned on its side
+    if (wide.matches && !aside && !parts) loadParts().then(() => { if (parts && showing(page)) redraw(); });   // a tablet that was turned on its side
     const all = byWeek.get(S.week) || [], before = weeks[weeks.indexOf(S.week) - 1];
     const games = all.filter(fits).map(toGame).sort((x, y) => at(x.raw) - at(y.raw) || x.a.t.rank + x.b.t.rank - y.a.t.rank - y.b.t.rank);
     return {
@@ -92,7 +94,7 @@ async function viewGames(args, params) {
       empty: `<p class="none">${all.length ? `No games for these picks. <button class="link" data-set="show" data-v="0">Show all ${all.length}</button>` : "No games scheduled."}</p>`,
       parts,
     };
-  });
+  }, aside);
   SB.subs.add(page.news);
   if (Date.now() - SB.at > 25000) sbTick();
   page.leave = () => SB.subs.delete(page.news);

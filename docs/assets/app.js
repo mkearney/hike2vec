@@ -44,7 +44,7 @@ start({
   leagues: [["nfl", "NFL"], ["cfb", "College"]],
   more: [...(CFB ? [["prospects", "Prospects"], ["top25", "Top 25"]] : []), ["epa", "EPA per play"], ["record", "Track record"], ["styles", "Styles"], ["method", "Method"]],
   section: { team: "ratings", playoffs: "ratings", player: "players", game: "games" },
-  beside: { team: "ratings" },   // on a computer with room for it, Teams stays open beside a team
+  beside: { team: "ratings", player: "players", game: "games" }, follows: { matchup: "games" },   // the lists that stay open on a computer with room for them (flank in shell.js)
   common: ["games", "players", "matchup", "playoffs", "epa", "record", "styles", "method"],   // both leagues have these
   outside: { "/": "home" },
   routes: {
