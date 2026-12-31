@@ -8,6 +8,7 @@ import { TOSS_UP, fourths } from "./fourth.js";
 import { logo, logoUrl, gameVars, css } from "./colors.js";
 import { gridiron } from "./field.js";
 import { say, spread, curly } from "./parts.js";
+import { wide } from "./shell.js";
 import { gamePage } from "./gamepage.js";
 
 // What happened on a play. The stats crews write for each other, so this drops what a fan can't use (formations, jersey
@@ -101,11 +102,14 @@ function calls(G) {
   };
   return xs.map(row).join("");
 }
-// gamepage.js, which both sites share, has no place for these, so they follow the players as a section of their own
+const fourthDowns = (G, cls = "swings") => { const list = calls(G); return list ? `<section class="sec"><div class="hd"><h2>4th downs</h2><span${say("The team’s chance to win with each choice. A gap under 2 points is a toss-up.")}>Chance to win</span></div><ol class="${cls}">${list}</ol></section>` : ""; };
+// On a phone they follow the players. gamepage.js, which both sites share, closes the players' section after this. On a
+// computer they go across the bottom, in two columns.
 function playersAndCalls(G) {
-  const who = players(G), list = who && calls(G);
-  return list ? `${who}</section><section class="sec"><div class="hd"><h2>4th downs</h2><span${say("The team’s chance to win with each choice. A gap under 2 points is a toss-up.")}>Chance to win</span></div><ol class="swings">${list}</ol>` : who;
+  const who = players(G), more = who && !wide.matches ? fourthDowns(G) : "";
+  return more ? `${who}</section>${more.replace(/<\/section>$/, "")}` : who;
 }
+const under = (G) => (players(G) ? fourthDowns(G, "swings long") : "");
 
 // ---------------------------------------------------------------- every drive, newest first
 function folds(G) {
@@ -126,7 +130,7 @@ async function viewGame([id]) {
     return readGame(await r.json(), pg);
   };
   return gamePage({
-    load, status, aside, plan, about, swings, numbers, players: playersAndCalls, folds, beside: timeouts, scene, plays: "Drives", rowHead: ["EPA", "Win %"], periods: ["1", "2", "3", "4"],
+    load, status, aside, plan, about, swings, numbers, players: playersAndCalls, under, folds, beside: timeouts, scene, plays: "Drives", rowHead: ["EPA", "Win %"], periods: ["1", "2", "3", "4"],
     has: (G) => (/HALFTIME|END_PERIOD/.test(phase(G)) ? null : (Object.values(G.T).find((t) => t.poss) || {}).id),
     before: () => ({ a: pg && isNum(pg.pts_away) ? Math.round(pg.pts_away) : "", b: pg && isNum(pg.pts_home) ? Math.round(pg.pts_home) : "" }),
     forecast(G) {

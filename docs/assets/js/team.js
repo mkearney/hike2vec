@@ -7,7 +7,7 @@ import { SB, sbTick } from "./scoreboard.js";
 import { field } from "./field.js";
 import { teamVars, css, TRAIL, LINE } from "./colors.js";
 import { ICON, lead, gameList, strip, words, sheet } from "./parts.js";
-import { facts, injuries, schedule, season, slate } from "./profile.js";
+import { facts, beside, injuries, schedule, season, slate } from "./profile.js";
 import { peers } from "./teams.js";
 import { toGame, SPREADS, kickoff, lastName } from "./games.js";
 import { redraw, keep, showing } from "./shell.js";
@@ -94,19 +94,21 @@ async function viewTeam([slug], params) {
   const hurting = d.injuries.filter((x) => x.status && x.status !== "Active").map((x) => ({ name: x.player, href: ids.get(x.player) ? playerHref({ team: name, id: ids.get(x.player) }) : "", maybe: /questionable|doubtful|day/i.test(x.status), kind: lower(x.status), what: x.pos, note: lower(x.detail) === lower(x.status) ? "" : x.detail }));
   const more = (key, open, label, few) => `<button class="then" data-set="${key}" data-v="${open ? "" : 1}">${open ? few : label}</button>`;
   const html = () => {
-    const g = next(), few = S.all ? list.length : NEAR, V = SIDES[S.side], rows = V.rows(d.players), years = d.history.slice().reverse(), seen = S.years ? years : years.slice(0, NEAR);
+    const g = next(), few = S.all ? list.length : NEAR, V = SIDES[S.side], rows = V.rows(d.players), years = d.history.slice().reverse(), seen = S.years ? years : years.slice(0, NEAR), wide = beside(), hurt = injuries(hurting, CFB ? "Availability" : "Injuries");
+    const roster = `<section class="sec"><div class="hd"><h2>Players</h2>${words("side", [["", "Offense"], ["d", "Defense"]], S.side)}</div>
+        ${table({ id: `players${S.side}`, rows, cols: V.cols, main: "imp", state: S, least: 136, have: wide || undefined, first: `<b>${rows.length} players</b>`, who: (p) => ({ id: p.id, href: playerHref(p), team: t, bare: true, name: p.name }), empty: `<p class="none">Nobody has enough plays yet.</p>` })}
+        <a class="then" href="${href("players")}?team=${encodeURIComponent(name)}">All player stats ${ICON.right}</a></section>`;
+    const games = `<section class="sec" style="${css(teamVars(t))}"><h2>Schedule</h2>${schedule([["Upcoming", "Spread", left.slice(0, few)], ["Results", "Score", over.slice(0, few)]])}
+        ${list.length > left.slice(0, NEAR).length + over.slice(0, NEAR).length ? more("all", S.all, `All ${list.length} games`, "Fewer games") : ""}</section>`;
+    const line = d.power.length > 1 ? `<section class="sec"><h2>Through the season</h2><div class="run" style="${css(teamVars(t, LINE))}"></div></section>` : "";
+    const past = years.length ? `<section class="sec"><h2>Every season</h2>${sheet(["Season", "W-L", "Net", "EPA", "Postseason"], seen.map((h) => [h.season, rec(h).replaceAll("-", "–"), sgn(h.net), sgn(h.epa_net, 3), esc(h.post || "")]))}${years.length > NEAR ? more("years", S.years, `All ${years.length} seasons`, "Fewer seasons") : ""}</section>` : "";
     return `<div class="open"><div>${lead(t, { name, sub: esc([CFB ? (pollRank(name) ? `No. ${pollRank(name)}` : "") : t.name.replace(name, "").trim(), rec(t).replaceAll("-", "–"), `${t.div}${t.conf === "FCS" ? " (FCS)" : ""}`].filter(Boolean).join(", ")), num: sgn(t.power), cap: `Power, ${ord(t.rank)} of ${RATINGS.teams.length}${by ? `, ${by > 0 ? "up" : "down"} ${Math.abs(by)} this week` : ""}` })}
         ${about()}</div>
       <div><div class="slate" style="${css(teamVars(t, TRAIL))}"></div>
-        ${g ? `<section class="sec"><div class="hd"><h2>${g.state === "in" ? "On now" : g.state === "post" ? "Just over" : "Next"}</h2><a href="${href("matchup")}?a=${encodeURIComponent(name)}">Other matchups ${ICON.right}</a></div>${gameList(SPREADS, [[kickoff(g.start), [g]]])}</section>` : ""}${injuries(hurting, CFB ? "Availability" : "Injuries")}</div></div>
+        ${g ? `<section class="sec"><div class="hd"><h2>${g.state === "in" ? "On now" : g.state === "post" ? "Just over" : "Next"}</h2><a href="${href("matchup")}?a=${encodeURIComponent(name)}">Other matchups ${ICON.right}</a></div>${gameList(SPREADS, [[kickoff(g.start), [g]]])}</section>` : ""}${wide ? "" : hurt}</div></div>
       <div class="both">${end(t, "o", all)}${end(t, "d", all)}</div>
-      <section class="sec"><div class="hd"><h2>Players</h2>${words("side", [["", "Offense"], ["d", "Defense"]], S.side)}</div>
-        ${table({ id: `players${S.side}`, rows, cols: V.cols, main: "imp", state: S, least: 136, first: `<b>${rows.length} players</b>`, who: (p) => ({ id: p.id, href: playerHref(p), team: t, bare: true, name: p.name }), empty: `<p class="none">Nobody has enough plays yet.</p>` })}
-        <a class="then" href="${href("players")}?team=${encodeURIComponent(name)}">All player stats ${ICON.right}</a></section>
-      <div class="both"><section class="sec" style="${css(teamVars(t))}"><h2>Schedule</h2>${schedule([["Upcoming", "Spread", left.slice(0, few)], ["Results", "Score", over.slice(0, few)]])}
-        ${list.length > left.slice(0, NEAR).length + over.slice(0, NEAR).length ? more("all", S.all, `All ${list.length} games`, "Fewer games") : ""}</section>
-      <div>${d.power.length > 1 ? `<section class="sec"><h2>Through the season</h2><div class="run" style="${css(teamVars(t, LINE))}"></div></section>` : ""}
-      ${years.length ? `<section class="sec"><h2>Every season</h2>${sheet(["Season", "W-L", "Net", "EPA", "Postseason"], seen.map((h) => [h.season, rec(h).replaceAll("-", "–"), sgn(h.net), sgn(h.epa_net, 3), esc(h.post || "")]))}${years.length > NEAR ? more("years", S.years, `All ${years.length} seasons`, "Fewer seasons") : ""}</section>` : ""}</div></div>`;
+      ${wide ? `<div class="beside"><div>${roster}${line}</div><div>${hurt}${games}${past}</div></div>` : `${roster}<div class="both">${games}<div>${line}
+      ${past}</div></div>`}`;
   };
   // every game of the season, drawn at the top
   const every = d.schedule.map((x) => { const f = fixture(x), home = x.home === name, m = home ? x.margin : -x.margin; return { when: x.stype === 3 ? day(x.date) : x.label, t: f.t, name: f.name, at: f.away ? "at" : "vs", done: f.done, v: f.done ? (home ? 1 : -1) * (x.home_pts - x.away_pts) : m, score: f.done ? `${f.res}${x.ot ? " OT" : ""}` : "", p: f.p, m }; });
