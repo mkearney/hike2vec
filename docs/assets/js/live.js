@@ -115,7 +115,6 @@ const ABBR_ALIAS = { HST: "HOU", BLT: "BAL", ARZ: "ARI", CLV: "CLE", SL: "STL", 
 const alias = (a) => ABBR_ALIAS[a] || a;
 const halfOf = (q) => (q <= 2 ? 1 : q <= 4 ? 2 : 3);
 const cleanText = (s) => String(s || "").replace(RE_LEAD, "").trim();
-const shortName = (s) => String(s || "").replace(/^([A-Z][A-Za-z]{0,3}\.)(?=[A-Z])/, "$1 ");
 
 // One end of a play: down, distance, yards to the end zone, and the team with the ball. The feed gives field position
 // twice, as the distance to the end zone and as a yard line counted from the home team's goal line. The NFL's distance is
@@ -220,7 +219,7 @@ function readGame(js, pg) {
   if (!home || !away) throw new Error("this game isn't in the feed");
   const state = (st.type && st.type.state) || "pre";
   const G = { id: String(comp.id || (js.header || {}).id), T, home, away, state, status: st, stype, date: comp.date,
-    neutral: !!comp.neutralSite, venue: ((js.gameInfo || {}).venue || {}).fullName, pg, plays: [], drives: [], points: [] };
+    neutral: !!comp.neutralSite, venue: ((js.gameInfo || {}).venue || {}).fullName, box: (js.boxscore || {}).players || [], pg, plays: [], drives: [], points: [] };
   G.q = st.period || 0; G.clock = secs(st.displayClock);
   G.otLen = CFB ? 450 : stype === 3 ? 900 : 600;   // college: each overtime period gets a fixed width on the chart
   G.tAt = (q, c) => (q <= 4 ? (q - 1) * 900 + (900 - c) : CFB ? 3600 + (q - 4.5) * G.otLen : 3600 + (q - 5) * G.otLen + (G.otLen - Math.min(c, G.otLen)));
@@ -397,7 +396,9 @@ const nameParts = (x) => {
 };
 
 // team numbers and player EPA from the plays, as on the rest of the site: passes (with sacks and scrambles) and
-// runs, without kneel-downs, spikes, and plays wiped out by a penalty
+// runs, without kneel-downs, spikes, and plays wiped out by a penalty. A player's are split by what they did: their
+// dropbacks, designed runs, and targets, each with how many, the EPA, how many added expected points, and the sacks.
+const ROLES = ["db", "ru", "tg"];
 function liveStats(G) {
   const tm = {}, pl = new Map(), last = {};      // last: each team's latest passer, who threw the pick on a pick six
   for (const id of [G.home.id, G.away.id]) tm[id] = { n: 0, epa: 0, succ: 0, db: 0, dbE: 0, ru: 0, ruE: 0, yds: 0, to: 0, expl: 0 };
@@ -414,8 +415,8 @@ function liveStats(G) {
       if (!nm) return;
       nm = nm.replace(/\.$/, "");
       const key = `${p.off}|${nm}`;
-      const r = pl.get(key) || { who: nameParts(nm), name: shortName(nm), team: p.off, epa: 0, db: 0, ru: 0, tg: 0 };
-      r.epa += p.epa; r[role]++; pl.set(key, r);
+      const r = pl.get(key) || { who: nameParts(nm), team: p.off, ...Object.fromEntries(ROLES.map((k) => [k, { n: 0, epa: 0, ok: 0, sacked: 0 }])) }, x = r[role];
+      x.n++; x.epa += p.epa; x.ok += p.epa > 0 ? 1 : 0; x.sacked += /sacked/.test(p.low) ? 1 : 0; pl.set(key, r);
     };
     const c = CFB ? collegeActors(cleanText(p.text), p.kind) : nflActors(p.text, p.kind);
     if (!CFB && !c.passer && RE_PICK_SIX.test(p.text)) c.passer = last[p.off];
@@ -427,10 +428,10 @@ function liveStats(G) {
     const short = [...pl.values()].filter((r) => r.who.ini).sort((a, b) => b.who.ini.length - a.who.ini.length);
     for (const [key, r] of pl) {
       const to = r.who.first && short.find((x) => x.team === r.team && x.who.last === r.who.last && r.who.first.startsWith(x.who.ini));
-      if (to) { for (const k of ["epa", "db", "ru", "tg"]) to[k] += r[k]; pl.delete(key); }
+      if (to) { for (const role of ROLES) for (const k of Object.keys(to[role])) to[role][k] += r[role][k]; pl.delete(key); }
     }
   }
   return { tm, players: [...pl.values()] };
 }
 
-export { FEED, secs, LIVE, liveModel, wclk, qName, toCap, wpOf, alias, halfOf, cleanText, readGame, liveStats };
+export { FEED, secs, LIVE, liveModel, wclk, qName, toCap, wpOf, alias, halfOf, cleanText, readGame, liveStats, nameParts };
