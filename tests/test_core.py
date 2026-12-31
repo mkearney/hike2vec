@@ -813,9 +813,9 @@ def test_live_page_names_the_same_players():
     plays = [{"off": "A", "kind": k, "text": t, "low": t.lower(), "epa": 1, "yds": 0} for k, t in texts]
     js = (f"const isNum = (v) => v !== null && v !== undefined, clamp = 0, CFB = false, TEAMS = {{}};\n{src}\n"
           f"const S = liveStats({{home: {{id: 'H'}}, away: {{id: 'A'}}, T: {{}}, plays: {json.dumps(plays)}}});"
-          "console.log(JSON.stringify([S.tm.A.to, S.players.map((p) => [p.name, p.db, p.ru, p.tg, p.epa])]));")
+          "console.log(JSON.stringify([S.tm.A.to, S.players.map((p) => [p.who.last, p.db.n, p.ru.n, p.tg.n, p.db.epa + p.ru.epa + p.tg.epa])]));")
     out = json.loads(subprocess.run(["node", "-e", js], check=True, capture_output=True, text=True).stdout)
-    assert out == [2, [["P. Mahomes", 6, 0, 0, 6], ["T. Kelce", 0, 0, 5, 5], ["I. Pacheco", 0, 2, 0, 2]]]
+    assert out == [2, [["mahomes", 6, 0, 0, 6], ["kelce", 0, 0, 5, 5], ["pacheco", 0, 2, 0, 2]]]
 
 
 def test_closing_lines_replace_opening_consensus():

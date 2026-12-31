@@ -5,11 +5,11 @@ import { CFB } from "./league.js";
 import { get, teams, wxText, TEAMS, labHref } from "./data.js";
 import { FEED, LIVE, liveModel, qName, toCap, cleanText, readGame, liveStats } from "./live.js";
 import { TOSS_UP, fourths } from "./fourth.js";
-import { logo, logoUrl, gameVars, css } from "./colors.js";
+import { logoUrl, gameVars, css } from "./colors.js";
 import { gridiron } from "./field.js";
-import { say, spread, curly } from "./parts.js";
-import { wide } from "./shell.js";
+import { say, spread } from "./parts.js";
 import { gamePage } from "./gamepage.js";
+import { box } from "./boxscore.js";
 
 // What happened on a play. The stats crews write for each other, so this drops what a fan can't use (formations, jersey
 // numbers, snappers and holders, the clock, reviews) and spells out what's left.
@@ -69,7 +69,7 @@ const about = (G, p) => ({ hs: p.play ? p.play.hs1 : 0, as: p.play ? p.play.as1 
 const swings = (G) => (LIVE ? G.plays.filter((p) => isNum(p.dwp)).sort((a, b) => Math.abs(b.dwp) - Math.abs(a.dwp)).slice(0, 5).sort((a, b) => G.plays.indexOf(a) - G.plays.indexOf(b)) : [])
   .map((p) => ({ d: p.dwp, when: `${qName(p.q)} ${esc(p.clk || "")}${p.valid ? `, ${downs(p.s)}` : ""}, ${esc(G.away.abbr)} ${p.as1}, ${esc(G.home.abbr)} ${p.hs1}`, text: esc(told(p)) }));
 
-// ---------------------------------------------------------------- the numbers and the players
+// ---------------------------------------------------------------- the numbers, and the 4th downs
 const stats = (G) => (G.stats ||= liveStats(G));
 const per = (sum, n) => (t) => (t[n] ? t[sum] / t[n] : null), E = "Expected points added";
 const NUMBERS = [["EPA per play", per("epa", "n"), (v) => sgn(v, 2), 1, `${E} per pass or run. Higher is better for the offense.`], ["Success rate", per("succ", "n"), pct, 1, "Share of plays that added expected points"],
@@ -81,15 +81,6 @@ function numbers(G) {
   if (!a.n && !h.n) return null;
   return NUMBERS.map(([label, f, show, good, tip]) => { const x = f(a), y = f(h), d = isNum(x) && isNum(y) ? good * (x - y) : 0; return [label, isNum(x) ? show(x) : "–", isNum(y) ? show(y) : "–", d > 0 ? "a" : d < 0 ? "b" : "", tip]; });
 }
-const ROLES = [["db", "dropback"], ["ru", "run"], ["tg", "target"]];
-function players(G) {
-  const all = stats(G).players.filter((p) => p.db + p.ru + p.tg >= 3).sort((a, b) => b.epa - a.epa), xs = all.length > 10 ? [...all.slice(0, 7), ...all.slice(-3)] : all;   // the best, then the worst
-  if (!xs.length) return "";
-  const role = (p) => ROLES.filter(([k]) => p[k]).sort((a, b) => p[b[0]] - p[a[0]]).map(([k, l]) => `${p[k]} ${l}${p[k] === 1 ? "" : "s"}`).join(", ");
-  return `<table class="tbl plain box"><thead><tr><th class="l"><span class="sr">Player</span></th><th class="on"${say(`${E} on the player’s dropbacks, runs, and targets. A completion counts for the passer and the receiver.`)}><span>EPA</span></th></tr></thead><tbody>${xs.map((p) => `<tr>
-    <td class="l"><span class="who">${logo(G.T[p.team])}<span class="id"><span class="nm">${esc(curly(p.name))}</span><small>${role(p)}</small></span></span></td><td class="main">${sgn(Math.round(10 * p.epa) / 10, 1)}</td></tr>`).join("")}</tbody></table>`;
-}
-
 // Every 4th down, newest first: what the team did, its chance to win with each choice, and what the numbers liked best
 const DID = { go: "went for it", fg: "tried a field goal", punt: "punted" }, CHOICE = { go: "Go for it", fg: "field goal", punt: "punt" };
 function calls(G) {
@@ -102,14 +93,7 @@ function calls(G) {
   };
   return xs.map(row).join("");
 }
-const fourthDowns = (G, cls = "swings") => { const list = calls(G); return list ? `<section class="sec"><div class="hd"><h2>4th downs</h2><span${say("The team’s chance to win with each choice. A gap under 2 points is a toss-up.")}>Chance to win</span></div><ol class="${cls}">${list}</ol></section>` : ""; };
-// On a phone they follow the players. gamepage.js, which both sites share, closes the players' section after this. On a
-// computer they go across the bottom, in two columns.
-function playersAndCalls(G) {
-  const who = players(G), more = who && !wide.matches ? fourthDowns(G) : "";
-  return more ? `${who}</section>${more.replace(/<\/section>$/, "")}` : who;
-}
-const under = (G) => (players(G) ? fourthDowns(G, "swings long") : "");
+const more = (G) => { const list = calls(G); return list ? `<section class="sec"><div class="hd"><h2>4th downs</h2><span${say("The team’s chance to win with each choice. A gap under 2 points is a toss-up.")}>Chance to win</span></div><ol class="swings">${list}</ol></section>` : ""; };
 
 // ---------------------------------------------------------------- every drive, newest first
 function folds(G) {
@@ -121,7 +105,7 @@ function folds(G) {
   }).reverse();
 }
 
-async function viewGame([id]) {
+async function viewGame([id], params) {
   const [games] = await Promise.all([get("games.json", true), liveModel(), teams()]);
   const pg = games ? [...games.upcoming, ...games.results].find((g) => String(g.id) === String(id)) || null : null;
   const load = async () => {
@@ -130,7 +114,7 @@ async function viewGame([id]) {
     return readGame(await r.json(), pg);
   };
   return gamePage({
-    load, status, aside, plan, about, swings, numbers, players: playersAndCalls, under, folds, beside: timeouts, scene, plays: "Drives", rowHead: ["EPA", "Win %"], periods: ["1", "2", "3", "4"],
+    load, status, aside, plan, about, swings, numbers, more, box, folds, beside: timeouts, scene, plays: "Drives", rowHead: ["EPA", "Win %"], periods: ["1", "2", "3", "4"],
     has: (G) => (/HALFTIME|END_PERIOD/.test(phase(G)) ? null : (Object.values(G.T).find((t) => t.poss) || {}).id),
     before: () => ({ a: pg && isNum(pg.pts_away) ? Math.round(pg.pts_away) : "", b: pg && isNum(pg.pts_home) ? Math.round(pg.pts_home) : "" }),
     forecast(G) {
@@ -141,7 +125,7 @@ async function viewGame([id]) {
     soon: (G) => [...(pg && pg.qb_away && pg.qb_home ? [["Quarterback", esc(pg.qb_away), esc(pg.qb_home), "", "Expected starters"]] : []), ["Record", ...[G.away, G.home].map((t) => esc((t.record || "").replace(/-/g, "–")) || "–"), ""]],
     where: (G) => [G.venue, pg && pg.wx ? wxText(pg.wx) : ""].filter(Boolean).join(", "),
     title: (G) => (G.state === "pre" ? `${G.away.abbr} at ${G.home.abbr}` : `${G.state === "in" ? "● " : ""}${G.away.abbr} ${G.away.score}, ${G.home.abbr} ${G.home.score} · ${G.state === "post" ? "Final" : `${qName(G.q)} ${G.status.displayClock || ""}`}`),
-  });
+  }, params);
 }
 
 export { viewGame };
